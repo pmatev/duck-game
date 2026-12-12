@@ -2,18 +2,23 @@ name: Play test
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
+  schedule:
+    - cron: "0 3 * * *" # nightly videos of main, 3 AM UTC
   workflow_dispatch:
 
 concurrency:
-  group: playtest-${{ github.ref }}
+  group: playtest-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
-  playtest:
+  # Every PR and push: all play tests, no video. This is the check that should block merging.
+  play:
+    if: github.event_name != 'schedule' && github.event.action != 'labeled'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,11 +28,37 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps chromium
+      - name: Play the game
+        run: npm run test:play
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playtest-report
+          path: playtest-output/
+          retention-days: 7
+
+  # Videos: nightly on main, on demand, or on a PR with the "videos" label. Never blocks merging.
+  videos:
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'videos'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
       - name: Install ffmpeg
         run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-      - name: Play the game
+      - name: Play the game on camera
         run: npm run playtest
-      - name: Upload videos and report
+      - name: Upload videos
         if: always()
         id: upload
         uses: actions/upload-artifact@v4
@@ -39,8 +70,8 @@ jobs:
         if: always()
         run: |
           {
-            echo "## Play test"
-            echo "Videos and report: [playtest-videos](${{ steps.upload.outputs.artifact-url }}). Download it and open \`index.html\`."
+            echo "## Play test videos"
+            echo "[playtest-videos](${{ steps.upload.outputs.artifact-url }}): download it and open \`index.html\`."
             echo ""
             ls playtest-output/videos/*.mp4 2>/dev/null | sed 's#.*/#- #' || true
           } >> "$GITHUB_STEP_SUMMARY"

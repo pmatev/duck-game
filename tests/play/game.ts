@@ -39,17 +39,21 @@ export class Game {
     return this.page.evaluate(([x, y, h]) => (window as any).__game.teleport(x, y, h), [x, y, heading] as const);
   }
 
-  /** Advance the game. When recording, captures a video frame every 1/30 s of game time. */
+  /** Advance the game. When recording, keeps a video frame every 1/30 s of game time. */
   async step(frames: number, dt?: number): Promise<State> {
-    if (dt !== undefined || !this.capturing) {
-      return this.page.evaluate(([n, d]) => (window as any).__game.step(n, d), [frames, dt] as const);
+    let s: State | undefined;
+    // Film in batches inside the page: one round trip per second of game time, not per frame
+    while (dt === undefined && this.capturing && frames > 0) {
+      const n = Math.min(frames, 60, (MAX_CLIP_SECONDS * FPS - this.frames) * FRAMES_PER_SHOT);
+      const res = await this.page.evaluate(([n, every]) => (window as any).__game.film(n, every), [n, FRAMES_PER_SHOT] as const);
+      for (const url of res.shots as string[]) {
+        writeFileSync(join(this.shotDir!, `${String(this.frames++).padStart(5, "0")}.jpg`), Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
+      }
+      s = res.state;
+      frames -= n;
     }
-    let s!: State;
-    for (let done = 0; done < frames; done += FRAMES_PER_SHOT) {
-      s = await this.page.evaluate((n) => (window as any).__game.step(n), Math.min(FRAMES_PER_SHOT, frames - done));
-      await this.shot();
-    }
-    return s;
+    if (frames > 0 || !s) s = await this.page.evaluate(([n, d]) => (window as any).__game.step(n, d), [frames, dt] as const);
+    return s!;
   }
 
   seconds(s: number) { return this.step(Math.round(s * 60)); }
@@ -69,12 +73,6 @@ export class Game {
 
   private get capturing() { return !!this.shotDir && this.frames < MAX_CLIP_SECONDS * FPS; }
 
-  private async shot() {
-    if (!this.capturing) return;
-    const file = join(this.shotDir!, `${String(this.frames++).padStart(5, "0")}.png`);
-    await this.page.locator("canvas").screenshot({ path: file });
-  }
-
   /** Stitch captured frames into an MP4 named after the test. */
   async finish() {
     if (!this.shotDir) return;
@@ -83,7 +81,7 @@ export class Game {
       mkdirSync(VIDEO_DIR, { recursive: true });
       const name = this.info.titlePath.slice(1).join(" - ").replace(/[^\w -]+/g, "").replace(/\s+/g, "-").toLowerCase();
       const out = join(VIDEO_DIR, `${name}.mp4`);
-      execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", String(FPS), "-i", join(this.shotDir, "%05d.png"),
+      execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", String(FPS), "-i", join(this.shotDir, "%05d.jpg"),
         "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "24", "-movflags", "+faststart", out]);
       writeFileSync(out.replace(/\.mp4$/, ".json"), JSON.stringify({
         title: this.info.titlePath.slice(1).join(" › "), status: this.info.status, seconds: this.frames / FPS,

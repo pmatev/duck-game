@@ -180,6 +180,19 @@ if (params.has("test")) {
       renderer.render(scene, camera);
       return game.state();
     },
+    /** Advance n frames, grabbing the picture every `every` frames as a JPEG data URL (for play test videos). */
+    film(n: number, every = 2) {
+      const shots: string[] = [];
+      for (let i = 1; i <= n; i++) {
+        update(FIXED_DT); frame++;
+        if (i % every === 0) {
+          renderer.render(scene, camera);
+          shots.push(renderer.domElement.toDataURL("image/jpeg", 0.85));
+        }
+      }
+      renderer.render(scene, camera);
+      return { state: game.state(), shots };
+    },
     state() { return sim ? { ...sim.state(), frame } : { frame }; },
     teleport(x: number, y: number, headingDeg?: number) { sim?.teleport(x, y, headingDeg); return game.step(0); },
     bounds: TUB_WATER,

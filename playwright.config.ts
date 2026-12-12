@@ -8,7 +8,7 @@ export default defineConfig({
   snapshotPathTemplate: "tests/play/__screenshots__/{arg}{ext}",
   timeout: 120_000,
   fullyParallel: true,
-  workers: process.env.CI ? 2 : undefined,
+  workers: process.env.CI ? 4 : undefined,
   reporter: [["list"], ["html", { outputFolder: "playtest-output/report", open: "never" }]],
   globalTeardown: "./tests/play/gallery.ts",
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.01 } },
