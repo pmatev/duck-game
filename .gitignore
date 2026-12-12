@@ -26,3 +26,4 @@ blender-env/
 # Python and Blender backups
 __pycache__/
 *.blend1
+playtest-output/

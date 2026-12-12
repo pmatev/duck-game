@@ -1,0 +1,130 @@
+/**
+ * Helpers for the play tests: open the game in test mode, drive it with real key presses on a
+ * fixed timestep, and (with PLAYTEST_VIDEO=1) record what happened as an MP4.
+ */
+import { test as base, expect, type Page, type TestInfo } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+export interface State {
+  x: number; y: number; vx: number; vy: number; speed: number;
+  heading: number; squeak: number; paddle: number; t: number; keys: string[]; frame: number;
+}
+export interface Bounds { minX: number; maxX: number; minY: number; maxY: number; z: number }
+
+export const VIDEO_DIR = "playtest-output/videos";
+const FPS = 30;
+const FRAMES_PER_SHOT = 60 / FPS;
+/** Longest clip kept, in seconds of game time. Longer runs (the soak test) are trimmed. */
+const MAX_CLIP_SECONDS = 20;
+
+/** One step of a script: hold these keys for this many seconds of game time. */
+export interface Move { hold?: string[]; seconds: number; tap?: string; click?: boolean }
+
+export class Game {
+  private frames = 0;
+  private shotDir?: string;
+
+  constructor(readonly page: Page, private readonly info: TestInfo, readonly recording: boolean) {
+    if (recording) this.shotDir = mkdtempSync(join(tmpdir(), "duck-clip-"));
+  }
+
+  state(): Promise<State> { return this.page.evaluate(() => (window as any).__game.state()); }
+  bounds(): Promise<Bounds> { return this.page.evaluate(() => (window as any).__game.bounds); }
+  edgePad(): Promise<number> { return this.page.evaluate(() => (window as any).__game.edgePad); }
+  forward(): Promise<{ x: number; y: number }> { return this.page.evaluate(() => (window as any).__game.forward); }
+  teleport(x: number, y: number, heading?: number): Promise<State> {
+    return this.page.evaluate(([x, y, h]) => (window as any).__game.teleport(x, y, h), [x, y, heading] as const);
+  }
+
+  /** Advance the game. When recording, keeps a video frame every 1/30 s of game time. */
+  async step(frames: number, dt?: number): Promise<State> {
+    let s: State | undefined;
+    // Film in batches inside the page: one round trip per second of game time, not per frame
+    while (dt === undefined && this.capturing && frames > 0) {
+      const n = Math.min(frames, 60, (MAX_CLIP_SECONDS * FPS - this.frames) * FRAMES_PER_SHOT);
+      const res = await this.page.evaluate(([n, every]) => (window as any).__game.film(n, every), [n, FRAMES_PER_SHOT] as const);
+      for (const url of res.shots as string[]) {
+        writeFileSync(join(this.shotDir!, `${String(this.frames++).padStart(5, "0")}.jpg`), Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
+      }
+      s = res.state;
+      frames -= n;
+    }
+    if (frames > 0 || !s) s = await this.page.evaluate(([n, d]) => (window as any).__game.step(n, d), [frames, dt] as const);
+    return s!;
+  }
+
+  seconds(s: number) { return this.step(Math.round(s * 60)); }
+
+  /** Run a little script of held keys and taps. */
+  async play(moves: Move[]): Promise<State> {
+    let s = await this.state();
+    for (const m of moves) {
+      for (const k of m.hold ?? []) await this.page.keyboard.down(k);
+      if (m.tap) await this.page.keyboard.press(m.tap);
+      if (m.click) await this.page.mouse.click(480, 270);
+      s = await this.seconds(m.seconds);
+      for (const k of m.hold ?? []) await this.page.keyboard.up(k);
+    }
+    return s;
+  }
+
+  private get capturing() { return !!this.shotDir && this.frames < MAX_CLIP_SECONDS * FPS; }
+
+  /** Stitch captured frames into an MP4 named after the test. */
+  async finish() {
+    if (!this.shotDir) return;
+    try {
+      if (this.frames < 2) return;
+      mkdirSync(VIDEO_DIR, { recursive: true });
+      const name = this.info.titlePath.slice(1).join(" - ").replace(/[^\w -]+/g, "").replace(/\s+/g, "-").toLowerCase();
+      const out = join(VIDEO_DIR, `${name}.mp4`);
+      execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", String(FPS), "-i", join(this.shotDir, "%05d.jpg"),
+        "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "24", "-movflags", "+faststart", out]);
+      writeFileSync(out.replace(/\.mp4$/, ".json"), JSON.stringify({
+        title: this.info.titlePath.slice(1).join(" › "), status: this.info.status, seconds: this.frames / FPS,
+      }));
+    } finally {
+      rmSync(this.shotDir, { recursive: true, force: true });
+    }
+  }
+}
+
+export const test = base.extend<{ game: Game; query: string }>({
+  query: ["", { option: true }],
+  game: async ({ page, query }, use, info) => {
+    const errors: string[] = [];
+    page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(`/?test${query ? "&" + query : ""}`);
+    await page.waitForFunction(() => (window as any).__ready === true, null, { timeout: 60_000 });
+    const game = new Game(page, info, process.env.PLAYTEST_VIDEO === "1");
+    await use(game);
+    await game.finish();
+    expect(errors, "console errors while playing").toEqual([]);
+  },
+});
+
+export { expect };
+
+/** Is the duck inside the water, keeping the usual gap from the sides? */
+export function expectInsideTub(s: State, b: Bounds, pad: number) {
+  const eps = 1e-6;
+  expect(Number.isFinite(s.x) && Number.isFinite(s.y), `finite position ${s.x}, ${s.y}`).toBe(true);
+  expect(s.x).toBeGreaterThanOrEqual(b.minX + pad - eps);
+  expect(s.x).toBeLessThanOrEqual(b.maxX - pad + eps);
+  expect(s.y).toBeGreaterThanOrEqual(b.minY + pad - eps);
+  expect(s.y).toBeLessThanOrEqual(b.maxY - pad + eps);
+}
+
+/** Seeded random numbers, so a "random" play session is the same every run. */
+export function rng(seed: number) {
+  return () => {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}

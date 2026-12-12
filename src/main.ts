@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { Duck, loadDuckModel } from "./duck";
 import { buildBathroom, TUB_WATER } from "./bathroom";
 import { celMaterial, flatMaterial, makeSun } from "./style";
+import { DuckSim, EDGE_PAD } from "./sim";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "bath";
@@ -28,7 +29,8 @@ const b = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
 await loadDuckModel(import.meta.env.BASE_URL + "models/duck.glb");
 
 let camera: THREE.Camera;
-let update: (dt: number, t: number) => void = () => {};
+let update: (dt: number) => void = () => {};
+let sim: DuckSim | undefined;
 
 if (view === "poses") {
   camera = setupPoseSheet();
@@ -87,70 +89,37 @@ function setupBath(): THREE.Camera {
   const duck = new Duck(0.5);
   scene.add(duck.object);
 
-  // Simple floating controller: paddle with arrows/WASD, squeak with space
-  const keys = new Set<string>();
-  addEventListener("keydown", (e) => {
-    keys.add(e.code);
-    if (e.code === "Space") squeak = 1;
-  });
-  addEventListener("keyup", (e) => keys.delete(e.code));
-  addEventListener("pointerdown", () => (squeak = 1));
-
-  const pos = new THREE.Vector2(0.6, 4.4); // Blender x, y
-  const vel = new THREE.Vector2();
-  let heading = THREE.MathUtils.degToRad(-40);
-  let squeak = 0;
-  let paddle = 0;
-
-  // Bubbles
-  const bubbleMat = celMaterial("bubble");
-  const rng = mulberry32(7);
-  for (let i = 0; i < 16; i++) {
-    const r = 0.07 + rng() * 0.1;
-    const s = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), bubbleMat);
-    s.scale.set(r, r * 0.75, r);
-    s.position.copy(b(-2.3 + rng() * 4.6, 3.6 + rng() * 2.0, TUB_WATER.z + 0.03));
-    s.castShadow = true;
-    scene.add(s);
-  }
-
   const cam = new THREE.PerspectiveCamera(blenderFov(38), innerWidth / innerHeight, 0.1, 100);
   const camOffset = b(6.8, -5.6, 7.6).sub(b(-0.4, 3.1, 0.9));
   const camTarget = b(-0.4, 3.1, 0.9);
   cam.position.copy(camTarget).add(camOffset);
   cam.lookAt(camTarget);
 
-  update = (dt, t) => {
-    // Input in screen terms: up = away from camera
-    const ix = (keys.has("ArrowRight") || keys.has("KeyD") ? 1 : 0) - (keys.has("ArrowLeft") || keys.has("KeyA") ? 1 : 0);
-    const iy = (keys.has("ArrowUp") || keys.has("KeyW") ? 1 : 0) - (keys.has("ArrowDown") || keys.has("KeyS") ? 1 : 0);
-    const fwd = new THREE.Vector2(-camOffset.x, camOffset.z).normalize(); // Blender xy towards scene
-    const right = new THREE.Vector2(fwd.y, -fwd.x);
-    const wish = right.multiplyScalar(ix).add(fwd.clone().multiplyScalar(iy));
-    if (wish.lengthSq() > 0) {
-      wish.normalize();
-      vel.addScaledVector(wish, 3.2 * dt);
-      const target = Math.atan2(wish.y, wish.x);
-      let d = target - heading;
-      d = Math.atan2(Math.sin(d), Math.cos(d));
-      heading += d * Math.min(1, 6 * dt);
-      paddle = Math.min(1, paddle + 4 * dt);
-    } else {
-      paddle = Math.max(0, paddle - 3 * dt);
-    }
-    vel.multiplyScalar(Math.exp(-1.6 * dt)); // water drag
-    pos.addScaledVector(vel, dt);
-    // Stay inside the tub, bouncing softly off the sides
-    const pad = 0.45;
-    for (const [axis, lo, hi] of [["x", TUB_WATER.minX + pad, TUB_WATER.maxX - pad], ["y", TUB_WATER.minY + pad, TUB_WATER.maxY - pad]] as const) {
-      if (pos[axis] < lo) { pos[axis] = lo; vel[axis] = Math.abs(vel[axis]) * 0.4; }
-      if (pos[axis] > hi) { pos[axis] = hi; vel[axis] = -Math.abs(vel[axis]) * 0.4; }
-    }
+  // Floating controller: paddle with arrows/WASD, squeak with space or a tap
+  const s = (sim = new DuckSim(TUB_WATER, new THREE.Vector2(-camOffset.x, camOffset.z)));
+  addEventListener("keydown", (e) => s.keyDown(e.code));
+  addEventListener("keyup", (e) => s.keyUp(e.code));
+  addEventListener("blur", () => s.releaseAll());
+  addEventListener("pointerdown", () => s.squeakNow());
 
-    squeak = Math.max(0, squeak - dt * 2.5);
+  // Bubbles
+  const bubbleMat = celMaterial("bubble");
+  const rng = mulberry32(7);
+  for (let i = 0; i < 16; i++) {
+    const r = 0.07 + rng() * 0.1;
+    const bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), bubbleMat);
+    bubble.scale.set(r, r * 0.75, r);
+    bubble.position.copy(b(-2.3 + rng() * 4.6, 3.6 + rng() * 2.0, TUB_WATER.z + 0.03));
+    bubble.castShadow = true;
+    scene.add(bubble);
+  }
+
+  update = (dt) => {
+    s.step(dt);
+    const { t, squeak, paddle, heading } = s;
+    const speed = s.vel.length();
     const sq = squeak > 0 ? Math.sin(squeak * Math.PI) : 0;
     const bob = Math.sin(t * 2.1) * 0.02;
-    const speed = vel.length();
     duck.setPose({
       turn: THREE.MathUtils.radToDeg(heading),
       squash: 1 - 0.18 * sq + 0.03 * Math.sin(t * 2.1),
@@ -161,7 +130,7 @@ function setupBath(): THREE.Camera {
       lean: Math.min(8, speed * 6),
       wing_flap: 22 * sq,
     });
-    duck.object.position.copy(b(pos.x, pos.y, TUB_WATER.z - 0.06 + bob));
+    duck.object.position.copy(b(s.pos.x, s.pos.y, TUB_WATER.z - 0.06 + bob));
     duck.object.rotation.z = Math.sin(t * 1.7) * 0.04;
   };
   return cam;
@@ -197,11 +166,48 @@ function resize() {
 }
 addEventListener("resize", resize);
 
-const timer = new THREE.Timer();
-renderer.setAnimationLoop((now) => {
-  timer.update(now);
-  const dt = Math.min(timer.getDelta(), 0.05);
-  update(dt, timer.getElapsed());
-  renderer.render(scene, camera);
-});
+if (params.has("test")) {
+  // Test mode: time only moves when a play test calls __game.step(), on a fixed 60 Hz timestep,
+  // so every run sees exactly the same frames however slow the machine is.
+  const FIXED_DT = 1 / 60;
+  let frame = 0;
+  const game = {
+    view,
+    get frame() { return frame; },
+    /** Advance n fixed frames (or one frame of a given length) and render the last one. */
+    step(n = 1, dt = FIXED_DT) {
+      for (let i = 0; i < n; i++) { update(dt); frame++; }
+      renderer.render(scene, camera);
+      return game.state();
+    },
+    /** Advance n frames, grabbing the picture every `every` frames as a JPEG data URL (for play test videos). */
+    film(n: number, every = 2) {
+      const shots: string[] = [];
+      for (let i = 1; i <= n; i++) {
+        update(FIXED_DT); frame++;
+        if (i % every === 0) {
+          renderer.render(scene, camera);
+          shots.push(renderer.domElement.toDataURL("image/jpeg", 0.85));
+        }
+      }
+      renderer.render(scene, camera);
+      return { state: game.state(), shots };
+    },
+    state() { return sim ? { ...sim.state(), frame } : { frame }; },
+    teleport(x: number, y: number, headingDeg?: number) { sim?.teleport(x, y, headingDeg); return game.step(0); },
+    bounds: TUB_WATER,
+    /** Screen-up direction in Blender xy, and the gap kept from the tub sides. */
+    get forward() { return sim ? { x: sim.forward.x, y: sim.forward.y } : null; },
+    edgePad: EDGE_PAD,
+  };
+  (window as unknown as { __game: typeof game }).__game = game;
+  game.step(0);
+} else {
+  const timer = new THREE.Timer();
+  renderer.setAnimationLoop((now) => {
+    timer.update(now);
+    update(timer.getDelta());
+    renderer.render(scene, camera);
+  });
+}
 (window as unknown as { __ready: boolean }).__ready = true;
