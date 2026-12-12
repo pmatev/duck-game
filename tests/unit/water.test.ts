@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { MAX_DROPS, WATER, waterDrops, type WaterInput } from "../../src/water";
 
 const input = (o: Partial<WaterInput> = {}): WaterInput => ({
-  pos: new THREE.Vector2(0, 4.6), vel: new THREE.Vector2(0, 0), heading: 0, heaveVel: 0, bump: 0, squeak: false, ...o,
+  pos: new THREE.Vector2(0, 0), vel: new THREE.Vector2(0, 0), heading: 0, heaveVel: 0, bump: 0, squeak: false, ...o,
 });
 
 describe("waterDrops", () => {
@@ -15,7 +15,7 @@ describe("waterDrops", () => {
     const slow = waterDrops(input({ vel: new THREE.Vector2(0, 0.5), heading: Math.PI / 2 }));
     const fast = waterDrops(input({ vel: new THREE.Vector2(0, 2), heading: Math.PI / 2 }));
     expect(fast).toHaveLength(1);
-    expect(fast[0].y).toBeGreaterThan(4.6);
+    expect(fast[0].y).toBeGreaterThan(0);
     expect(fast[0].x).toBeCloseTo(0);
     expect(fast[0].amount).toBeGreaterThan(slow[0].amount);
   });

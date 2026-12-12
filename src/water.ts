@@ -8,16 +8,17 @@
  */
 import * as THREE from "three";
 import { AMBIENT, PALETTE, SUN, sunDirection } from "./style";
+import { M, TUB, TUB_WATER } from "./bathroom";
 
-/** The water box under the tub rim (centre and half-size), and the visible opening inside the rim. */
-export const WATER_BOX = { cx: 0, cy: 4.6, hx: 2.68, hy: 1.22 };
-const OPENING = { hx: 2.5, hy: 1.05, r: 0.3 };
+/** The visible opening inside the rim (half-size, corner radius), and the water box reaching just under the rim. */
+const OPENING = { hx: TUB_WATER.maxX - TUB.bevel, hy: TUB_WATER.maxY - TUB.bevel, r: 0.06 * M };
+export const WATER_BOX = { cx: 0, cy: 0, hx: TUB_WATER.maxX + 0.06, hy: TUB_WATER.maxY + 0.06 };
 
 export const WATER = {
-  /** Simulation grid (cells). One cell is about 0.02 units. */
-  resX: 256,
-  resY: 128,
-  /** Simulation steps per frame: sets how fast waves travel (~1.8 units/s at 2). */
+  /** Simulation grid (cells). One cell is about 0.036 units (3.6 mm). */
+  resX: 448,
+  resY: 176,
+  /** Simulation steps per frame: sets how fast waves travel (~3 units/s at 2). */
   substeps: 2,
   /** Wave energy kept per step: lower = ripples die sooner. */
   damping: 0.996,

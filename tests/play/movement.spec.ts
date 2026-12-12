@@ -14,7 +14,7 @@ test.describe("paddling", () => {
     test(`${key} paddles ${dir}`, async ({ game }) => {
       const f = await game.forward();
       const r = { x: f!.y, y: -f!.x }; // screen right
-      const start = await game.teleport(0, 4.6, 0);
+      const start = await game.teleport(0, 0, 0);
       const end = await game.play([{ hold: [key], seconds: 0.5 }]);
       const move = { x: end.x - start.x, y: end.y - start.y };
       const along = { ArrowUp: dot(move, f!), ArrowDown: -dot(move, f!), ArrowRight: dot(move, r), ArrowLeft: -dot(move, r) }[key];
@@ -25,9 +25,9 @@ test.describe("paddling", () => {
 
   test("WASD does exactly what the arrow keys do", async ({ game }) => {
     const pairs = [["ArrowUp", "KeyW"], ["ArrowLeft", "KeyA"], ["ArrowDown", "KeyS"], ["ArrowRight", "KeyD"]];
-    await game.teleport(0, 4.6, 0);
+    await game.teleport(0, 0, 0);
     const a = await game.play(pairs.map(([k]) => ({ hold: [k], seconds: 0.4 })));
-    await game.teleport(0, 4.6, 0);
+    await game.teleport(0, 0, 0);
     const b = await game.play(pairs.map(([, k]) => ({ hold: [k], seconds: 0.4 })));
     expect(b.x).toBeCloseTo(a.x, 9);
     expect(b.y).toBeCloseTo(a.y, 9);
@@ -38,16 +38,16 @@ test.describe("paddling", () => {
     // Start each run already facing the way it will paddle, so only the push is compared
     const f = (await game.forward())!;
     const deg = (x: number, y: number) => (Math.atan2(y, x) * 180) / Math.PI;
-    await game.teleport(0, 4.6, deg(f.x, f.y));
+    await game.teleport(0, 0, deg(f.x, f.y));
     const straight = await game.play([{ hold: ["ArrowUp"], seconds: 0.4 }]);
-    await game.teleport(0, 4.6, deg(f.x + f.y, f.y - f.x));
+    await game.teleport(0, 0, deg(f.x + f.y, f.y - f.x));
     const diagonal = await game.play([{ hold: ["ArrowUp", "ArrowRight"], seconds: 0.4 }]);
     expect(diagonal.speed).toBeCloseTo(straight.speed, 6);
   });
 
   test("the duck turns to face where it paddles", async ({ game }) => {
     const f = await game.forward();
-    await game.teleport(0, 4.6, 0);
+    await game.teleport(0, 0, 0);
     const s = await game.play([{ hold: ["ArrowUp"], seconds: 1.5 }]);
     const want = (Math.atan2(f!.y, f!.x) * 180) / Math.PI;
     const diff = Math.abs(((s.heading - want + 540) % 360) - 180);
@@ -55,7 +55,7 @@ test.describe("paddling", () => {
   });
 
   test("letting go stops the duck quickly and it freezes like a toy", async ({ game }) => {
-    await game.teleport(0, 4.6, 0);
+    await game.teleport(0, 0, 0);
     const moving = await game.play([{ hold: ["ArrowLeft"], seconds: 0.6 }]);
     expect(moving.speed).toBeGreaterThan(0.8);
     expect(moving.still).toBe(false);
@@ -86,7 +86,7 @@ test.describe("paddling", () => {
 
   test("pressing the opposite way turns the duck round before it paddles off", async ({ game }) => {
     const f = (await game.forward())!;
-    const start = await game.teleport(0, 4.6, (Math.atan2(f.y, f.x) * 180) / Math.PI);
+    const start = await game.teleport(0, 0, (Math.atan2(f.y, f.x) * 180) / Math.PI);
     const mid = await game.play([{ hold: ["ArrowDown"], seconds: 0.15 }]);
     expect(Math.hypot(mid.x - start.x, mid.y - start.y), "barely moves while turning").toBeLessThan(0.03);
     const end = await game.play([{ hold: ["ArrowDown"], seconds: 0.6 }]);

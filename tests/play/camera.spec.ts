@@ -53,9 +53,9 @@ test.describe("follow camera", () => {
   });
 
   test("jumps with the duck when it is teleported", async ({ game }) => {
-    await game.teleport(-1.5, 4.0, 0);
+    await game.teleport(-1.5, -0.6, 0);
     const c = await game.camera();
     expect(c.focusX).toBeCloseTo(-1.5, 6);
-    expect(c.focusY).toBeCloseTo(4.0, 6);
+    expect(c.focusY).toBeCloseTo(-0.6, 6);
   });
 });

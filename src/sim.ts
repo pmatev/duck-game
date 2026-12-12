@@ -49,8 +49,11 @@ export const STICK_DEAD_ZONE = 0.15;
 /** Below this the duck is considered stopped. */
 export const STOP_SPEED = 0.03;
 
-/** Distance kept between the duck's centre and the tub sides. */
-export const EDGE_PAD = 0.45;
+/**
+ * Distance kept between the duck's centre and the tub sides: about half a duck length, so the beak
+ * and tail don't poke into the rim at the ends of the tub.
+ */
+export const EDGE_PAD = 0.75;
 
 const LEFT = ["ArrowLeft", "KeyA"], RIGHT = ["ArrowRight", "KeyD"];
 const UP = ["ArrowUp", "KeyW"], DOWN = ["ArrowDown", "KeyS"];
@@ -76,7 +79,7 @@ export class DuckSim {
   private readonly right: THREE.Vector2;
 
   /** `forward` is the direction "up" on screen means, in Blender xy. */
-  constructor(readonly bounds: Bounds, forward: THREE.Vector2, start = new THREE.Vector2(0.6, 4.4), headingDeg = -40) {
+  constructor(readonly bounds: Bounds, forward: THREE.Vector2, start = new THREE.Vector2(0, 0), headingDeg = -40) {
     this.pos = start.clone();
     this.heading = THREE.MathUtils.degToRad(headingDeg);
     this.forward = forward.clone().normalize();

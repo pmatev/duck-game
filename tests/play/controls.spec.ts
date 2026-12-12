@@ -9,7 +9,7 @@ test.describe("touch controls", () => {
 
   test("dragging a finger paddles that way, and lifting it stops", async ({ game }) => {
     const f = (await game.forward())!;
-    const start = await game.teleport(0, 4.6, 0);
+    const start = await game.teleport(0, 0, 0);
     await finger(game, "pointerdown", 1, 200, 600);
     await finger(game, "pointermove", 1, 200, 560);
     await finger(game, "pointermove", 1, 200, 520); // drag up = away from the camera
@@ -26,7 +26,7 @@ test.describe("touch controls", () => {
 
   test("a small drag sneaks slower than a long one", async ({ game }) => {
     const speedFor = async (dy: number) => {
-      await game.teleport(0, 4.6, 90);
+      await game.teleport(0, 0, 90);
       await finger(game, "pointerdown", 1, 200, 600);
       await finger(game, "pointermove", 1, 200, 600 - dy);
       const s = await game.seconds(0.8);
@@ -76,7 +76,7 @@ test.describe("gamepad", () => {
     await page.waitForFunction(() => (window as any).__ready === true);
     const f = (await game.forward())!;
     const r = { x: f.y, y: -f.x };
-    const start = await game.teleport(0, 4.6, 0);
+    const start = await game.teleport(0, 0, 0);
     await setPad(game, [1, 0, 0, 0]);
     const moving = await game.seconds(0.8);
     expect(dot({ x: moving.x - start.x, y: moving.y - start.y }, r), "moved right").toBeGreaterThan(0.2);

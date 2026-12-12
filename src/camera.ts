@@ -24,8 +24,11 @@ export interface FollowTuning {
 
 export const FOLLOW: FollowTuning = { deadZone: 0.35, leadTime: 0.45, maxLead: 0.8, leadEase: 0.6, followEase: 0.35 };
 
-/** How far the camera sits from the duck, as a share of the original wide shot of the whole tub. */
-export const CAMERA_DISTANCE = 0.7;
+/**
+ * How far the camera sits from the duck, as a share of the original wide shot of the old, smaller tub
+ * (about 1.4 m from the water at the real-world scale, so a good stretch of the bath is in view).
+ */
+export const CAMERA_DISTANCE = 1.0;
 
 export interface CameraState { focusX: number; focusY: number; leadX: number; leadY: number }
 
