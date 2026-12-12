@@ -1,0 +1,30 @@
+{
+  "name": "duck-game",
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc",
+    "shot": "node scripts/screenshot.mjs",
+    "export:duck": "cd art && ${BLENDER_PY:-../blender-env/bin/python} scenes/export_duck.py ../public/models/duck.glb"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pmatev/duck-game.git"
+  },
+  "bugs": {
+    "url": "https://github.com/pmatev/duck-game/issues"
+  },
+  "homepage": "https://github.com/pmatev/duck-game#readme",
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  },
+  "private": true,
+  "type": "module"
+}

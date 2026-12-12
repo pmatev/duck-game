@@ -16,3 +16,13 @@ build/
 # Environment
 .env
 .env.*
+
+# Blender Python environment
+blender-env/
+
+# Screenshots from scripts/screenshot.mjs
+/screenshot*.png
+
+# Python and Blender backups
+__pycache__/
+*.blend1
