@@ -15,12 +15,36 @@ export interface DuckState {
   heading: number;
   squeak: number;
   paddle: number;
+  bump: number;
+  turnRate: number;
+  still: boolean;
   t: number;
   keys: string[];
 }
 
 /** The longest step the sim takes at once. Longer gaps (a tab waking up) are clamped. */
 export const MAX_DT = 0.05;
+/** Feel of the paddling. Speeds in Blender units per second, turns in degrees per second. */
+export const TUNING = {
+  topSpeed: 2.0,
+  /** Push while paddling; with topSpeed this reaches ~70% of top speed in half a second. */
+  accel: 4.8,
+  /** Turn speed when nearly still, and at top speed. */
+  turnStill: 540,
+  turnFast: 220,
+  /** Paddle strokes: kicks per second, and how much each kick surges (0 = smooth glide). */
+  strokesPerSecond: 3,
+  strokeSurge: 0.35,
+  /** How fast sideways sliding dies away. */
+  keel: 6,
+  /** Drag after letting go: speed drops to ~2% in 0.4 s. */
+  settle: 10,
+  /** Seconds stopped before the duck counts as frozen (goes stiff like a toy). */
+  stillAfter: 0.25,
+};
+/** Below this the duck is considered stopped. */
+export const STOP_SPEED = 0.03;
+
 /** Distance kept between the duck's centre and the tub sides. */
 export const EDGE_PAD = 0.45;
 
@@ -34,6 +58,13 @@ export class DuckSim {
   squeak = 0;
   paddle = 0;
   t = 0;
+  /** 0..1, how hard the duck last hit a side; fades out. */
+  bump = 0;
+  /** Turning speed in radians per second (positive = anticlockwise), for leaning into turns. */
+  turnRate = 0;
+  /** Seconds since the duck came to a full stop with nothing pressed. */
+  stillFor = 0;
+  private strokePhase = 0;
   readonly keys = new Set<string>();
   readonly forward: THREE.Vector2;
   private readonly right: THREE.Vector2;
@@ -63,37 +94,74 @@ export class DuckSim {
     const ix = this.held(RIGHT) - this.held(LEFT);
     const iy = this.held(UP) - this.held(DOWN);
     const wish = this.right.clone().multiplyScalar(ix).addScaledVector(this.forward, iy);
+    const speed = this.vel.length();
+    const prevHeading = this.heading;
+    const fwd = new THREE.Vector2(Math.cos(this.heading), Math.sin(this.heading));
+
     if (wish.lengthSq() > 0) {
       wish.normalize();
-      this.vel.addScaledVector(wish, 3.2 * dt);
+      // Turn toward the pressed direction: quick on the spot, wider arcs at speed
       const target = Math.atan2(wish.y, wish.x);
-      let d = target - this.heading;
-      d = Math.atan2(Math.sin(d), Math.cos(d));
-      this.heading += d * Math.min(1, 6 * dt);
+      const d = Math.atan2(Math.sin(target - this.heading), Math.cos(target - this.heading));
+      const maxTurn = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(TUNING.turnStill, TUNING.turnFast, Math.min(1, speed / TUNING.topSpeed))) * dt;
+      this.heading += THREE.MathUtils.clamp(d * Math.min(1, 10 * dt), -maxTurn, maxTurn);
+      fwd.set(Math.cos(this.heading), Math.sin(this.heading));
+      // Paddle the way the beak points; little thrust until roughly facing the right way
+      const facing = Math.max(0, Math.cos(d));
+      this.strokePhase += dt * TUNING.strokesPerSecond;
+      const surge = 1 + TUNING.strokeSurge * Math.sin(this.strokePhase * Math.PI * 2);
+      this.vel.addScaledVector(fwd, TUNING.accel * facing * facing * surge * dt);
+      this.vel.multiplyScalar(Math.exp(-(TUNING.accel / TUNING.topSpeed) * dt)); // water drag sets the top speed
       this.paddle = Math.min(1, this.paddle + 4 * dt);
+      this.stillFor = 0;
     } else {
-      this.paddle = Math.max(0, this.paddle - 3 * dt);
+      // Let go: settle quickly so the duck can freeze on cue
+      this.vel.multiplyScalar(Math.exp(-TUNING.settle * dt));
+      if (this.vel.length() < STOP_SPEED) this.vel.set(0, 0);
+      this.paddle = Math.max(0, this.paddle - 5 * dt);
+      this.stillFor = this.vel.lengthSq() === 0 ? this.stillFor + dt : 0;
     }
+    // A keel: sideways sliding dies away fast, so the duck goes where its beak points
+    const along = this.vel.dot(fwd);
+    const side = this.vel.clone().addScaledVector(fwd, -along);
+    this.vel.addScaledVector(side, -(1 - Math.exp(-TUNING.keel * dt)));
+
     this.heading = Math.atan2(Math.sin(this.heading), Math.cos(this.heading));
-    this.vel.multiplyScalar(Math.exp(-1.6 * dt)); // water drag
+    const turned = Math.atan2(Math.sin(this.heading - prevHeading), Math.cos(this.heading - prevHeading));
+    this.turnRate = dt > 0 ? turned / dt : 0;
     this.pos.addScaledVector(this.vel, dt);
+    this.bump = Math.max(0, this.bump - dt * 3);
     this.keepInside();
     this.squeak = Math.max(0, this.squeak - dt * 2.5);
   }
+
+  /** True once the duck has stopped and been left alone for a moment: what NPCs check for "frozen". */
+  get isStill() { return this.stillFor >= TUNING.stillAfter; }
 
   /** Stay inside the tub, bouncing softly off the sides. */
   private keepInside() {
     const b = this.bounds;
     for (const [axis, lo, hi] of [["x", b.minX + EDGE_PAD, b.maxX - EDGE_PAD], ["y", b.minY + EDGE_PAD, b.maxY - EDGE_PAD]] as const) {
-      if (!(this.pos[axis] >= lo)) { this.pos[axis] = lo; this.vel[axis] = Math.abs(this.vel[axis]) * 0.4; }
-      if (this.pos[axis] > hi) { this.pos[axis] = hi; this.vel[axis] = -Math.abs(this.vel[axis]) * 0.4; }
+      if (!(this.pos[axis] >= lo)) { this.pos[axis] = lo; this.hitSide(axis, 1); }
+      if (this.pos[axis] > hi) { this.pos[axis] = hi; this.hitSide(axis, -1); }
     }
+  }
+
+  /** Bounce softly off a side, remembering how hard it was for the squash animation. */
+  private hitSide(axis: "x" | "y", away: 1 | -1) {
+    const into = -away * this.vel[axis];
+    if (into > 0) this.bump = Math.max(this.bump, Math.min(1, into / TUNING.topSpeed));
+    this.vel[axis] = away * Math.abs(this.vel[axis]) * 0.4;
   }
 
   /** Put the duck somewhere (clamped into the tub) and stop it. */
   teleport(x: number, y: number, headingDeg?: number) {
     this.pos.set(x, y);
     this.vel.set(0, 0);
+    this.bump = 0;
+    this.turnRate = 0;
+    this.stillFor = 0;
+    this.strokePhase = 0;
     if (headingDeg !== undefined) this.heading = THREE.MathUtils.degToRad(headingDeg);
     this.keepInside();
   }
@@ -102,7 +170,7 @@ export class DuckSim {
     return {
       x: this.pos.x, y: this.pos.y, vx: this.vel.x, vy: this.vel.y, speed: this.vel.length(),
       heading: THREE.MathUtils.radToDeg(this.heading), squeak: this.squeak, paddle: this.paddle,
-      t: this.t, keys: [...this.keys],
+      bump: this.bump, turnRate: this.turnRate, still: this.isStill, t: this.t, keys: [...this.keys],
     };
   }
 }

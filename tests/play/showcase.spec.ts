@@ -39,4 +39,17 @@ test.describe("showcase", () => {
       { tap: "Space", seconds: 1.8 },
     ]);
   });
+
+  test("paddle, stop dead, freeze, then turn round", async ({ game }) => {
+    await game.play([
+      { seconds: 0.5 },
+      { hold: ["ArrowLeft"], seconds: 1.2 },
+      { seconds: 1.5 },
+      { hold: ["ArrowRight"], seconds: 1.6 },
+      { seconds: 1.5 },
+      { hold: ["ArrowUp"], seconds: 0.5 },
+      { hold: ["ArrowDown"], seconds: 0.9 },
+      { seconds: 1.5 },
+    ]);
+  });
 });

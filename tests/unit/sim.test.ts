@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { DuckSim, EDGE_PAD, MAX_DT } from "../../src/sim";
+import { DuckSim, EDGE_PAD, MAX_DT, TUNING } from "../../src/sim";
 
 const bounds = { minX: -2, maxX: 2, minY: 2, maxY: 7 };
 const make = () => new DuckSim(bounds, new THREE.Vector2(0, 1), new THREE.Vector2(0, 4.5), 90);
@@ -81,5 +81,102 @@ describe("DuckSim", () => {
     expect(s.x).toBe(bounds.maxX - EDGE_PAD);
     expect(s.y).toBe(bounds.minY + EDGE_PAD);
     expect(s.speed).toBe(0);
+  });
+});
+
+describe("DuckSim feel", () => {
+  const speedAfter = (sim: DuckSim, s: number) => { run(sim, s); return sim.state().speed; };
+
+  it("gets going quickly: most of top speed in half a second", () => {
+    const sim = make();
+    sim.keyDown("ArrowUp");
+    expect(speedAfter(sim, 0.5)).toBeGreaterThan(0.6 * TUNING.topSpeed);
+    expect(speedAfter(sim, 3)).toBeLessThan(TUNING.topSpeed * 1.15);
+  });
+
+  it("settles fast after letting go, then counts as still", () => {
+    const sim = make();
+    sim.keyDown("ArrowUp");
+    run(sim, 1);
+    sim.keyUp("ArrowUp");
+    expect(speedAfter(sim, 0.4)).toBeLessThan(0.05);
+    expect(sim.isStill).toBe(false);
+    run(sim, 0.5);
+    expect(sim.state().speed).toBe(0);
+    expect(sim.isStill).toBe(true);
+    expect(sim.state().still).toBe(true);
+  });
+
+  it("is never still while paddling", () => {
+    const sim = make();
+    sim.keyDown("ArrowLeft");
+    for (let i = 0; i < 120; i++) { sim.step(1 / 60); expect(sim.isStill).toBe(false); }
+  });
+
+  it("goes where the beak points: no sliding sideways when turning", () => {
+    const sim = make();
+    sim.keyDown("ArrowUp");
+    run(sim, 1);
+    sim.keyUp("ArrowUp");
+    sim.keyDown("ArrowRight");
+    for (let i = 0; i < 40; i++) {
+      sim.step(1 / 60);
+      const h = new THREE.Vector2(Math.cos(sim.heading), Math.sin(sim.heading));
+      const side = Math.abs(sim.vel.x * h.y - sim.vel.y * h.x);
+      expect(side, `sideways speed at frame ${i}`).toBeLessThan(0.6);
+    }
+  });
+
+  it("turns round on the spot before paddling backwards", () => {
+    const sim = make();
+    sim.keyDown("ArrowDown");
+    run(sim, 0.15);
+    expect(sim.state().y).toBeGreaterThan(4.5 - 0.03);
+    run(sim, 0.6);
+    expect(sim.state().y).toBeLessThan(4.3);
+  });
+
+  it("turns slower at speed than when still", () => {
+    const still = make();
+    still.keyDown("ArrowRight");
+    still.step(1 / 60);
+    const fast = make();
+    fast.keyDown("ArrowUp");
+    run(fast, 2);
+    fast.keyUp("ArrowUp");
+    fast.keyDown("ArrowRight");
+    fast.step(1 / 60);
+    expect(Math.abs(fast.turnRate)).toBeLessThan(Math.abs(still.turnRate));
+  });
+
+  it("paddles in strokes: speed surges about three times a second", () => {
+    const open = new DuckSim({ minX: -100, maxX: 100, minY: -100, maxY: 100 }, new THREE.Vector2(0, 1), new THREE.Vector2(0, 0), 90);
+    open.keyDown("ArrowUp");
+    run(open, 2);
+    let peaks = 0, rising = false;
+    for (let i = 0; i < 60; i++) {
+      const before = open.vel.length();
+      open.step(1 / 60);
+      const d = open.vel.length() - before;
+      if (rising && d < 0) peaks++;
+      rising = d > 0;
+    }
+    expect(peaks).toBeGreaterThanOrEqual(2);
+    expect(peaks).toBeLessThanOrEqual(4);
+  });
+
+  it("remembers bumping a side, harder bumps more", () => {
+    const soft = make(), hard = make();
+    soft.teleport(1.549, 4.5, 0);
+    soft.vel.set(0.4, 0);
+    hard.teleport(1.549, 4.5, 0);
+    hard.vel.set(2, 0);
+    // One frame: both reach the side straight away (the bump fades within a third of a second)
+    soft.step(1 / 60);
+    hard.step(1 / 60);
+    expect(hard.bump).toBeGreaterThan(soft.bump);
+    expect(soft.bump).toBeGreaterThan(0);
+    run(hard, 1);
+    expect(hard.bump).toBe(0);
   });
 });
