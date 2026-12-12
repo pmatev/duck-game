@@ -2,10 +2,11 @@
  * First playable: the rubber duck floating in the bathroom tub.
  *   index.html               the bathroom, playable
  *   index.html?view=poses    model sheet, for comparing against the Blender render
+ *   index.html?zoom=3        camera pulled back (3x as far) to see the whole room
  */
 import * as THREE from "three";
 import { Duck, loadDuckModel } from "./duck";
-import { buildBathroom, TUB_WATER } from "./bathroom";
+import { buildBathroom, ROOM, TUB_WATER } from "./bathroom";
 import { celMaterial, flatMaterial, makeSun } from "./style";
 import { DuckSim, EDGE_PAD } from "./sim";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
@@ -90,14 +91,15 @@ function setupPoseSheet(): THREE.Camera {
 
 function setupBath(): THREE.Camera {
   buildBathroom(scene, b);
-  scene.add(makeSun(10, b(0, 2, 0)));
+  // Shadows over the whole floor; the sun sits well back so the tall walls and props all fall inside
+  scene.add(makeSun(22, b((ROOM.left + ROOM.right) / 2, (ROOM.front + ROOM.back) / 2, 0), 60));
 
   const duck = (duckModel = new Duck(0.5));
   scene.add(duck.object);
 
   // Fixed three-quarter angle (the original wide shot's direction), brought closer and aimed at the duck
   const cam = new THREE.PerspectiveCamera(blenderFov(38), innerWidth / innerHeight, 0.1, 100);
-  const camOffset = b(6.8, -5.6, 7.6).sub(b(-0.4, 3.1, 0.9)).multiplyScalar(CAMERA_DISTANCE);
+  const camOffset = b(6.8, -5.6, 7.6).sub(b(-0.4, 3.1, 0.9)).multiplyScalar(CAMERA_DISTANCE * (Number(params.get("zoom")) || 1));
   const camTarget = new THREE.Vector3();
   const placeCamera = (focus: THREE.Vector2) => {
     camTarget.copy(b(focus.x, focus.y, TUB_WATER.z));
@@ -106,7 +108,7 @@ function setupBath(): THREE.Camera {
   };
 
   // Floating controller: paddle with arrows/WASD, squeak with space or a tap
-  const s = (sim = new DuckSim(TUB_WATER, new THREE.Vector2(-camOffset.x, camOffset.z)));
+  const s = (sim = new DuckSim(TUB_WATER, new THREE.Vector2(-camOffset.x, camOffset.z), new THREE.Vector2(1.0, -0.3), -40));
   const f = (follow = new FollowCam(s.pos));
   placeCamera(f.focus);
   addEventListener("keydown", (e) => s.keyDown(e.code));
@@ -124,11 +126,12 @@ function setupBath(): THREE.Camera {
   // Bubbles
   const bubbleMat = celMaterial("bubble");
   const rng = mulberry32(7);
-  for (let i = 0; i < 16; i++) {
+  const bw = TUB_WATER.maxX - TUB_WATER.minX - 0.6, bd = TUB_WATER.maxY - TUB_WATER.minY - 0.6;
+  for (let i = 0; i < 48; i++) {
     const r = 0.07 + rng() * 0.1;
     const bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), bubbleMat);
     bubble.scale.set(r, r * 0.75, r);
-    bubble.position.copy(b(-2.3 + rng() * 4.6, 3.6 + rng() * 2.0, TUB_WATER.z + 0.03));
+    bubble.position.copy(b(TUB_WATER.minX + 0.3 + rng() * bw, TUB_WATER.minY + 0.3 + rng() * bd, TUB_WATER.z + 0.03));
     bubble.castShadow = true;
     scene.add(bubble);
   }

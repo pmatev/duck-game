@@ -192,9 +192,10 @@ export function flatMaterial(key: PaletteKey): THREE.ShaderMaterial {
 }
 
 /** Sun light set up for soft cast shadows over an area of the given half-size. */
-export function makeSun(halfSize: number, target = new THREE.Vector3()): THREE.DirectionalLight {
+/** `halfSize`: half the width of the square the sun casts shadows over; `distance`: how far back the sun sits. */
+export function makeSun(halfSize: number, target = new THREE.Vector3(), distance = 30): THREE.DirectionalLight {
   const sun = new THREE.DirectionalLight(0xffffff, 1);
-  sun.position.copy(target).addScaledVector(sunDirection(), 30);
+  sun.position.copy(target).addScaledVector(sunDirection(), distance);
   sun.target.position.copy(target);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -204,6 +205,6 @@ export function makeSun(halfSize: number, target = new THREE.Vector3()): THREE.D
   sun.shadow.normalBias = 0.02;
   const cam = sun.shadow.camera;
   cam.left = -halfSize; cam.right = halfSize; cam.top = halfSize; cam.bottom = -halfSize;
-  cam.near = 1; cam.far = 70;
+  cam.near = 1; cam.far = distance + 40;
   return sun;
 }
