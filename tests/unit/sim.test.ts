@@ -167,9 +167,9 @@ describe("DuckSim feel", () => {
 
   it("remembers bumping a side, harder bumps more", () => {
     const soft = make(), hard = make();
-    soft.teleport(1.549, 4.5, 0);
+    soft.teleport(bounds.maxX - EDGE_PAD - 0.001, 4.5, 0);
     soft.vel.set(0.4, 0);
-    hard.teleport(1.549, 4.5, 0);
+    hard.teleport(bounds.maxX - EDGE_PAD - 0.001, 4.5, 0);
     hard.vel.set(2, 0);
     // One frame: both reach the side straight away (the bump fades within a third of a second)
     soft.step(1 / 60);

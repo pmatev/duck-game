@@ -7,11 +7,11 @@ test.describe("showcase", () => {
   test("a lap of the tub", async ({ game }) => {
     await game.play([
       { seconds: 0.5 },
-      { hold: ["ArrowLeft"], seconds: 2.2 },
-      { hold: ["ArrowUp"], seconds: 0.8 },
-      { hold: ["ArrowRight"], seconds: 2.8 },
-      { hold: ["ArrowDown"], seconds: 0.9 },
-      { hold: ["ArrowLeft"], seconds: 1.2 },
+      { hold: ["ArrowLeft"], seconds: 4.5 },
+      { hold: ["ArrowUp"], seconds: 1.4 },
+      { hold: ["ArrowRight"], seconds: 7.0 },
+      { hold: ["ArrowDown"], seconds: 1.8 },
+      { hold: ["ArrowLeft"], seconds: 2.5 },
       { tap: "Space", seconds: 1.5 },
     ]);
   });
@@ -19,9 +19,9 @@ test.describe("showcase", () => {
   test("squeaks and bumping the sides", async ({ game }) => {
     await game.play([
       { tap: "Space", seconds: 0.8 },
-      { hold: ["ArrowUp", "ArrowRight"], seconds: 2.5 },
+      { hold: ["ArrowUp", "ArrowRight"], seconds: 3.0 },
       { tap: "Space", seconds: 0.6 },
-      { hold: ["ArrowDown", "ArrowLeft"], seconds: 2.5 },
+      { hold: ["ArrowDown", "ArrowLeft"], seconds: 3.5 },
       { click: true, seconds: 0.4 },
       { click: true, seconds: 0.4 },
       { tap: "Space", seconds: 1.2 },
