@@ -1,27 +1,39 @@
-/**
- * Water look options (?water=painted|waves|sim), side by side on the same route so Peter can
- * compare them. Each must render without console errors; with PLAYTEST_VIDEO=1 each records a clip.
- */
+/** The tub's water: the duck stirs it, it settles, and squeaks and bumps send out rings. */
 import { expect, test } from "./game";
 
-test.use({ viewport: { width: 1280, height: 720 } });
-
-for (const mode of ["flat", "painted", "waves", "sim"]) {
-  test.describe(`water ${mode}`, () => {
-    test.use({ query: `water=${mode}` });
-
-    test("a lap, a bump and a squeak", async ({ game }) => {
-      const s = await game.play([
-        { seconds: 0.6 },
-        { hold: ["ArrowLeft"], seconds: 2.0 },
-        { hold: ["ArrowUp"], seconds: 0.6 },
-        { hold: ["ArrowRight"], seconds: 2.6 },
-        { seconds: 1.0 },
-        { hold: ["ArrowDown", "ArrowRight"], seconds: 1.4 },
-        { tap: "Space", seconds: 1.2 },
-        { tap: "Space", seconds: 2.0 },
-      ]);
-      expect(Number.isFinite(s.x)).toBe(true);
-    });
+test.describe("water", () => {
+  test("stays flat calm while the duck sits still", async ({ game }) => {
+    await game.teleport(0, 4.6, 0);
+    await game.seconds(2);
+    expect(await game.waterPeak()).toBeLessThan(0.02);
   });
-}
+
+  test("paddling stirs the water, and it settles once the duck stops", async ({ game }) => {
+    await game.teleport(1.6, 4.6, 180);
+    await game.play([{ hold: ["ArrowLeft"], seconds: 1.2 }]);
+    const stirred = await game.waterPeak();
+    expect(stirred).toBeGreaterThan(0.2);
+    await game.seconds(8);
+    expect(await game.waterPeak()).toBeLessThan(stirred * 0.2);
+  });
+
+  test("a squeak sends out ripples from a still duck", async ({ game }) => {
+    await game.teleport(0, 4.6, 0);
+    await game.seconds(1);
+    const before = await game.waterPeak();
+    await game.play([{ tap: "Space", seconds: 0.3 }]);
+    expect(await game.waterPeak()).toBeGreaterThan(before + 0.1);
+  });
+
+  test("bumping a side makes a bigger splash than a squeak", async ({ game }) => {
+    await game.teleport(0, 4.6, 0);
+    await game.play([{ tap: "Space", seconds: 0.3 }]);
+    const squeak = await game.waterPeak();
+    await game.teleport(1.2, 4.6, 0);
+    let splash = 0;
+    await game.page.keyboard.down("ArrowRight");
+    for (let i = 0; i < 30; i++) { await game.step(4); splash = Math.max(splash, await game.waterPeak()); }
+    await game.page.keyboard.up("ArrowRight");
+    expect(splash).toBeGreaterThan(squeak);
+  });
+});

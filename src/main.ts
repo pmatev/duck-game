@@ -9,13 +9,12 @@ import { buildBathroom, TUB_WATER } from "./bathroom";
 import { celMaterial, flatMaterial, makeSun } from "./style";
 import { DuckSim, EDGE_PAD } from "./sim";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
-import { FLOAT, Float } from "./float";
-import { Water, WATER_MODES, type WaterMode } from "./water";
+import { Float } from "./float";
+import { Water } from "./water";
 import { GamepadInput, TouchStick } from "./input";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "bath";
-const waterMode = (WATER_MODES as string[]).includes(params.get("water") ?? "") ? params.get("water") as WaterMode : "flat";
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: params.has("shot") });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -92,12 +91,9 @@ function setupPoseSheet(): THREE.Camera {
 }
 
 function setupBath(): THREE.Camera {
-  const flatWater = buildBathroom(scene, b);
-  if (waterMode !== "flat") {
-    water = new Water(waterMode, renderer, b, TUB_WATER.z);
-    scene.add(water.mesh);
-    flatWater.visible = false;
-  }
+  buildBathroom(scene, b);
+  const w = (water = new Water(renderer, b, TUB_WATER.z));
+  scene.add(w.mesh);
   scene.add(makeSun(10, b(0, 2, 0)));
 
   const duck = (duckModel = new Duck(0.5));
@@ -141,17 +137,7 @@ function setupBath(): THREE.Camera {
     scene.add(bubble);
   }
 
-  // Ripple rings on the water, reused from a small pool
   const fl = (float = new Float());
-  const rippleGeo = new THREE.RingGeometry(0.8, 1, 48).rotateX(-Math.PI / 2);
-  const ripplePool = Array.from({ length: FLOAT.maxRipples }, () => {
-    const m = new THREE.Mesh(rippleGeo, new THREE.MeshBasicMaterial({ color: "#FFFFFF", transparent: true, depthWrite: false }));
-    m.visible = false;
-    m.renderOrder = 1;
-    if (water) m.layers.disable(0); // the new water looks draw their own ripples
-    scene.add(m);
-    return m;
-  });
 
   const rollAxis = new THREE.Vector3();
   const rollQ = new THREE.Quaternion();
@@ -168,10 +154,10 @@ function setupBath(): THREE.Camera {
     const alive = 1 - 0.85 * THREE.MathUtils.smoothstep(stillFor, 0.1, 0.4);
     // Bumping a side: a quick squash-and-wobble
     const wobble = bump * Math.sin((1 - bump) * Math.PI * 3);
-    fl.update(dt, s.pos, s.vel, heading, bump, squeak, s.isStill);
-    water?.update({
-      t, dt, pos: s.pos, vel: s.vel, heading, heaveVel: fl.heaveVel, ripples: fl.ripples,
-      bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6 ? 1 : 0,
+    fl.update(dt, s.vel, heading, bump, squeak, s.isStill);
+    w.update(t, dt, {
+      pos: s.pos, vel: s.vel, heading, heaveVel: fl.heaveVel,
+      bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6,
     });
     lastBump = bump; lastSqueak = squeak;
     duck.object.rotation.set(0, 0, 0); // clear last frame's roll; setPose sets the turn
@@ -186,15 +172,6 @@ function setupBath(): THREE.Camera {
       wing_flap: 22 * sq,
     });
     duck.object.position.copy(b(s.pos.x, s.pos.y, TUB_WATER.z - 0.06 + fl.height));
-    ripplePool.forEach((m, i) => {
-      const r = fl.ripples[i];
-      m.visible = !!r;
-      if (!r) return;
-      const k = r.age / FLOAT.rippleLife;
-      m.position.copy(b(r.x, r.y, TUB_WATER.z + 0.004));
-      m.scale.setScalar(0.25 + FLOAT.rippleSize * k);
-      (m.material as THREE.MeshBasicMaterial).opacity = 0.7 * r.strength * (1 - k) * (1 - k);
-    });
     // Lean into turns (more at speed), plus a gentle rock while alive
     const roll = -THREE.MathUtils.clamp(turnRate * speed * 0.05, -0.18, 0.18) + Math.sin(t * 1.7) * 0.04 * alive;
     rollAxis.copy(b(Math.cos(heading), Math.sin(heading), 0));
@@ -264,8 +241,10 @@ if (params.has("test")) {
     },
     state() {
       if (!sim) return { frame };
-      return { ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0, ripples: float?.ripples.length ?? 0 };
+      return { ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0 };
     },
+    /** Largest wave height anywhere in the tub (simulation units; 0 = flat calm). */
+    waterPeak() { return water?.peak() ?? 0; },
     teleport(x: number, y: number, headingDeg?: number) {
       sim?.teleport(x, y, headingDeg);
       if (sim) follow?.snap(sim.pos);

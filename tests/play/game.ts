@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 export interface State {
   x: number; y: number; vx: number; vy: number; speed: number;
-  heading: number; squeak: number; paddle: number; bump: number; turnRate: number; still: boolean; pitch: number; height: number; ripples: number; t: number; keys: string[]; frame: number;
+  heading: number; squeak: number; paddle: number; bump: number; turnRate: number; still: boolean; pitch: number; height: number; t: number; keys: string[]; frame: number;
 }
 export interface CameraView { focusX: number; focusY: number; leadX: number; leadY: number; duckScreenX: number; duckScreenY: number }
 export interface Bounds { minX: number; maxX: number; minY: number; maxY: number; z: number }
@@ -37,6 +37,8 @@ export class Game {
   edgePad(): Promise<number> { return this.page.evaluate(() => (window as any).__game.edgePad); }
   modelHeading(): Promise<number> { return this.page.evaluate(() => (window as any).__game.modelHeading()); }
   camera(): Promise<CameraView> { return this.page.evaluate(() => (window as any).__game.camera()); }
+  /** Largest wave height anywhere in the tub (simulation units; 0 = flat calm). */
+  waterPeak(): Promise<number> { return this.page.evaluate(() => (window as any).__game.waterPeak()); }
   forward(): Promise<{ x: number; y: number }> { return this.page.evaluate(() => (window as any).__game.forward); }
   teleport(x: number, y: number, heading?: number): Promise<State> {
     return this.page.evaluate(([x, y, h]) => (window as any).__game.teleport(x, y, h), [x, y, heading] as const);

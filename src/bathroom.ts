@@ -11,8 +11,7 @@ type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 /** Water surface of the tub, in Blender coordinates. */
 export const TUB_WATER = { minX: -2.62, maxX: 2.62, minY: 3.43, maxY: 5.77, z: 1.32 };
 
-/** Builds the room and returns the flat water surface, so another water look can replace it. */
-export function buildBathroom(scene: THREE.Scene, b: ToThree): THREE.Mesh {
+export function buildBathroom(scene: THREE.Scene, b: ToThree): void {
   const cel = new Map<PaletteKey, THREE.Material>();
   const flat = new Map<PaletteKey, THREE.Material>();
   const C = (k: PaletteKey) => cel.get(k) ?? cel.set(k, celMaterial(k)).get(k)!;
@@ -100,7 +99,7 @@ export function buildBathroom(scene: THREE.Scene, b: ToThree): THREE.Mesh {
   tub.castShadow = true;
   scene.add(tub);
   box([0, 4.6, 0.6], [2.7, 1.25, 0.5], C("tubIn")); // fills the base under the water
-  const water = box([0, 4.6, TUB_WATER.z - 0.02], [2.68, 1.22, 0.02], F("water"));
+  // The water surface itself is drawn by water.ts
   for (const fx of [-2.4, 2.4]) for (const fy of [3.4, 5.8]) sphere([fx, fy, 0.1], [0.2, 0.2, 0.14], C("feet"), 16);
   box([-2.75, 4.6, 1.68], [0.22, 0.14, 0.08], C("soap"), 0.07, 3);
 
@@ -119,5 +118,4 @@ export function buildBathroom(scene: THREE.Scene, b: ToThree): THREE.Mesh {
     // Blender Euler (0.45 sin, -0.45 cos, 0) about X and Y; three: X stays, Blender Y -> three -Z
     leaf.rotation.set(0.45 * Math.sin(ang), 0, 0.45 * Math.cos(ang), "XZY");
   }
-  return water;
 }
