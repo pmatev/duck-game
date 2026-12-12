@@ -6,6 +6,8 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "typecheck": "tsc",
+    "test:unit": "vitest run",
+    "check": "tsc && vitest run",
     "shot": "node scripts/screenshot.mjs",
     "export:duck": "cd art && ${BLENDER_PY:-../blender-env/bin/python} scenes/export_duck.py ../public/models/duck.glb",
     "test:play": "playwright test",
@@ -26,7 +28,8 @@
     "@playwright/test": "^1.63.0",
     "@types/three": "^0.187.0",
     "typescript": "^7.0.2",
-    "vite": "^8.4.2"
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
   },
   "private": true,
   "type": "module"
