@@ -8,6 +8,7 @@ import { Duck, loadDuckModel } from "./duck";
 import { buildBathroom, TUB_WATER } from "./bathroom";
 import { celMaterial, flatMaterial, makeSun } from "./style";
 import { DuckSim, EDGE_PAD } from "./sim";
+import { CAMERA_DISTANCE, FollowCam } from "./camera";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "bath";
@@ -31,6 +32,7 @@ await loadDuckModel(import.meta.env.BASE_URL + "models/duck.glb");
 let camera: THREE.Camera;
 let update: (dt: number) => void = () => {};
 let sim: DuckSim | undefined;
+let follow: FollowCam | undefined;
 
 if (view === "poses") {
   camera = setupPoseSheet();
@@ -89,14 +91,20 @@ function setupBath(): THREE.Camera {
   const duck = new Duck(0.5);
   scene.add(duck.object);
 
+  // Fixed three-quarter angle (the original wide shot's direction), brought closer and aimed at the duck
   const cam = new THREE.PerspectiveCamera(blenderFov(38), innerWidth / innerHeight, 0.1, 100);
-  const camOffset = b(6.8, -5.6, 7.6).sub(b(-0.4, 3.1, 0.9));
-  const camTarget = b(-0.4, 3.1, 0.9);
-  cam.position.copy(camTarget).add(camOffset);
-  cam.lookAt(camTarget);
+  const camOffset = b(6.8, -5.6, 7.6).sub(b(-0.4, 3.1, 0.9)).multiplyScalar(CAMERA_DISTANCE);
+  const camTarget = new THREE.Vector3();
+  const placeCamera = (focus: THREE.Vector2) => {
+    camTarget.copy(b(focus.x, focus.y, TUB_WATER.z));
+    cam.position.copy(camTarget).add(camOffset);
+    cam.lookAt(camTarget);
+  };
 
   // Floating controller: paddle with arrows/WASD, squeak with space or a tap
   const s = (sim = new DuckSim(TUB_WATER, new THREE.Vector2(-camOffset.x, camOffset.z)));
+  const f = (follow = new FollowCam(s.pos));
+  placeCamera(f.focus);
   addEventListener("keydown", (e) => s.keyDown(e.code));
   addEventListener("keyup", (e) => s.keyUp(e.code));
   addEventListener("blur", () => s.releaseAll());
@@ -132,6 +140,8 @@ function setupBath(): THREE.Camera {
     });
     duck.object.position.copy(b(s.pos.x, s.pos.y, TUB_WATER.z - 0.06 + bob));
     duck.object.rotation.z = Math.sin(t * 1.7) * 0.04;
+    f.update(dt, s.pos, s.vel);
+    placeCamera(f.focus);
   };
   return cam;
 }
@@ -194,7 +204,19 @@ if (params.has("test")) {
       return { state: game.state(), shots };
     },
     state() { return sim ? { ...sim.state(), frame } : { frame }; },
-    teleport(x: number, y: number, headingDeg?: number) { sim?.teleport(x, y, headingDeg); return game.step(0); },
+    teleport(x: number, y: number, headingDeg?: number) {
+      sim?.teleport(x, y, headingDeg);
+      if (sim) follow?.snap(sim.pos);
+      update(0);
+      return game.step(0);
+    },
+    /** Follow camera state, plus where the duck is on screen (-1..1 each way, 0 = centre). */
+    camera() {
+      if (!follow || !sim) return null;
+      camera.updateMatrixWorld();
+      const p = b(sim.pos.x, sim.pos.y, TUB_WATER.z).project(camera);
+      return { ...follow.state(), duckScreenX: p.x, duckScreenY: p.y };
+    },
     bounds: TUB_WATER,
     /** Screen-up direction in Blender xy, and the gap kept from the tub sides. */
     get forward() { return sim ? { x: sim.forward.x, y: sim.forward.y } : null; },

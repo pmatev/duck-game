@@ -27,4 +27,16 @@ test.describe("showcase", () => {
       { tap: "Space", seconds: 1.2 },
     ]);
   });
+
+  test("the camera glides after the duck and settles", async ({ game }) => {
+    await game.play([
+      { seconds: 0.6 },
+      { hold: ["ArrowLeft"], seconds: 2.0 },
+      { seconds: 1.5 },
+      { hold: ["ArrowRight", "ArrowUp"], seconds: 2.4 },
+      { seconds: 1.5 },
+      { hold: ["ArrowDown"], seconds: 0.15 },
+      { tap: "Space", seconds: 1.8 },
+    ]);
+  });
 });
