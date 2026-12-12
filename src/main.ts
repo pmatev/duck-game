@@ -10,9 +10,11 @@ import { celMaterial, flatMaterial, makeSun } from "./style";
 import { DuckSim, EDGE_PAD } from "./sim";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { FLOAT, Float } from "./float";
+import { Water, WATER_MODES, type WaterMode } from "./water";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "bath";
+const waterMode = (WATER_MODES as string[]).includes(params.get("water") ?? "") ? params.get("water") as WaterMode : "flat";
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: params.has("shot") });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -36,6 +38,7 @@ let sim: DuckSim | undefined;
 let follow: FollowCam | undefined;
 let duckModel: Duck | undefined;
 let float: Float | undefined;
+let water: Water | undefined;
 
 if (view === "poses") {
   camera = setupPoseSheet();
@@ -88,7 +91,12 @@ function setupPoseSheet(): THREE.Camera {
 }
 
 function setupBath(): THREE.Camera {
-  buildBathroom(scene, b);
+  const flatWater = buildBathroom(scene, b);
+  if (waterMode !== "flat") {
+    water = new Water(waterMode, renderer, b, TUB_WATER.z);
+    scene.add(water.mesh);
+    flatWater.visible = false;
+  }
   scene.add(makeSun(10, b(0, 2, 0)));
 
   const duck = (duckModel = new Duck(0.5));
@@ -132,12 +140,14 @@ function setupBath(): THREE.Camera {
     const m = new THREE.Mesh(rippleGeo, new THREE.MeshBasicMaterial({ color: "#FFFFFF", transparent: true, depthWrite: false }));
     m.visible = false;
     m.renderOrder = 1;
+    if (water) m.layers.disable(0); // the new water looks draw their own ripples
     scene.add(m);
     return m;
   });
 
   const rollAxis = new THREE.Vector3();
   const rollQ = new THREE.Quaternion();
+  let lastBump = 0, lastSqueak = 0;
   update = (dt) => {
     s.step(dt);
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
@@ -148,6 +158,11 @@ function setupBath(): THREE.Camera {
     // Bumping a side: a quick squash-and-wobble
     const wobble = bump * Math.sin((1 - bump) * Math.PI * 3);
     fl.update(dt, s.pos, s.vel, heading, bump, squeak, s.isStill);
+    water?.update({
+      t, dt, pos: s.pos, vel: s.vel, heading, heaveVel: fl.heaveVel, ripples: fl.ripples,
+      bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6 ? 1 : 0,
+    });
+    lastBump = bump; lastSqueak = squeak;
     duck.object.rotation.set(0, 0, 0); // clear last frame's roll; setPose sets the turn
     duck.setPose({
       turn: THREE.MathUtils.radToDeg(heading),
@@ -244,6 +259,7 @@ if (params.has("test")) {
       sim?.teleport(x, y, headingDeg);
       if (sim) follow?.snap(sim.pos);
       float?.reset();
+      water?.reset();
       update(0);
       return game.step(0);
     },

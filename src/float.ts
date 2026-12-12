@@ -35,7 +35,8 @@ export class Float {
   private pitchVel = 0;
   /** Spring height offset (units), on top of the resting bob. */
   heave = 0;
-  private heaveVel = 0;
+  /** Vertical speed of the spring (units/s). */
+  heaveVel = 0;
   t = 0;
   readonly ripples: Ripple[] = [];
   private travelled = 0;
