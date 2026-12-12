@@ -42,6 +42,16 @@ export class Game {
     return this.page.evaluate(([x, y, h]) => (window as any).__game.teleport(x, y, h), [x, y, heading] as const);
   }
 
+  /** Send a touch pointer event to the page, as a finger would (Playwright's touchscreen can only tap). */
+  finger(type: "pointerdown" | "pointermove" | "pointerup", id: number, x: number, y: number) {
+    return this.page.evaluate(([type, id, x, y]) => {
+      const target = document.elementFromPoint(x as number, y as number) ?? document.body;
+      target.dispatchEvent(new PointerEvent(type as string, {
+        pointerId: id as number, pointerType: "touch", clientX: x as number, clientY: y as number, bubbles: true, isPrimary: id === 1,
+      }));
+    }, [type, id, x, y] as const);
+  }
+
   /** Advance the game. When recording, keeps a video frame every 1/30 s of game time. */
   async step(frames: number, dt?: number): Promise<State> {
     let s: State | undefined;

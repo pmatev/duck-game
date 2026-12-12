@@ -20,6 +20,8 @@ export interface DuckState {
   still: boolean;
   t: number;
   keys: string[];
+  stickX: number;
+  stickY: number;
 }
 
 /** The longest step the sim takes at once. Longer gaps (a tab waking up) are clamped. */
@@ -42,6 +44,8 @@ export const TUNING = {
   /** Seconds stopped before the duck counts as frozen (goes stiff like a toy). */
   stillAfter: 0.25,
 };
+/** Stick tilts shorter than this (0..1) are ignored. */
+export const STICK_DEAD_ZONE = 0.15;
 /** Below this the duck is considered stopped. */
 export const STOP_SPEED = 0.03;
 
@@ -66,6 +70,8 @@ export class DuckSim {
   stillFor = 0;
   private strokePhase = 0;
   readonly keys = new Set<string>();
+  /** Current analog stick, after the dead zone (see setStick). */
+  readonly stick = new THREE.Vector2();
   readonly forward: THREE.Vector2;
   private readonly right: THREE.Vector2;
 
@@ -82,8 +88,18 @@ export class DuckSim {
     if (code === "Space") this.squeakNow();
   }
   keyUp(code: string) { this.keys.delete(code); }
+  /**
+   * Analog steering from a touch or gamepad stick, in screen terms (x right, y up), length 0..1.
+   * Small tilts are ignored; a gentle tilt paddles slowly, a full one at top speed.
+   */
+  setStick(x: number, y: number) {
+    const len = Math.hypot(x, y);
+    if (!(len > STICK_DEAD_ZONE)) { this.stick.set(0, 0); return; }
+    const k = Math.min(1, (len - STICK_DEAD_ZONE) / (1 - STICK_DEAD_ZONE)) / len;
+    this.stick.set(x * k, y * k);
+  }
   /** Forget held keys, e.g. when the window loses focus and keyup events never arrive. */
-  releaseAll() { this.keys.clear(); }
+  releaseAll() { this.keys.clear(); this.stick.set(0, 0); }
   squeakNow() { this.squeak = 1; }
 
   private held(codes: string[]) { return codes.some((c) => this.keys.has(c)) ? 1 : 0; }
@@ -94,12 +110,19 @@ export class DuckSim {
     const ix = this.held(RIGHT) - this.held(LEFT);
     const iy = this.held(UP) - this.held(DOWN);
     const wish = this.right.clone().multiplyScalar(ix).addScaledVector(this.forward, iy);
+    // Keys push at full strength; otherwise a touch or gamepad stick pushes as hard as it is tilted
+    let strength = 1;
+    if (wish.lengthSq() > 0) wish.normalize();
+    else if (this.stick.lengthSq() > 0) {
+      wish.copy(this.right).multiplyScalar(this.stick.x).addScaledVector(this.forward, this.stick.y);
+      strength = Math.min(1, this.stick.length());
+      wish.normalize();
+    }
     const speed = this.vel.length();
     const prevHeading = this.heading;
     const fwd = new THREE.Vector2(Math.cos(this.heading), Math.sin(this.heading));
 
     if (wish.lengthSq() > 0) {
-      wish.normalize();
       // Turn toward the pressed direction: quick on the spot, wider arcs at speed
       const target = Math.atan2(wish.y, wish.x);
       const d = Math.atan2(Math.sin(target - this.heading), Math.cos(target - this.heading));
@@ -110,7 +133,7 @@ export class DuckSim {
       const facing = Math.max(0, Math.cos(d));
       this.strokePhase += dt * TUNING.strokesPerSecond;
       const surge = 1 + TUNING.strokeSurge * Math.sin(this.strokePhase * Math.PI * 2);
-      this.vel.addScaledVector(fwd, TUNING.accel * facing * facing * surge * dt);
+      this.vel.addScaledVector(fwd, TUNING.accel * strength * facing * facing * surge * dt);
       this.vel.multiplyScalar(Math.exp(-(TUNING.accel / TUNING.topSpeed) * dt)); // water drag sets the top speed
       this.paddle = Math.min(1, this.paddle + 4 * dt);
       this.stillFor = 0;
@@ -170,7 +193,7 @@ export class DuckSim {
     return {
       x: this.pos.x, y: this.pos.y, vx: this.vel.x, vy: this.vel.y, speed: this.vel.length(),
       heading: THREE.MathUtils.radToDeg(this.heading), squeak: this.squeak, paddle: this.paddle,
-      bump: this.bump, turnRate: this.turnRate, still: this.isStill, t: this.t, keys: [...this.keys],
+      bump: this.bump, turnRate: this.turnRate, still: this.isStill, t: this.t, keys: [...this.keys], stickX: this.stick.x, stickY: this.stick.y,
     };
   }
 }
