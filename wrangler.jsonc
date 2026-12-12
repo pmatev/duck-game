@@ -1,0 +1,7 @@
+// Cloudflare Workers Builds serves the built game as static files.
+// Every PR gets a preview URL; main is the live game.
+{
+  "name": "duck-game",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist" }
+}
