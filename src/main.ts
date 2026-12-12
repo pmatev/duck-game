@@ -3,6 +3,8 @@
  *   index.html               the bathroom, playable
  *   index.html?view=poses    model sheet, for comparing against the Blender render
  *   index.html?zoom=3        camera pulled back (3x as far) to see the whole room
+ *   index.html?view=cast     the NPC line-up beside the duck (src/cast.ts)
+ *   index.html?cast&zoom=3   the bathroom with the NPCs standing around the tub
  */
 import * as THREE from "three";
 import { Duck, loadDuckModel } from "./duck";
@@ -12,6 +14,7 @@ import { DuckSim, EDGE_PAD } from "./sim";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { FLOAT, Float } from "./float";
 import { GamepadInput, TouchStick } from "./input";
+import { loadCast, makeCharacter, type CastName } from "./cast";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "bath";
@@ -31,6 +34,8 @@ scene.background = new THREE.Color("#F0E2CF");
 const b = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
 
 await loadDuckModel(import.meta.env.BASE_URL + "models/duck.glb");
+const showCast = view === "cast" || params.has("cast");
+if (showCast) await loadCast(import.meta.env.BASE_URL + "models/npcs/");
 
 let camera: THREE.Camera;
 let update: (dt: number) => void = () => {};
@@ -41,6 +46,8 @@ let float: Float | undefined;
 
 if (view === "poses") {
   camera = setupPoseSheet();
+} else if (view === "cast") {
+  camera = setupCastLineup();
 } else {
   camera = setupBath();
 }
@@ -89,8 +96,57 @@ function setupPoseSheet(): THREE.Camera {
   return cam;
 }
 
+/** Blender-style placement for an NPC: position in metres (Blender axes), turn in degrees (0 faces the front of the room). */
+function placeNpc(name: CastName, x: number, y: number, turn = 0): THREE.Object3D {
+  const npc = makeCharacter(name);
+  npc.position.copy(b(x * 10, y * 10, 0));
+  npc.rotation.y = THREE.MathUtils.degToRad(turn);
+  scene.add(npc);
+  return npc;
+}
+
+function setupCastLineup(): THREE.Camera {
+  scene.background = new THREE.Color("#F3E6D6");
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 120), flatMaterial("studio"));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+  scene.add(makeSun(30, b(17, 0, 0), 60));
+
+  // Left to right, smallest to tallest, in metres
+  const duck = new Duck(0.5);
+  duck.setPose({ turn: -70 });
+  duck.object.position.copy(b(0, 0, 0));
+  scene.add(duck.object);
+  const spots: [CastName, number, number][] = [
+    ["bubbles", 0.35, -15], ["duchess", 0.75, -15], ["biscuit", 1.6, -75], ["pip", 2.3, -10], ["grandma", 3.0, -10], ["dad", 3.75, -10],
+  ];
+  for (const [name, x, turn] of spots) placeNpc(name, x, 0, turn);
+  for (const x of [0, ...spots.map((s) => s[1])]) {
+    const spot = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 0.02, 64), flatMaterial("spot"));
+    spot.position.copy(b(x * 10, 0, 0.005));
+    spot.receiveShadow = true;
+    scene.add(spot);
+  }
+
+  // A slightly raised, nearly frontal view so heights compare at a glance
+  const cam = new THREE.PerspectiveCamera(24, innerWidth / innerHeight, 1, 400);
+  const target = b(19, 0, 7.5);
+  cam.position.copy(target).add(b(5, -68, 22));
+  cam.lookAt(target);
+  return cam;
+}
+
 function setupBath(): THREE.Camera {
   buildBathroom(scene, b);
+  if (showCast) {
+    // The family around the tub (metres from the tub's centre; the room's front is -y)
+    placeNpc("dad", -1.2, -0.55, 114);
+    placeNpc("pip", -0.3, -0.75, 158);
+    placeNpc("grandma", -1.0, -1.8, 151);
+    placeNpc("biscuit", 1.0, -0.85, -130);
+    placeNpc("duchess", 1.65, -0.15, -95);
+  }
   // Shadows over the whole floor; the sun sits well back so the tall walls and props all fall inside
   scene.add(makeSun(22, b((ROOM.left + ROOM.right) / 2, (ROOM.front + ROOM.back) / 2, 0), 60));
 
