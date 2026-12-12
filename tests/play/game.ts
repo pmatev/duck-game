@@ -52,6 +52,19 @@ export class Game {
     }, [type, id, x, y] as const);
   }
 
+  /**
+   * A quick touch tap: down and up in one page call, so the gap between them is milliseconds of
+   * real time. (Two separate calls can take longer than the tap window on a slow CI machine.)
+   */
+  tapFinger(id: number, x: number, y: number) {
+    return this.page.evaluate(([id, x, y]) => {
+      const target = document.elementFromPoint(x, y) ?? document.body;
+      for (const type of ["pointerdown", "pointerup"]) {
+        target.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: "touch", clientX: x, clientY: y, bubbles: true, isPrimary: id === 1 }));
+      }
+    }, [id, x, y] as const);
+  }
+
   /** Advance the game. When recording, keeps a video frame every 1/30 s of game time. */
   async step(frames: number, dt?: number): Promise<State> {
     let s: State | undefined;

@@ -65,8 +65,7 @@ test.describe("showcase on a phone", () => {
     await game.finger("pointerup", 1, 260, 600);
     await game.seconds(1);
     for (let i = 0; i < 2; i++) {
-      await game.finger("pointerdown", 2, 200, 300);
-      await game.finger("pointerup", 2, 200, 300);
+      await game.tapFinger(2, 200, 300);
       await game.seconds(0.6);
     }
     await game.seconds(0.8);
