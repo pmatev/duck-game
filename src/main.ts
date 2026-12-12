@@ -9,6 +9,7 @@ import { buildBathroom, TUB_WATER } from "./bathroom";
 import { celMaterial, flatMaterial, makeSun } from "./style";
 import { DuckSim, EDGE_PAD } from "./sim";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
+import { FLOAT, Float } from "./float";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "bath";
@@ -34,6 +35,7 @@ let update: (dt: number) => void = () => {};
 let sim: DuckSim | undefined;
 let follow: FollowCam | undefined;
 let duckModel: Duck | undefined;
+let float: Float | undefined;
 
 if (view === "poses") {
   camera = setupPoseSheet();
@@ -123,6 +125,17 @@ function setupBath(): THREE.Camera {
     scene.add(bubble);
   }
 
+  // Ripple rings on the water, reused from a small pool
+  const fl = (float = new Float());
+  const rippleGeo = new THREE.RingGeometry(0.8, 1, 48).rotateX(-Math.PI / 2);
+  const ripplePool = Array.from({ length: FLOAT.maxRipples }, () => {
+    const m = new THREE.Mesh(rippleGeo, new THREE.MeshBasicMaterial({ color: "#FFFFFF", transparent: true, depthWrite: false }));
+    m.visible = false;
+    m.renderOrder = 1;
+    scene.add(m);
+    return m;
+  });
+
   const rollAxis = new THREE.Vector3();
   const rollQ = new THREE.Quaternion();
   update = (dt) => {
@@ -134,7 +147,7 @@ function setupBath(): THREE.Camera {
     const alive = 1 - 0.85 * THREE.MathUtils.smoothstep(stillFor, 0.1, 0.4);
     // Bumping a side: a quick squash-and-wobble
     const wobble = bump * Math.sin((1 - bump) * Math.PI * 3);
-    const bob = Math.sin(t * 2.1) * 0.02 * (0.5 + 0.5 * alive) - 0.03 * bump;
+    fl.update(dt, s.pos, s.vel, heading, bump, squeak, s.isStill);
     duck.object.rotation.set(0, 0, 0); // clear last frame's roll; setPose sets the turn
     duck.setPose({
       turn: THREE.MathUtils.radToDeg(heading),
@@ -143,10 +156,19 @@ function setupBath(): THREE.Camera {
       eyes: sq > 0.3 ? "happy" : "open",
       head_pitch: -10 * sq + Math.sin(t * 1.3) * 3 * alive,
       tail_lift: 12 * sq + paddle * 10 * Math.sin(t * 14),
-      lean: Math.min(8, speed * 6),
+      lean: Math.min(5, speed * 2.5) + fl.pitch,
       wing_flap: 22 * sq,
     });
-    duck.object.position.copy(b(s.pos.x, s.pos.y, TUB_WATER.z - 0.06 + bob));
+    duck.object.position.copy(b(s.pos.x, s.pos.y, TUB_WATER.z - 0.06 + fl.height));
+    ripplePool.forEach((m, i) => {
+      const r = fl.ripples[i];
+      m.visible = !!r;
+      if (!r) return;
+      const k = r.age / FLOAT.rippleLife;
+      m.position.copy(b(r.x, r.y, TUB_WATER.z + 0.004));
+      m.scale.setScalar(0.25 + FLOAT.rippleSize * k);
+      (m.material as THREE.MeshBasicMaterial).opacity = 0.7 * r.strength * (1 - k) * (1 - k);
+    });
     // Lean into turns (more at speed), plus a gentle rock while alive
     const roll = -THREE.MathUtils.clamp(turnRate * speed * 0.05, -0.18, 0.18) + Math.sin(t * 1.7) * 0.04 * alive;
     rollAxis.copy(b(Math.cos(heading), Math.sin(heading), 0));
@@ -214,10 +236,14 @@ if (params.has("test")) {
       renderer.render(scene, camera);
       return { state: game.state(), shots };
     },
-    state() { return sim ? { ...sim.state(), frame } : { frame }; },
+    state() {
+      if (!sim) return { frame };
+      return { ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0, ripples: float?.ripples.length ?? 0 };
+    },
     teleport(x: number, y: number, headingDeg?: number) {
       sim?.teleport(x, y, headingDeg);
       if (sim) follow?.snap(sim.pos);
+      float?.reset();
       update(0);
       return game.step(0);
     },
