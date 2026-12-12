@@ -10,6 +10,7 @@ import { celMaterial, flatMaterial, makeSun } from "./style";
 import { DuckSim, EDGE_PAD } from "./sim";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { FLOAT, Float } from "./float";
+import { GamepadInput, TouchStick } from "./input";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "bath";
@@ -110,8 +111,15 @@ function setupBath(): THREE.Camera {
   placeCamera(f.focus);
   addEventListener("keydown", (e) => s.keyDown(e.code));
   addEventListener("keyup", (e) => s.keyUp(e.code));
-  addEventListener("blur", () => s.releaseAll());
-  addEventListener("pointerdown", () => s.squeakNow());
+  // Touch: drag anywhere to paddle, tap to squeak. Gamepad: left stick / d-pad, A squeaks. Mouse: click squeaks.
+  const touch = new TouchStick(document.body, () => s.squeakNow());
+  const pad = new GamepadInput(() => s.squeakNow());
+  addEventListener("blur", () => { s.releaseAll(); touch.release(); });
+  addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") s.squeakNow(); });
+  if (matchMedia("(pointer: coarse)").matches) {
+    const hint = document.getElementById("hint");
+    if (hint) hint.textContent = "Drag to paddle · Tap to squeak";
+  }
 
   // Bubbles
   const bubbleMat = celMaterial("bubble");
@@ -139,6 +147,9 @@ function setupBath(): THREE.Camera {
   const rollAxis = new THREE.Vector3();
   const rollQ = new THREE.Quaternion();
   update = (dt) => {
+    pad.poll();
+    const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
+    s.setStick(stick.x, stick.y);
     s.step(dt);
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
     const speed = s.vel.length();
