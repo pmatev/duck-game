@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 export interface State {
   x: number; y: number; vx: number; vy: number; speed: number;
-  heading: number; squeak: number; paddle: number; bump: number; turnRate: number; still: boolean; t: number; keys: string[]; frame: number;
+  heading: number; squeak: number; paddle: number; bump: number; turnRate: number; still: boolean; pitch: number; height: number; ripples: number; t: number; keys: string[]; frame: number;
 }
 export interface CameraView { focusX: number; focusY: number; leadX: number; leadY: number; duckScreenX: number; duckScreenY: number }
 export interface Bounds { minX: number; maxX: number; minY: number; maxY: number; z: number }
