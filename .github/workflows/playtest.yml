@@ -1,0 +1,46 @@
+name: Play test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: playtest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  playtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Install ffmpeg
+        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - name: Play the game
+        run: npm run playtest
+      - name: Upload videos and report
+        if: always()
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: playtest-videos
+          path: playtest-output/
+          retention-days: 14
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Play test"
+            echo "Videos and report: [playtest-videos](${{ steps.upload.outputs.artifact-url }}). Download it and open \`index.html\`."
+            echo ""
+            ls playtest-output/videos/*.mp4 2>/dev/null | sed 's#.*/#- #' || true
+          } >> "$GITHUB_STEP_SUMMARY"

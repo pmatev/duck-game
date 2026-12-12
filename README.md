@@ -15,6 +15,19 @@ Open the URL Vite prints. Use the arrow keys or WASD to paddle and Space (or a t
 
 `npm run build` type-checks the code and writes a static site to `dist/`, ready for any static host.
 
+## Play tests
+
+The game is play-tested in a headless browser with [Playwright](https://playwright.dev/). Each test presses real keys, then steps the game on a fixed 60 Hz clock (`?test` mode, `window.__game`), so results and videos are identical on every run, however slow the machine.
+
+```sh
+npm run test:play   # all checks, about 2 minutes
+npm run playtest    # the same, plus an MP4 of every test in playtest-output/videos/
+```
+
+Open `playtest-output/index.html` to watch the clips. The tests cover paddling in every direction, the tub sides and corners, stuck keys, long frame gaps, five minutes of random input, squeaks, touch, window sizes and two approved screenshots (`tests/play/__screenshots__/`).
+
+GitHub Actions runs `npm run playtest` on every pull request and push to `main`. The videos are attached to the run as the `playtest-videos` artifact.
+
 ## Layout
 
 | Path | What it holds |
@@ -27,6 +40,8 @@ Open the URL Vite prints. Use the arrow keys or WASD to paddle and Space (or a t
 | `art/scenes/` | Blender Python scripts: style, metaball rig, model sheet, bathroom render, game export |
 | `art/renders/` | Reference renders and `.blend` files (stored with Git LFS) |
 | `scripts/screenshot.mjs` | Takes a headless screenshot of the game |
+| `src/sim.ts` | The duck's floating and paddling, separate from rendering so tests can inspect it |
+| `tests/play/` | Playwright play tests and the approved screenshots |
 
 ## Art pipeline
 

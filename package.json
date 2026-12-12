@@ -7,7 +7,9 @@
     "preview": "vite preview",
     "typecheck": "tsc",
     "shot": "node scripts/screenshot.mjs",
-    "export:duck": "cd art && ${BLENDER_PY:-../blender-env/bin/python} scenes/export_duck.py ../public/models/duck.glb"
+    "export:duck": "cd art && ${BLENDER_PY:-../blender-env/bin/python} scenes/export_duck.py ../public/models/duck.glb",
+    "test:play": "playwright test",
+    "playtest": "PLAYTEST_VIDEO=1 playwright test"
   },
   "repository": {
     "type": "git",
@@ -21,6 +23,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@types/three": "^0.187.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2"
