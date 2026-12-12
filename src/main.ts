@@ -162,7 +162,7 @@ function setupBath(): THREE.Camera {
       pos: s.pos, vel: s.vel, heading, heaveVel: fl.heaveVel,
       bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6,
     });
-    lastBump = bump; lastSqueak = squeak;
+    if (dt > 0) { lastBump = bump; lastSqueak = squeak; } // like Float, only real frames count
     duck.object.rotation.set(0, 0, 0); // clear last frame's roll; setPose sets the turn
     duck.setPose({
       turn: THREE.MathUtils.radToDeg(heading),

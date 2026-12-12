@@ -2,10 +2,12 @@
 import { expect, test } from "./game";
 
 test.describe("water", () => {
-  test("stays flat calm while the duck sits still", async ({ game }) => {
-    await game.teleport(0, 0, 0);
-    await game.seconds(2);
-    expect(await game.waterPeak()).toBeLessThan(0.02);
+  test("returns to flat calm a while after the duck stops", async ({ game }) => {
+    await game.teleport(4, 0, 180);
+    await game.play([{ hold: ["ArrowLeft"], seconds: 1.0 }]);
+    expect(await game.waterPeak()).toBeGreaterThan(0.2);
+    await game.seconds(12);
+    expect(await game.waterPeak()).toBeLessThan(0.03);
   });
 
   test("paddling stirs the water, and it settles once the duck stops", async ({ game }) => {

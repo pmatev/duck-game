@@ -18,13 +18,15 @@ export const WATER = {
   /** Simulation grid (cells). One cell is about 0.036 units (3.6 mm). */
   resX: 448,
   resY: 176,
-  /** Simulation steps per frame: sets how fast waves travel (~3 units/s at 2). */
-  substeps: 2,
+  /** Simulation steps per second, whatever the screen's frame rate: sets how fast waves travel (~3 units/s at 120). */
+  stepsPerSecond: 120,
+  /** Most steps run in one frame, so a long hitch doesn't stall the game. */
+  maxStepsPerFrame: 6,
   /** Wave energy kept per step: lower = ripples die sooner. */
   damping: 0.996,
   /** Surface height (units) per unit of simulated height. */
   heightScale: 0.06,
-  /** How hard the duck pushes the water: bow wave per unit/s of speed, bob, bumps, squeaks. */
+  /** How hard the duck pushes the water: bow wave per unit/s of speed and bob (per 1/60 s), bumps, squeaks. */
   bowPush: 0.45,
   bobPush: 0.8,
   bumpPush: 6,
@@ -46,22 +48,28 @@ export interface WaterInput {
 }
 
 /** A push on the water: centre (Blender xy), radius (units), amount (negative pushes it down). */
-export interface Drop { x: number; y: number; radius: number; amount: number }
+export interface Drop { kind: DropKind; x: number; y: number; radius: number; amount: number }
+export type DropKind = "bow" | "bob" | "bump" | "squeak";
+const KINDS: DropKind[] = ["bow", "bob", "bump", "squeak"];
+export const MAX_DROPS = KINDS.length;
 
-export const MAX_DROPS = 4;
-
-/** Where and how hard the duck pushes the water this frame. */
-export function waterDrops(w: WaterInput): Drop[] {
+/**
+ * Where and how hard the duck pushes the water over a frame of `dt` seconds. The steady pushes
+ * (bow wave, bob) scale with dt so they add the same energy at any frame rate; bumps and squeaks
+ * are one-off splashes.
+ */
+export function waterDrops(w: WaterInput, dt: number): Drop[] {
   const drops: Drop[] = [];
-  const speed = w.vel.length();
-  if (speed > 0.05) {
-    // A bump of water just ahead of the beak while paddling
-    drops.push({ x: w.pos.x + Math.cos(w.heading) * 0.22, y: w.pos.y + Math.sin(w.heading) * 0.22, radius: 0.2, amount: WATER.bowPush * speed });
+  const per = dt * 60;
+  const ahead = w.vel.x * Math.cos(w.heading) + w.vel.y * Math.sin(w.heading);
+  if (ahead > 0.05) {
+    // A bump of water just ahead of the beak while paddling forwards
+    drops.push({ kind: "bow", x: w.pos.x + Math.cos(w.heading) * 0.22, y: w.pos.y + Math.sin(w.heading) * 0.22, radius: 0.2, amount: WATER.bowPush * ahead * per });
   }
-  if (Math.abs(w.heaveVel) > 1e-4) drops.push({ x: w.pos.x, y: w.pos.y, radius: 0.3, amount: w.heaveVel * WATER.bobPush });
-  if (w.bump > 0) drops.push({ x: w.pos.x, y: w.pos.y, radius: 0.35, amount: -WATER.bumpPush * w.bump });
-  if (w.squeak) drops.push({ x: w.pos.x, y: w.pos.y, radius: 0.3, amount: -WATER.squeakPush });
-  return drops.slice(0, MAX_DROPS);
+  if (Math.abs(w.heaveVel) > 1e-4) drops.push({ kind: "bob", x: w.pos.x, y: w.pos.y, radius: 0.3, amount: w.heaveVel * WATER.bobPush * per });
+  if (w.bump > 0) drops.push({ kind: "bump", x: w.pos.x, y: w.pos.y, radius: 0.35, amount: -WATER.bumpPush * w.bump });
+  if (w.squeak) drops.push({ kind: "squeak", x: w.pos.x, y: w.pos.y, radius: 0.3, amount: -WATER.squeakPush });
+  return drops;
 }
 
 const shapes = /* glsl */ `
@@ -230,14 +238,14 @@ class RippleSim {
 
   get texture() { return this.targets[this.current].texture; }
 
-  /** Advance the water, pushing it with this frame's drops on the first step only. */
-  step(drops: readonly Drop[]) {
+  /** Advance the water `steps` times, pushing it with the drops on the first step only. */
+  step(drops: readonly Drop[], steps: number) {
     this.drops.forEach((d, i) => {
       const src = drops[i];
       if (src) d.set(src.x, src.y, src.radius, src.amount); else d.set(0, 0, 1, 0);
     });
     const prevTarget = this.renderer.getRenderTarget();
-    for (let i = 0; i < WATER.substeps; i++) {
+    for (let i = 0; i < steps; i++) {
       if (i === 1) for (const d of this.drops) d.w = 0;
       this.material.uniforms.uPrev.value = this.texture;
       this.current = 1 - this.current;
@@ -267,10 +275,20 @@ class RippleSim {
   }
 }
 
+/** Can this browser draw into half-float textures? (WebGL2 needs one of these extensions.) */
+function canRenderHalfFloat(renderer: THREE.WebGLRenderer): boolean {
+  return renderer.extensions.has("EXT_color_buffer_half_float") || renderer.extensions.has("EXT_color_buffer_float");
+}
+
 export class Water {
   readonly mesh: THREE.Mesh;
   private readonly uniforms: Record<string, THREE.IUniform>;
-  private readonly sim: RippleSim;
+  /** Missing where the GPU can't run it: the water then stays flat, with its foam. */
+  private readonly sim?: RippleSim;
+  private readonly flat = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  private time = 0;
+  /** Pushes gathered since the last simulation step (a frame can be shorter than a step). */
+  private readonly pending = new Map<DropKind, Drop>();
 
   constructor(renderer: THREE.WebGLRenderer, b: (x: number, y: number, z: number) => THREE.Vector3, z: number) {
     const shared = {
@@ -278,7 +296,9 @@ export class Water {
       uOpening: { value: new THREE.Vector3(OPENING.hx, OPENING.hy, OPENING.r) },
       uTexel: { value: new THREE.Vector2(1 / WATER.resX, 1 / WATER.resY) },
     };
-    this.sim = new RippleSim(renderer, shared);
+    if (canRenderHalfFloat(renderer)) this.sim = new RippleSim(renderer, shared);
+    else console.warn("Water ripples are off: this browser can't render to half-float textures.");
+    this.flat.needsUpdate = true;
     const sun = sunDirection(); // three.js world: Blender xy is (x, -z)
     const water = new THREE.Color(PALETTE.water);
     this.uniforms = {
@@ -291,7 +311,7 @@ export class Water {
       uAmbient: { value: AMBIENT },
       uSun: { value: SUN },
       uSunDir: { value: new THREE.Vector2(sun.x, -sun.z).normalize() },
-      uHeight: { value: this.sim.texture },
+      uHeight: { value: this.sim?.texture ?? this.flat },
       uHeightScale: { value: WATER.heightScale },
       uTime: { value: 0 },
       uDuck: { value: new THREE.Vector3() },
@@ -310,15 +330,25 @@ export class Water {
     this.mesh.receiveShadow = true;
   }
 
-  /** Advance one frame. With dt = 0 it only refreshes what is drawn. */
+  /** Advance one frame of `dt` seconds. With dt = 0 it only refreshes what is drawn. */
   update(t: number, dt: number, w: WaterInput) {
     this.uniforms.uTime.value = t;
     this.uniforms.uDuck.value.set(w.pos.x, w.pos.y, w.heading);
-    if (dt > 0) this.sim.step(waterDrops(w));
+    if (!this.sim || !(dt > 0)) return;
+    for (const d of waterDrops(w, dt)) {
+      const p = this.pending.get(d.kind);
+      if (p) { p.x = d.x; p.y = d.y; p.amount += d.amount; } else this.pending.set(d.kind, d);
+    }
+    const before = Math.floor(this.time * WATER.stepsPerSecond);
+    this.time += dt;
+    const steps = Math.min(WATER.maxStepsPerFrame, Math.floor(this.time * WATER.stepsPerSecond) - before);
+    if (steps <= 0) return;
+    this.sim.step(KINDS.flatMap((k) => this.pending.get(k) ?? []), steps);
+    this.pending.clear();
     this.uniforms.uHeight.value = this.sim.texture;
   }
 
   /** Largest wave height anywhere (simulation units), read back from the GPU: for tests. */
-  peak() { return this.sim.peak(); }
-  reset() { this.sim.clear(); }
+  peak() { return this.sim?.peak() ?? 0; }
+  reset() { this.sim?.clear(); this.pending.clear(); }
 }
