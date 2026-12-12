@@ -35,9 +35,12 @@ test.describe("paddling", () => {
   });
 
   test("paddling diagonally is no faster than straight", async ({ game }) => {
-    await game.teleport(0, 4.6, 0);
+    // Start each run already facing the way it will paddle, so only the push is compared
+    const f = (await game.forward())!;
+    const deg = (x: number, y: number) => (Math.atan2(y, x) * 180) / Math.PI;
+    await game.teleport(0, 4.6, deg(f.x, f.y));
     const straight = await game.play([{ hold: ["ArrowUp"], seconds: 0.4 }]);
-    await game.teleport(0, 4.6, 0);
+    await game.teleport(0, 4.6, deg(f.x + f.y, f.y - f.x));
     const diagonal = await game.play([{ hold: ["ArrowUp", "ArrowRight"], seconds: 0.4 }]);
     expect(diagonal.speed).toBeCloseTo(straight.speed, 6);
   });
@@ -51,14 +54,44 @@ test.describe("paddling", () => {
     expect(diff).toBeLessThan(2);
   });
 
-  test("the duck glides to a stop after letting go", async ({ game }) => {
+  test("letting go stops the duck quickly and it freezes like a toy", async ({ game }) => {
     await game.teleport(0, 4.6, 0);
-    const moving = await game.play([{ hold: ["ArrowLeft"], seconds: 0.4 }]);
-    expect(moving.speed).toBeGreaterThan(0.5);
-    const later = await game.seconds(4);
-    expect(later.speed).toBeLessThan(0.02);
+    const moving = await game.play([{ hold: ["ArrowLeft"], seconds: 0.6 }]);
+    expect(moving.speed).toBeGreaterThan(0.8);
+    expect(moving.still).toBe(false);
+    const soon = await game.seconds(0.4);
+    expect(soon.speed, "nearly stopped after 0.4 s").toBeLessThan(0.05);
+    const later = await game.seconds(0.6);
+    expect(later.speed).toBe(0);
+    expect(later.still, "counts as frozen").toBe(true);
     expect(later.paddle).toBe(0);
     expectInsideTub(later, await game.bounds(), await game.edgePad());
+    // Touching a key again unfreezes it straight away
+    const again = await game.play([{ hold: ["ArrowRight"], seconds: 0.05 }]);
+    expect(again.still).toBe(false);
+  });
+
+  test("the drawn duck always faces the way the duck is heading", async ({ game }) => {
+    for (const keys of [["ArrowLeft"], ["ArrowUp"], ["ArrowRight", "ArrowDown"], ["ArrowDown"], ["ArrowLeft", "ArrowUp"]]) {
+      for (const k of keys) await game.page.keyboard.down(k);
+      for (let i = 0; i < 4; i++) {
+        const s = await game.step(9);
+        const drawn = await game.modelHeading();
+        const diff = Math.abs(((drawn - s.heading + 540) % 360) - 180);
+        expect(diff, `drawn ${drawn.toFixed(1)}° vs sim ${s.heading.toFixed(1)}°`).toBeLessThan(5);
+      }
+      for (const k of keys) await game.page.keyboard.up(k);
+    }
+  });
+
+  test("pressing the opposite way turns the duck round before it paddles off", async ({ game }) => {
+    const f = (await game.forward())!;
+    const start = await game.teleport(0, 4.6, (Math.atan2(f.y, f.x) * 180) / Math.PI);
+    const mid = await game.play([{ hold: ["ArrowDown"], seconds: 0.15 }]);
+    expect(Math.hypot(mid.x - start.x, mid.y - start.y), "barely moves while turning").toBeLessThan(0.03);
+    const end = await game.play([{ hold: ["ArrowDown"], seconds: 0.6 }]);
+    const backwards = -((end.x - start.x) * f.x + (end.y - start.y) * f.y);
+    expect(backwards, "then paddles toward the camera").toBeGreaterThan(0.2);
   });
 });
 

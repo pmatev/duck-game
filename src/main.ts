@@ -33,6 +33,7 @@ let camera: THREE.Camera;
 let update: (dt: number) => void = () => {};
 let sim: DuckSim | undefined;
 let follow: FollowCam | undefined;
+let duckModel: Duck | undefined;
 
 if (view === "poses") {
   camera = setupPoseSheet();
@@ -88,7 +89,7 @@ function setupBath(): THREE.Camera {
   buildBathroom(scene, b);
   scene.add(makeSun(10, b(0, 2, 0)));
 
-  const duck = new Duck(0.5);
+  const duck = (duckModel = new Duck(0.5));
   scene.add(duck.object);
 
   // Fixed three-quarter angle (the original wide shot's direction), brought closer and aimed at the duck
@@ -122,24 +123,34 @@ function setupBath(): THREE.Camera {
     scene.add(bubble);
   }
 
+  const rollAxis = new THREE.Vector3();
+  const rollQ = new THREE.Quaternion();
   update = (dt) => {
     s.step(dt);
-    const { t, squeak, paddle, heading } = s;
+    const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
     const speed = s.vel.length();
     const sq = squeak > 0 ? Math.sin(squeak * Math.PI) : 0;
-    const bob = Math.sin(t * 2.1) * 0.02;
+    // Frozen: idle fidgets fade out so the duck looks like an ordinary bath toy
+    const alive = 1 - 0.85 * THREE.MathUtils.smoothstep(stillFor, 0.1, 0.4);
+    // Bumping a side: a quick squash-and-wobble
+    const wobble = bump * Math.sin((1 - bump) * Math.PI * 3);
+    const bob = Math.sin(t * 2.1) * 0.02 * (0.5 + 0.5 * alive) - 0.03 * bump;
+    duck.object.rotation.set(0, 0, 0); // clear last frame's roll; setPose sets the turn
     duck.setPose({
       turn: THREE.MathUtils.radToDeg(heading),
-      squash: 1 - 0.18 * sq + 0.03 * Math.sin(t * 2.1),
+      squash: 1 - 0.18 * sq + 0.03 * alive * Math.sin(t * 2.1) - 0.12 * wobble,
       beak_open: 26 * sq,
       eyes: sq > 0.3 ? "happy" : "open",
-      head_pitch: -10 * sq + Math.sin(t * 1.3) * 3,
+      head_pitch: -10 * sq + Math.sin(t * 1.3) * 3 * alive,
       tail_lift: 12 * sq + paddle * 10 * Math.sin(t * 14),
       lean: Math.min(8, speed * 6),
       wing_flap: 22 * sq,
     });
     duck.object.position.copy(b(s.pos.x, s.pos.y, TUB_WATER.z - 0.06 + bob));
-    duck.object.rotation.z = Math.sin(t * 1.7) * 0.04;
+    // Lean into turns (more at speed), plus a gentle rock while alive
+    const roll = -THREE.MathUtils.clamp(turnRate * speed * 0.05, -0.18, 0.18) + Math.sin(t * 1.7) * 0.04 * alive;
+    rollAxis.copy(b(Math.cos(heading), Math.sin(heading), 0));
+    duck.object.quaternion.premultiply(rollQ.setFromAxisAngle(rollAxis, roll)); // after setPose's turn
     f.update(dt, s.pos, s.vel);
     placeCamera(f.focus);
   };
@@ -209,6 +220,13 @@ if (params.has("test")) {
       if (sim) follow?.snap(sim.pos);
       update(0);
       return game.step(0);
+    },
+    /** Which way the drawn duck's beak points, in degrees (Blender xy), to check it matches the sim. */
+    modelHeading() {
+      if (!duckModel) return null;
+      duckModel.object.updateMatrixWorld();
+      const x = new THREE.Vector3().setFromMatrixColumn(duckModel.object.matrixWorld, 0);
+      return THREE.MathUtils.radToDeg(Math.atan2(-x.z, x.x));
     },
     /** Follow camera state, plus where the duck is on screen (-1..1 each way, 0 = centre). */
     camera() {

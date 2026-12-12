@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 export interface State {
   x: number; y: number; vx: number; vy: number; speed: number;
-  heading: number; squeak: number; paddle: number; t: number; keys: string[]; frame: number;
+  heading: number; squeak: number; paddle: number; bump: number; turnRate: number; still: boolean; t: number; keys: string[]; frame: number;
 }
 export interface CameraView { focusX: number; focusY: number; leadX: number; leadY: number; duckScreenX: number; duckScreenY: number }
 export interface Bounds { minX: number; maxX: number; minY: number; maxY: number; z: number }
@@ -35,6 +35,7 @@ export class Game {
   state(): Promise<State> { return this.page.evaluate(() => (window as any).__game.state()); }
   bounds(): Promise<Bounds> { return this.page.evaluate(() => (window as any).__game.bounds); }
   edgePad(): Promise<number> { return this.page.evaluate(() => (window as any).__game.edgePad); }
+  modelHeading(): Promise<number> { return this.page.evaluate(() => (window as any).__game.modelHeading()); }
   camera(): Promise<CameraView> { return this.page.evaluate(() => (window as any).__game.camera()); }
   forward(): Promise<{ x: number; y: number }> { return this.page.evaluate(() => (window as any).__game.forward); }
   teleport(x: number, y: number, heading?: number): Promise<State> {
