@@ -15,6 +15,7 @@ import sys, os, math, bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mathutils import Vector
 import style
+import npc_sculpt
 
 OUT_DIR = sys.argv[1] if len(sys.argv) > 1 else "npcs"
 ONLY = set(sys.argv[2:])
@@ -306,9 +307,15 @@ for name, build in CAST.items():
         continue
     style.reset()
     MATS.clear()
-    B = Builder(name)
-    build(B)
-    obj = B.finish()
+    if name in npc_sculpt.SCULPTED:
+        # Sculpt-style: organic, continuous surfaces (art/scenes/npc_sculpt.py)
+        S = npc_sculpt.Sculpt(name, mat)
+        npc_sculpt.SCULPTED[name](S)
+        obj = S.finish()
+    else:
+        B = Builder(name)
+        build(B)
+        obj = B.finish()
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
     out = os.path.join(OUT_DIR, f"{name}.glb")

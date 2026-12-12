@@ -3,7 +3,7 @@
  *   index.html               the bathroom, playable
  *   index.html?view=poses    model sheet, for comparing against the Blender render
  *   index.html?zoom=3        camera pulled back (3x as far) to see the whole room
- *   index.html?view=cast     the NPC line-up beside the duck (src/cast.ts)
+ *   index.html?view=cast     the NPC line-up beside the duck (src/cast.ts); add &focus=dad for a close-up
  *   index.html?cast&zoom=3   the bathroom with the NPCs standing around the tub
  */
 import * as THREE from "three";
@@ -129,10 +129,12 @@ function setupCastLineup(): THREE.Camera {
     scene.add(spot);
   }
 
-  // A slightly raised, nearly frontal view so heights compare at a glance
+  // A slightly raised, nearly frontal view so heights compare at a glance.
+  // &focus=<name> frames one character close up instead.
   const cam = new THREE.PerspectiveCamera(24, innerWidth / innerHeight, 1, 400);
-  const target = b(19, 0, 7.5);
-  cam.position.copy(target).add(b(5, -68, 22));
+  const focus = spots.find((s) => s[0] === params.get("focus"));
+  const target = focus ? b(focus[1] * 10, 0, 9) : b(19, 0, 7.5);
+  cam.position.copy(target).add(focus ? b(4, -48, 14) : b(5, -68, 22));
   cam.lookAt(target);
   return cam;
 }
