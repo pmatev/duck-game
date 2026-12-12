@@ -6,7 +6,8 @@ export default defineConfig({
   testDir: "tests/play",
   outputDir: "playtest-output/test-results",
   snapshotPathTemplate: "tests/play/__screenshots__/{arg}{ext}",
-  timeout: 120_000,
+  // Recording video is slow on machines without a GPU (GitHub runners), so allow more time for it
+  timeout: process.env.PLAYTEST_VIDEO === "1" ? 600_000 : 120_000,
   fullyParallel: true,
   workers: process.env.CI ? 4 : undefined,
   reporter: [["list"], ["html", { outputFolder: "playtest-output/report", open: "never" }]],

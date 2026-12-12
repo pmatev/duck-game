@@ -26,7 +26,7 @@ npm run playtest    # the same, plus an MP4 of every test in playtest-output/vid
 
 Open `playtest-output/index.html` to watch the clips. The tests cover paddling in every direction, the tub sides and corners, stuck keys, long frame gaps, five minutes of random input, squeaks, touch, window sizes and two approved screenshots (`tests/play/__screenshots__/`).
 
-GitHub Actions runs `npm run test:play` (no video) on every pull request and push to `main`. Recording videos is slow on GitHub's machines, so it runs nightly on `main`, on demand from the Actions tab, and on any pull request labelled `videos`. The clips are attached to the run as the `playtest-videos` artifact.
+GitHub Actions runs `npm run test:play` (no video) on every pull request and push to `main`. Recording videos is slow on GitHub's machines, so the showcase clips are recorded nightly on `main`, on demand from the Actions tab, and on any pull request labelled `videos`. The clips are attached to the run as the `playtest-videos` artifact.
 
 ## Layout
 

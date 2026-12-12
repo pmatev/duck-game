@@ -56,8 +56,9 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Install ffmpeg
         run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      # Only the showcase clips: recording all 34 tests takes too many free Actions minutes
       - name: Play the game on camera
-        run: npm run playtest
+        run: npm run playtest -- showcase
       - name: Upload videos
         if: always()
         id: upload

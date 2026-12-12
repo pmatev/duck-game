@@ -1,7 +1,7 @@
-/** Short clips of normal play, always recorded, for a human to watch after each change. */
+/** Short clips of normal play for a human to watch after each change (recorded with PLAYTEST_VIDEO=1). */
 import { test } from "./game";
 
-test.use({ showcase: true, viewport: { width: 1280, height: 720 } });
+test.use({ viewport: { width: 1280, height: 720 } });
 
 test.describe("showcase", () => {
   test("a lap of the tub", async ({ game }) => {

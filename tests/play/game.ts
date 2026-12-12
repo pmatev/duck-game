@@ -1,6 +1,6 @@
 /**
  * Helpers for the play tests: open the game in test mode, drive it with real key presses on a
- * fixed timestep, and (with PLAYTEST_VIDEO=1, or for showcase clips) record what happened as an MP4.
+ * fixed timestep, and (with PLAYTEST_VIDEO=1) record what happened as an MP4.
  */
 import { test as base, expect, type Page, type TestInfo } from "@playwright/test";
 import { execFileSync } from "node:child_process";
@@ -92,16 +92,15 @@ export class Game {
   }
 }
 
-export const test = base.extend<{ game: Game; showcase: boolean; query: string }>({
-  showcase: [false, { option: true }],
+export const test = base.extend<{ game: Game; query: string }>({
   query: ["", { option: true }],
-  game: async ({ page, showcase, query }, use, info) => {
+  game: async ({ page, query }, use, info) => {
     const errors: string[] = [];
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(`/?test${query ? "&" + query : ""}`);
     await page.waitForFunction(() => (window as any).__ready === true, null, { timeout: 60_000 });
-    const game = new Game(page, info, showcase || process.env.PLAYTEST_VIDEO === "1");
+    const game = new Game(page, info, process.env.PLAYTEST_VIDEO === "1");
     await use(game);
     await game.finish();
     expect(errors, "console errors while playing").toEqual([]);
