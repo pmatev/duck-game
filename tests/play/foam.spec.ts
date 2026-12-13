@@ -4,17 +4,20 @@ import { test, expect, type Game } from "./game";
 interface FoamInfo { count: number; area: number; clumps: number; duckGap: number; inside: boolean; popped: number; bubbly: number; puffs: { x: number; y: number; r: number; bubbly: boolean }[] }
 const foam = (game: Game): Promise<FoamInfo> => game.page.evaluate(() => (window as any).__game.foam());
 
-/** Share of the picture that is foam-white (nothing else in the bathroom is that white). */
-const whiteShare = (game: Game) => game.page.evaluate(() => {
-  (window as any).__game.step(1);
-  const src = document.querySelector("canvas")!;
+/** Share of the picture that is foam-coloured: white or a pale see-through white over the water (the tub and walls are warmer). */
+const whiteShare = (game: Game) => game.page.evaluate(async () => {
+  // Grab the frame the way the video recorder does (a WebGL readback), not by copying the live canvas
+  const url: string = (window as any).__game.film(1, 1).shots[0];
+  const img = new Image();
+  img.src = url;
+  await img.decode();
   const c = document.createElement("canvas");
-  c.width = 320; c.height = Math.round(320 * src.height / src.width);
-  const g = c.getContext("2d")!;
-  g.drawImage(src, 0, 0, c.width, c.height); // same task as the render, so the picture is still there
+  c.width = 320; c.height = Math.round(320 * img.height / img.width);
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  g.drawImage(img, 0, 0, c.width, c.height);
   const px = g.getImageData(0, 0, c.width, c.height).data;
   let white = 0;
-  for (let i = 0; i < px.length; i += 4) if (px[i] > 245 && px[i + 1] > 245 && px[i + 2] > 245) white++;
+  for (let i = 0; i < px.length; i += 4) if (px[i] > 200 && px[i + 1] > 225 && px[i + 2] >= px[i + 1] - 2) white++;
   return white / (px.length / 4);
 });
 
@@ -56,7 +59,7 @@ test.describe("foam", () => {
 });
 
 /** How much of the default view is that white with no foam drawn (the tub's shine), measured with ?foam=none. */
-const NO_FOAM_WHITE = 0.011;
+const NO_FOAM_WHITE = 0.009;
 
 test.describe("no foam", () => {
   test.use({ query: "foam=none", viewport: { width: 1280, height: 720 } });
@@ -88,7 +91,7 @@ for (const look of ["mix", "puffs", "suds", "bubbles", "balls"]) {
     test.use({ query: `foam=${look}`, viewport: { width: 1280, height: 720 } });
     test("paddling through the foam", async ({ game }) => {
       await game.seconds(0.3);
-      expect(await whiteShare(game), "foam is drawn").toBeGreaterThan(NO_FOAM_WHITE + 0.003);
+      expect(await whiteShare(game), "foam is drawn").toBeGreaterThan(NO_FOAM_WHITE + 0.006);
       await lineUpOnClump(game, look === "mix");
       await game.play([
         { seconds: 0.6 },
