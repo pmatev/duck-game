@@ -18,6 +18,9 @@ export interface DuckState {
   bump: number;
   turnRate: number;
   still: boolean;
+  /** The water's flow under the duck (units/s): big waves and currents carry it along. */
+  flowX: number;
+  flowY: number;
   t: number;
   keys: string[];
   stickX: number;
@@ -67,9 +70,13 @@ export class DuckSim {
   t = 0;
   /** 0..1, how hard the duck last hit a side; fades out. */
   bump = 0;
+  /** Which way the side it last hit faces: "x" for the tub's ends, "y" for its long sides. */
+  hitAxis: "x" | "y" = "x";
   /** Turning speed in radians per second (positive = anticlockwise), for leaning into turns. */
   turnRate = 0;
-  /** Seconds since the duck came to a full stop with nothing pressed. */
+  /** The water's flow under the duck (units/s), from big waves and currents; set each step. */
+  readonly flow = new THREE.Vector2();
+  /** Seconds since the duck stopped paddling and came to rest on the water (drifting with it still counts). */
   stillFor = 0;
   private strokePhase = 0;
   readonly keys = new Set<string>();
@@ -107,8 +114,13 @@ export class DuckSim {
 
   private held(codes: string[]) { return codes.some((c) => this.keys.has(c)) ? 1 : 0; }
 
-  step(dt: number) {
+  /**
+   * Advance `dt` seconds. `flow` is the water's movement under the duck (units/s): drag and the keel act
+   * on the duck's speed through the water, so when it stops paddling it drifts along with the water.
+   */
+  step(dt: number, flow?: { flowX: number; flowY: number }) {
     dt = Math.min(Math.max(dt, 0), MAX_DT);
+    this.flow.set(flow?.flowX ?? 0, flow?.flowY ?? 0);
     this.t += dt;
     const ix = this.held(RIGHT) - this.held(LEFT);
     const iy = this.held(UP) - this.held(DOWN);
@@ -137,19 +149,20 @@ export class DuckSim {
       this.strokePhase += dt * TUNING.strokesPerSecond;
       const surge = 1 + TUNING.strokeSurge * Math.sin(this.strokePhase * Math.PI * 2);
       this.vel.addScaledVector(fwd, TUNING.accel * strength * facing * facing * surge * dt);
-      this.vel.multiplyScalar(Math.exp(-(TUNING.accel / TUNING.topSpeed) * dt)); // water drag sets the top speed
+      this.dragTowardsFlow(Math.exp(-(TUNING.accel / TUNING.topSpeed) * dt)); // water drag sets the top speed
       this.paddle = Math.min(1, this.paddle + 4 * dt);
       this.stillFor = 0;
     } else {
       // Let go: settle quickly so the duck can freeze on cue
-      this.vel.multiplyScalar(Math.exp(-TUNING.settle * dt));
-      if (this.vel.length() < STOP_SPEED) this.vel.set(0, 0);
+      this.dragTowardsFlow(Math.exp(-TUNING.settle * dt));
+      if (this.vel.distanceTo(this.flow) < STOP_SPEED) this.vel.copy(this.flow);
       this.paddle = Math.max(0, this.paddle - 5 * dt);
-      this.stillFor = this.vel.lengthSq() === 0 ? this.stillFor + dt : 0;
+      // Resting on the water counts as frozen, even while a wave or current carries the duck: a drifting toy looks innocent
+      this.stillFor = this.vel.equals(this.flow) ? this.stillFor + dt : 0;
     }
     // A keel: sideways sliding dies away fast, so the duck goes where its beak points
-    const along = this.vel.dot(fwd);
-    const side = this.vel.clone().addScaledVector(fwd, -along);
+    const through = this.vel.clone().sub(this.flow);
+    const side = through.addScaledVector(fwd, -through.dot(fwd));
     this.vel.addScaledVector(side, -(1 - Math.exp(-TUNING.keel * dt)));
 
     this.heading = Math.atan2(Math.sin(this.heading), Math.cos(this.heading));
@@ -159,6 +172,11 @@ export class DuckSim {
     this.bump = Math.max(0, this.bump - dt * 3);
     this.keepInside();
     this.squeak = Math.max(0, this.squeak - dt * 2.5);
+  }
+
+  /** Slow the duck's speed through the water by `keep` (0..1); with no flow this simply slows it. */
+  private dragTowardsFlow(keep: number) {
+    this.vel.sub(this.flow).multiplyScalar(keep).add(this.flow);
   }
 
   /** True once the duck has stopped and been left alone for a moment: what NPCs check for "frozen". */
@@ -176,7 +194,10 @@ export class DuckSim {
   /** Bounce softly off a side, remembering how hard it was for the squash animation. */
   private hitSide(axis: "x" | "y", away: 1 | -1) {
     const into = -away * this.vel[axis];
-    if (into > 0) this.bump = Math.max(this.bump, Math.min(1, into / TUNING.topSpeed));
+    if (into > 0) {
+      this.bump = Math.max(this.bump, Math.min(1, into / TUNING.topSpeed));
+      this.hitAxis = axis;
+    }
     this.vel[axis] = away * Math.abs(this.vel[axis]) * 0.4;
   }
 
@@ -187,6 +208,7 @@ export class DuckSim {
     this.bump = 0;
     this.turnRate = 0;
     this.stillFor = 0;
+    this.flow.set(0, 0);
     this.strokePhase = 0;
     if (headingDeg !== undefined) this.heading = THREE.MathUtils.degToRad(headingDeg);
     this.keepInside();
@@ -196,7 +218,7 @@ export class DuckSim {
     return {
       x: this.pos.x, y: this.pos.y, vx: this.vel.x, vy: this.vel.y, speed: this.vel.length(),
       heading: THREE.MathUtils.radToDeg(this.heading), squeak: this.squeak, paddle: this.paddle,
-      bump: this.bump, turnRate: this.turnRate, still: this.isStill, t: this.t, keys: [...this.keys], stickX: this.stick.x, stickY: this.stick.y,
+      bump: this.bump, turnRate: this.turnRate, still: this.isStill, flowX: this.flow.x, flowY: this.flow.y, t: this.t, keys: [...this.keys], stickX: this.stick.x, stickY: this.stick.y,
     };
   }
 }

@@ -4,6 +4,7 @@
  *   index.html?view=poses    model sheet, for comparing against the Blender render
  *   index.html?zoom=3        camera pulled back (3x as far) to see the whole room
  *   index.html?water=flat    water without the ripple simulation (slow GPUs, long play tests)
+ *   index.html?fps           frame timer in the corner (checking speed on a phone or tablet)
  */
 import * as THREE from "three";
 import { Duck, loadDuckModel } from "./duck";
@@ -14,6 +15,8 @@ import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { Float } from "./float";
 import { Water } from "./water";
 import { GamepadInput, TouchStick } from "./input";
+import { Waves } from "./waves";
+import { FrameTimer } from "./fps";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "bath";
@@ -41,6 +44,7 @@ let follow: FollowCam | undefined;
 let duckModel: Duck | undefined;
 let float: Float | undefined;
 let water: Water | undefined;
+let waves: Waves | undefined;
 
 if (view === "poses") {
   camera = setupPoseSheet();
@@ -142,6 +146,7 @@ function setupBath(): THREE.Camera {
   }
 
   const fl = (float = new Float());
+  const wv = (waves = new Waves(TUB_WATER));
 
   const rollAxis = new THREE.Vector3();
   const rollQ = new THREE.Quaternion();
@@ -150,8 +155,12 @@ function setupBath(): THREE.Camera {
     pad.poll();
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
     s.setStick(stick.x, stick.y);
-    s.step(dt);
+    s.step(dt, wv.sample(s.pos.x, s.pos.y));
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
+    // A hard bump heaps water against the side, which rolls back across the tub as a big wave
+    if (dt > 0 && bump > lastBump + 1e-6) wv.bump(s.pos.x, s.pos.y, bump, s.hitAxis);
+    wv.update(dt);
+    fl.ride(wv.sample(s.pos.x, s.pos.y), heading);
     const speed = s.vel.length();
     const sq = squeak > 0 ? Math.sin(squeak * Math.PI) : 0;
     // Frozen: idle fidgets fade out so the duck looks like an ordinary bath toy
@@ -163,6 +172,7 @@ function setupBath(): THREE.Camera {
       pos: s.pos, vel: s.vel, heading, heaveVel: fl.heaveVel,
       bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6,
     });
+    w.showSwell(wv);
     if (dt > 0) { lastBump = bump; lastSqueak = squeak; } // like Float, only real frames count
     duck.object.rotation.set(0, 0, 0); // clear last frame's roll; setPose sets the turn
     duck.setPose({
@@ -172,12 +182,12 @@ function setupBath(): THREE.Camera {
       eyes: sq > 0.3 ? "happy" : "open",
       head_pitch: -10 * sq + Math.sin(t * 1.3) * 3 * alive,
       tail_lift: 12 * sq + paddle * 10 * Math.sin(t * 14),
-      lean: Math.min(5, speed * 2.5) + fl.pitch,
+      lean: Math.min(5, speed * 2.5) + fl.pitch + fl.wavePitch,
       wing_flap: 22 * sq,
     });
     duck.object.position.copy(b(s.pos.x, s.pos.y, TUB_WATER.z - 0.06 + fl.height));
     // Lean into turns (more at speed), plus a gentle rock while alive
-    const roll = -THREE.MathUtils.clamp(turnRate * speed * 0.05, -0.18, 0.18) + Math.sin(t * 1.7) * 0.04 * alive;
+    const roll = -THREE.MathUtils.clamp(turnRate * speed * 0.05, -0.18, 0.18) + Math.sin(t * 1.7) * 0.04 * alive + THREE.MathUtils.degToRad(fl.waveRoll);
     rollAxis.copy(b(Math.cos(heading), Math.sin(heading), 0));
     duck.object.quaternion.premultiply(rollQ.setFromAxisAngle(rollAxis, roll)); // after setPose's turn
     f.update(dt, s.pos, s.vel);
@@ -252,7 +262,18 @@ if (params.has("test")) {
     },
     state() {
       if (!sim) return { frame };
-      return { ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0 };
+      return {
+        ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0,
+        wave: float?.waveHeight ?? 0, wavePitch: float?.wavePitch ?? 0, waveRoll: float?.waveRoll ?? 0,
+      };
+    },
+    /** Tallest big wave anywhere in the tub (units; 0 = calm). */
+    wavePeak() { return waves?.peak() ?? 0; },
+    /** Raise a hump of water `height` units tall at (x, y), stretched `along` units at `angleDeg` (for tests). */
+    splash(x: number, y: number, height: number, along?: number, across?: number, angleDeg = 0) {
+      waves?.splash(x, y, height, along, across, THREE.MathUtils.degToRad(angleDeg));
+      update(0);
+      return game.step(0);
     },
     /** Largest wave height anywhere in the tub (simulation units; 0 = flat calm). */
     waterPeak() { return water?.peak() ?? 0; },
@@ -261,6 +282,7 @@ if (params.has("test")) {
       if (sim) follow?.snap(sim.pos);
       float?.reset();
       water?.reset();
+      waves?.reset();
       update(0);
       return game.step(0);
     },
@@ -287,8 +309,10 @@ if (params.has("test")) {
   game.step(0);
 } else {
   const timer = new THREE.Timer();
+  const frameTimer = params.has("fps") ? new FrameTimer(document.body, params.get("water") !== "flat") : undefined;
   renderer.setAnimationLoop((now) => {
     timer.update(now);
+    frameTimer?.frame(now);
     update(timer.getDelta());
     renderer.render(scene, camera);
   });

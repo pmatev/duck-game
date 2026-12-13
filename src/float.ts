@@ -20,6 +20,8 @@ export const FLOAT = {
   /** Downward kick (units/s) from a full-strength bump and from a squeak. */
   bumpKick: 0.9,
   squeakKick: 0.35,
+  /** Most the duck tips (degrees) to lie along a big wave's slope. */
+  maxWaveTilt: 22,
 };
 
 export class Float {
@@ -35,8 +37,22 @@ export class Float {
   private lastBump = 0;
   private lastSqueak = 0;
 
-  /** Height above the resting waterline, resting bob included. */
-  get height() { return Math.sin(this.t * FLOAT.bobSpeed) * FLOAT.bobHeight * this.calm + this.heave; }
+  /** Big wave under the duck: its height (units), and the duck's tilt to lie along it (degrees; nose-down, left side up). */
+  waveHeight = 0;
+  wavePitch = 0;
+  waveRoll = 0;
+
+  /** Height above the resting waterline: resting bob, springy heave and any big wave it is riding. */
+  get height() { return Math.sin(this.t * FLOAT.bobSpeed) * FLOAT.bobHeight * this.calm + this.heave + this.waveHeight; }
+
+  /** Sit on a big wave: rise with it and tip to lie along its slope (`heading` in radians). */
+  ride(wave: { height: number; slopeX: number; slopeY: number }, heading: number) {
+    const fx = Math.cos(heading), fy = Math.sin(heading);
+    const tilt = (slope: number) => THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.atan(slope)), -FLOAT.maxWaveTilt, FLOAT.maxWaveTilt);
+    this.waveHeight = wave.height;
+    this.wavePitch = -tilt(wave.slopeX * fx + wave.slopeY * fy); // water rising ahead tips the nose up
+    this.waveRoll = tilt(wave.slopeX * -fy + wave.slopeY * fx); // water rising on the left lifts the left side
+  }
   /** 0..1, how settled the water is: 1 when frozen still, so the bob halves. */
   calm = 1;
 
@@ -64,6 +80,7 @@ export class Float {
 
   reset() {
     this.pitch = this.pitchVel = this.heave = this.heaveVel = 0;
+    this.waveHeight = this.wavePitch = this.waveRoll = 0;
     this.lastVel.set(0, 0);
     this.lastBump = this.lastSqueak = 0;
   }

@@ -10,6 +10,7 @@
 import * as THREE from "three";
 import { AMBIENT, PALETTE, SUN, sunDirection } from "./style";
 import { M, TUB, TUB_WATER } from "./bathroom";
+import type { Waves } from "./waves";
 
 /** The visible opening inside the rim (half-size, corner radius), and the water box reaching just under the rim. */
 const OPENING = { hx: TUB_WATER.maxX - TUB.bevel, hy: TUB_WATER.maxY - TUB.bevel, r: 0.06 * M };
@@ -38,6 +39,9 @@ export const WATER = {
   squeakPush: 3,
   /** Simulated height above which a crest turns white. */
   foamCrest: 0.55,
+  /** Big waves: crest height (units) where their tops turn white, and how strongly their slopes band the light. */
+  swellFoam: 0.3,
+  swellBands: 0.35,
   /** Foam trail: laid per unit/s of speed (per 1/60 s), kept per step, and how fast it spreads (0..1). */
   trailFoam: 0.22,
   trailKeep: 0.992,
@@ -105,6 +109,8 @@ const surfaceVertex = /* glsl */ `
   uniform vec4 uBox;
   uniform sampler2D uHeight;
   uniform float uHeightScale;
+  uniform sampler2D uSwell;
+  uniform vec4 uSwellBox;      // minX, minY, width, depth of the big-wave grid
   varying vec2 vP;
   varying vec2 vUv;
   void main() {
@@ -113,7 +119,7 @@ const surfaceVertex = /* glsl */ `
     #include <begin_vertex>
     vUv = uv;
     vP = uBox.xy + (uv * 2.0 - 1.0) * uBox.zw;
-    transformed.z += texture2D(uHeight, uv).r * uHeightScale;
+    transformed.z += texture2D(uHeight, uv).r * uHeightScale + texture2D(uSwell, (vP - uSwellBox.xy) / uSwellBox.zw).r;
     #include <project_vertex>
     #include <worldpos_vertex>
     #include <shadowmap_vertex>
@@ -133,6 +139,11 @@ const surfaceFragment = /* glsl */ `
   uniform float uTime;
   uniform vec3 uDuck;          // x, y, heading
   uniform float uFoamCrest;
+  uniform sampler2D uSwell;
+  uniform vec4 uSwellBox;
+  uniform vec2 uSwellTexel;    // one big-wave cell, in units
+  uniform float uSwellFoam;
+  uniform float uSwellBands;
   #include <common>
   #include <packing>
   #include <bsdfs>
@@ -162,12 +173,20 @@ const surfaceFragment = /* glsl */ `
     vec2 grad = 1.2 * vec2(
       texture2D(uHeight, vUv + vec2(uTexel.x, 0.0)).r - texture2D(uHeight, vUv - vec2(uTexel.x, 0.0)).r,
       texture2D(uHeight, vUv + vec2(0.0, uTexel.y)).r - texture2D(uHeight, vUv - vec2(0.0, uTexel.y)).r);
+    // Big waves: their slopes band the light too, and their tops turn white
+    vec2 su = (p - uSwellBox.xy) / uSwellBox.zw, sd = uSwellTexel / uSwellBox.zw;
+    float swell = texture2D(uSwell, su).r;
+    vec2 swellGrad = vec2(
+      texture2D(uSwell, su + vec2(sd.x, 0.0)).r - texture2D(uSwell, su - vec2(sd.x, 0.0)).r,
+      texture2D(uSwell, su + vec2(0.0, sd.y)).r - texture2D(uSwell, su - vec2(0.0, sd.y)).r) / (2.0 * uSwellTexel);
+    grad += uSwellBands * swellGrad;
     float s = -dot(grad, uSunDir);
     c = mix(c, uColor * 1.12 + 0.05, smoothstep(0.05, 0.08, s));
     c = mix(c, uDeep * 0.9, smoothstep(0.05, 0.08, -s));
 
     // Foam: high crests, glints on the steepest sunny faces, round the duck, along the sides, sparkles
     float foam = smoothstep(uFoamCrest, uFoamCrest + 0.05, h);
+    foam = max(foam, smoothstep(uSwellFoam, uSwellFoam + 0.04, swell) * (0.6 + 0.8 * noise(p * 5.0 + uTime * 0.5)));
     // The foam trail, broken up into patches as it thins out
     float trail = texture2D(uHeight, vUv).b * (0.55 + 0.9 * noise(p * 9.0));
     foam = max(foam, smoothstep(0.32, 0.38, trail));
@@ -318,6 +337,8 @@ export class Water {
   /** Missing where the GPU can't run it: the water then stays flat, with its foam. */
   private readonly sim?: RippleSim;
   private readonly flat = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  /** Big waves (waves.ts), uploaded as a small half-float texture whenever they have moved. */
+  private swell?: { tex: THREE.DataTexture; data: Uint16Array; version: number };
   private time = 0;
   /** Pushes gathered since the last simulation step (a frame can be shorter than a step). */
   private readonly pending = new Map<DropKind, Drop>();
@@ -350,10 +371,15 @@ export class Water {
       uTime: { value: 0 },
       uDuck: { value: new THREE.Vector3() },
       uFoamCrest: { value: WATER.foamCrest },
+      uSwell: { value: this.flat },
+      uSwellBox: { value: new THREE.Vector4(0, 0, 1, 1) },
+      uSwellTexel: { value: new THREE.Vector2(1, 1) },
+      uSwellFoam: { value: WATER.swellFoam },
+      uSwellBands: { value: WATER.swellBands },
     };
-    // The surface moves only millimetres and its shading reads the simulation per pixel, so a mesh at
-    // a quarter of the grid looks the same and draws faster. Flat water needs no vertices to move.
-    const segs = this.sim ? [WATER.resX / 4, WATER.resY / 4] : [1, 1];
+    // The ripples move only millimetres and their shading reads the simulation per pixel, so a mesh at
+    // a quarter of the grid looks the same and draws faster. It is also fine enough for the big waves.
+    const segs = [WATER.resX / 4, WATER.resY / 4];
     const geo = new THREE.PlaneGeometry(WATER_BOX.hx * 2, WATER_BOX.hy * 2, segs[0], segs[1]);
     this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
       name: "water",
@@ -383,6 +409,24 @@ export class Water {
     this.sim.step(KINDS.flatMap((k) => this.pending.get(k) ?? []), steps);
     this.pending.clear();
     this.uniforms.uHeight.value = this.sim.texture;
+  }
+
+  /** Show the big waves: copies their heights to the GPU when they have changed. */
+  showSwell(waves: Waves) {
+    if (!this.swell) {
+      const data = new Uint16Array(waves.nx * waves.ny);
+      const tex = new THREE.DataTexture(data, waves.nx, waves.ny, THREE.RedFormat, THREE.HalfFloatType);
+      tex.minFilter = tex.magFilter = THREE.LinearFilter;
+      this.swell = { tex, data, version: -1 };
+      const b = waves.bounds;
+      this.uniforms.uSwell.value = tex;
+      this.uniforms.uSwellBox.value.set(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY);
+      this.uniforms.uSwellTexel.value.set(waves.dx, waves.dy);
+    }
+    if (this.swell.version === waves.version) return;
+    for (let i = 0; i < waves.h.length; i++) this.swell.data[i] = THREE.DataUtils.toHalfFloat(waves.h[i]);
+    this.swell.tex.needsUpdate = true;
+    this.swell.version = waves.version;
   }
 
   /** Largest wave height anywhere (simulation units), read back from the GPU: for tests. */

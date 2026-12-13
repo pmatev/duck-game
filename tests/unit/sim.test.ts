@@ -179,4 +179,42 @@ describe("DuckSim feel", () => {
     run(hard, 1);
     expect(hard.bump).toBe(0);
   });
+
+  it("drifts along with moving water when it isn't paddling, and still counts as frozen", () => {
+    const sim = make();
+    const flow = { flowX: 0.5, flowY: 0 };
+    for (let i = 0; i < 60; i++) sim.step(1 / 60, flow);
+    const s = sim.state();
+    expect(s.vx).toBeCloseTo(0.5, 6);
+    expect(s.x).toBeGreaterThan(0.4);
+    expect(s.flowX).toBe(0.5);
+    expect(s.still).toBe(true);
+  });
+
+  it("paddles more slowly against moving water than with it", () => {
+    const up = make(), down = make();
+    up.keyDown("ArrowLeft");
+    down.keyDown("ArrowRight");
+    for (let i = 0; i < 36; i++) { up.step(1 / 60, { flowX: 0.5, flowY: 0 }); down.step(1 / 60, { flowX: 0.5, flowY: 0 }); }
+    expect(-up.state().x).toBeLessThan(down.state().x - 0.3);
+  });
+
+  it("is not frozen while it paddles, even if the water holds it in place", () => {
+    const sim = make();
+    sim.keyDown("ArrowLeft");
+    for (let i = 0; i < 120; i++) sim.step(1 / 60, { flowX: 2, flowY: 0 });
+    expect(sim.state().still).toBe(false);
+  });
+
+  it("remembers which kind of side it bumped", () => {
+    const sim = make();
+    sim.teleport(0, bounds.maxY - EDGE_PAD - 0.001, 90);
+    sim.vel.set(0, 2);
+    sim.step(1 / 60);
+    expect(sim.hitAxis).toBe("y");
+    sim.teleport(bounds.maxX - EDGE_PAD - 0.001, 4.5, 0);
+    sim.vel.set(2, 0);
+    sim.step(1 / 60);
+    expect(sim.hitAxis).toBe("x");
+  });
 });
