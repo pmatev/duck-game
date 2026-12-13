@@ -8,7 +8,7 @@
 import * as THREE from "three";
 import { Duck } from "./duck";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
-import { CHAMBER, DAMS, LEDGE, OUTFALL, PIPES, PLUGHOLE, PipesLevel, type Pipe } from "./pipes";
+import { CHAMBER, DAMS, LEDGE, LOST, OUTFALL, PIPES, PLUGHOLE, PipesLevel, type Pipe } from "./pipes";
 import { GamepadInput, TouchStick } from "./input";
 import { PALETTE } from "./style";
 
@@ -210,6 +210,44 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     shelf.position.copy(b((L.minX + L.maxX) / 2, (L.minY + L.maxY) / 2, L.z - thick / 2));
     scene.add(shelf);
   }
+  // Lost things, lying where they washed up (placeholder shapes until the art pass)
+  const lostMeshes = LOST.map((l) => {
+    const looks: Record<string, [THREE.BufferGeometry, string]> = {
+      razor: [new THREE.CylinderGeometry(0.28, 0.32, 0.5, 14), "#5B8FD6"],
+      teaspoon: [new THREE.CapsuleGeometry(0.12, 0.9, 4, 8).rotateZ(Math.PI / 2), "#C9D1D6"],
+      clip: [new THREE.TorusGeometry(0.3, 0.08, 6, 16), "#E77FB0"],
+      marble: [new THREE.SphereGeometry(0.28, 16, 12), "#4FB3A5"],
+    };
+    const [geo, colour] = looks[l.name];
+    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: colour, emissive: colour, emissiveIntensity: 0.45 }));
+    mesh.scale.setScalar(1.6);
+    if (l.ledge) {
+      mesh.position.copy(b((LEDGE.minX + LEDGE.maxX) / 2 + 0.9, LEDGE.minY + 0.5, LEDGE.z + 0.28));
+    } else {
+      const p = level.pipes[level.pipeIndex(l.pipe!)].at(l.s!);
+      const a = THREE.MathUtils.degToRad(l.angle!);
+      const out = p.up.clone().multiplyScalar(-Math.cos(a)).addScaledVector(p.right, Math.sin(a));
+      const at = p.pos.clone().addScaledVector(out, PIPES.radius - PIPES.depth - 0.2); // bobbing on the water, where the duck rides
+      mesh.position.copy(b(at.x, at.y, at.z));
+    }
+    scene.add(mesh);
+    return { name: l.name, mesh };
+  });
+
+  // The to-do list: a little note in the corner, ticked as goals are done
+  const note = document.createElement("div");
+  note.id = "todo";
+  Object.assign(note.style, {
+    position: "fixed", top: "12px", left: "12px", padding: "8px 12px", borderRadius: "8px", background: "rgba(255,248,236,0.88)",
+    font: "600 13px/1.45 system-ui, sans-serif", color: "#6b5546", pointerEvents: "none", userSelect: "none", whiteSpace: "pre",
+  });
+  document.body.appendChild(note);
+  let noteText = "";
+  const writeNote = () => {
+    const text = "Things to do\n" + level.goals().map((g) => `${g.done ? "☑" : "☐"} ${g.label}${g.count ? ` (${g.count})` : ""}`).join("\n");
+    if (text !== noteText) note.textContent = noteText = text;
+  };
+
   // The loose sock: floats on the chamber water until it's pushed into the outfall's mouth
   const looseSock = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 0.8, 4, 12), new THREE.MeshLambertMaterial({ color: COLOURS.sock }));
   scene.add(looseSock);
@@ -387,6 +425,11 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     whirl.rotation.y -= 2.5 * dt; // the whirlpool keeps turning overhead
     DAMS.forEach((_, i) => { socks[i].visible = !level.dams[i].popped; });
     pool.position.y = c.z + level.flood;
+    for (const { name, mesh } of lostMeshes) {
+      mesh.visible = !level.found.has(name);
+      mesh.rotation.y += dt * 1.5; // a slow turn, so they catch the eye
+    }
+    writeNote();
     // The burp's bubble rushes up the kitchen pipe
     if (level.burped) bubbleAge = 0;
     bubbleAge += dt;

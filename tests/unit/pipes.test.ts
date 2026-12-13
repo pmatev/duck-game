@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { CHAMBER, DAMS, LEDGE, OUTFALL, PIPES, PIPE_SPECS, PipesLevel, KITCHEN, SOCK_START, WASHER, surgeShape } from "../../src/pipes";
+import { CHAMBER, DAMS, LEDGE, LOST, OUTFALL, PIPES, PIPE_SPECS, PipesLevel, KITCHEN, SOCK_START, WASHER, surgeShape } from "../../src/pipes";
 import { EDGE_PAD } from "../../src/sim";
 
 const FORWARD = new THREE.Vector2(-7.2, 8.7);
@@ -525,5 +525,52 @@ describe("pipes: stacking a monster wave", () => {
     stickToward(l, 0, 1);
     s = run(l, 1.5);
     expect(s.mode).toBe("chamber");
+  });
+});
+
+describe("pipes: lost things and the to-do list", () => {
+  it("the razor cap is picked up waiting at the U-bend, and riding through ticks the U-bend and the big drop", () => {
+    const l = new PipesLevel(FORWARD);
+    l.keyDown("ArrowUp");
+    const s = run(l, 16);
+    expect(s.found).toContain("razor");
+    expect(s.goalsDone).toEqual(expect.arrayContaining(["uBend", "bigDrop"]));
+  });
+
+  it("the teaspoon is up the big drop's outside wall: riding the natural line misses it, carving higher picks it up", () => {
+    const missed = new PipesLevel(FORWARD);
+    missed.place("drop", 3);
+    missed.keyDown("ArrowUp");
+    expect(run(missed, 6).found).not.toContain("teaspoon");
+    const carved = new PipesLevel(FORWARD);
+    carved.place("drop", 3);
+    carved.keyDown("ArrowUp");
+    carved.keyDown("ArrowRight");
+    expect(run(carved, 6).found).toContain("teaspoon");
+  });
+
+  it("the hair clip is under the kitchen sink, and the marble on the high ledge", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("kitchen", 1.2, 0, -1);
+    l.facing = -1;
+    l.keyDown("ArrowUp");
+    expect(run(l, 0.5).found).toContain("clip");
+    l.releaseAll();
+    l.place("chamber", KITCHEN.x, 3);
+    let popped = false;
+    const s = run(l, 6, (x) => {
+      popped ||= x.dams[0].popped;
+      if (x.mode === "chamber") stickToward(x, 0, popped ? -1 : 1);
+    });
+    expect(s.found).toContain("marble");
+    expect(s.goalsDone).toContain("monster");
+  });
+
+  it("finding all four ticks the lost things goal, and the list counts them", () => {
+    const l = new PipesLevel(FORWARD);
+    for (const t of LOST.slice(0, 3)) l.found.add(t.name);
+    expect(l.goals().find((g) => g.name === "lost")).toMatchObject({ done: false, count: "3/4" });
+    l.found.add(LOST[3].name);
+    expect(l.goals().find((g) => g.name === "lost")).toMatchObject({ done: true, count: "4/4" });
   });
 });

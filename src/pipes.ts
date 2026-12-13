@@ -300,6 +300,9 @@ export interface PipesState {
   /** The washing machine set: catches so far in the running set, whether one is running, and whether three have been caught in one. */
   setCatches: number;
   setLive: boolean;
+  /** Lost things picked up, and which to-do goals are done. */
+  found: string[];
+  goalsDone: string[];
   /** Thrown onto the high ledge by a stacked monster wave. */
   monsterWave: boolean;
   /** The kitchen pipe: reached the sink, riding a burp up, peeking out of the sink; and which mouths glow after an echo squeak. */
@@ -351,6 +354,12 @@ export class PipesLevel {
   /** Stacked a monster wave (thrown onto the ledge by it), and how long the duck has sat on the ledge. */
   monsterWave = false;
   ledgeFor = 0;
+  /** Lost things picked up, and the to-do list's other ticks. */
+  readonly found = new Set<string>();
+  /** Set for one step when a lost thing is picked up (its name). */
+  picked: string | null = null;
+  passedUBend = false;
+  rodeDrop = false;
   private ledgeArmed = false;
   /** Seconds since the duck last surfed in the chamber. */
   private sinceSurf = Infinity;
@@ -451,6 +460,7 @@ export class PipesLevel {
     this.splashed = 0;
     this.popped = null;
     this.burped = false;
+    this.picked = null;
     this.squeak = Math.max(0, this.squeak - dt * 2.5);
     // The bath empties in glugs
     this.glugIn -= dt;
@@ -468,6 +478,7 @@ export class PipesLevel {
     else if (this.mode === "chamber") this.paddleChamber(dt);
     else if ((this.daylightFor += dt) >= PIPES.daylight) this.restart();
     if (this.mode !== "chamber") this.stepChamberWater(dt);
+    this.pickUp();
   }
 
   /** Distance along the bath pipe where the plughole's shaft comes down. */
@@ -643,6 +654,7 @@ export class PipesLevel {
       this.v = Math.max(0, this.v);
       this.reachTop(pipe.spec.name);
     }
+    if (trap !== undefined && this.s > trap + 0.5) this.passedUBend = true;
     if (this.s >= pipe.length) this.leavePipe();
   }
 
@@ -664,6 +676,7 @@ export class PipesLevel {
   private leavePipe() {
     const pipe = this.current, next = pipe.spec.next;
     this.facing = 1;
+    if (pipe.spec.name === "spout") this.rodeDrop = true;
     if (next === "chamber") {
       const end = pipe.samples[pipe.samples.length - 1];
       this.mode = "air";
@@ -775,6 +788,28 @@ export class PipesLevel {
       this.angleVel = 0;
       this.surfing = null;
     }
+  }
+
+  /** Pick up a lost thing the duck is touching. */
+  private pickUp() {
+    for (const l of LOST) {
+      if (this.found.has(l.name)) continue;
+      const here = l.ledge ? this.mode === "ledge"
+        : this.mode === "pipe" && this.current.spec.name === l.pipe && Math.abs(this.s - l.s!) <= LOST_REACH && Math.abs(this.angle - l.angle!) <= 20;
+      if (!here) continue;
+      this.found.add(l.name);
+      this.picked = l.name;
+      this.squeakNow();
+    }
+  }
+
+  /** The to-do list: each goal and whether it's done (lost things: how many of them found). */
+  goals(): { name: string; label: string; done: boolean; count?: string }[] {
+    const done: Record<string, boolean> = {
+      uBend: this.passedUBend, bigDrop: this.rodeDrop, monster: this.monsterWave, set: this.setSurfed, washer: this.washerReached,
+      kitchen: this.kitchenReached, daylight: this.exits > 0, lost: this.found.size === LOST.length,
+    };
+    return GOALS.map((g) => ({ ...g, done: done[g.name], ...(g.name === "lost" ? { count: `${this.found.size}/${LOST.length}` } : {}) }));
   }
 
   /** Sitting on the high ledge; a push on the stick hops back down into the chamber. */
@@ -982,6 +1017,7 @@ export class PipesLevel {
       x: pos.x, y: pos.y, z: pos.z, heading: THREE.MathUtils.radToDeg(Math.atan2(forward.y, forward.x)), squeak: this.squeak,
       chamberPeak: this.chamberWaves.peak(), dams: this.dams.map((d) => ({ name: d.name, popped: d.popped })),
       landings: this.landings, exits: this.exits, t: this.t, facing: this.facing,
+      found: [...this.found], goalsDone: this.goals().filter((g) => g.done).map((g) => g.name),
       monsterWave: this.monsterWave, kitchenReached: this.kitchenReached, lifting: this.lift > 0, peeking: this.peek > 0, echo: this.echo.age < PIPES.echoTime ? this.echo.glowing : [],
       setCatches: this.set.catches, setLive: this.set.live > 0 || this.set.left > 0, setSurfed: this.setSurfed,
       flood: this.flood, sock: { x: this.sock.pos.x, y: this.sock.pos.y, plugged: this.sock.plugged }, washerReached: this.washerReached, spinRate: this.spinRate, fallHeight: this.mode === "fall" ? this.fallHeight : 0,
@@ -1019,3 +1055,32 @@ function trapBottom(p: Pipe) {
   return best;
 }
 PIPE_SPECS[0].trapAt = trapBottom(new Pipe(PIPE_SPECS[0]));
+
+/**
+ * Lost things that went down the plugholes: each lies in a pipe (distance along it, and degrees round the wall
+ * from the bottom; picked up within reach along and 20 degrees round) or on the high ledge.
+ */
+export interface LostThing { name: string; label: string; pipe?: string; s?: number; angle?: number; ledge?: boolean }
+export const LOST: LostThing[] = [
+  // Caught in the U-bend, where every duck waits for the glug
+  { name: "razor", label: "Dad's razor cap", pipe: "bath", s: PIPE_SPECS[0].trapAt! - PIPES.trapWait, angle: 0 },
+  // Up the outside wall of the big drop: carve for it
+  { name: "teaspoon", label: "a teaspoon", pipe: "drop", s: 26, angle: 76 },
+  // Snagged just under the kitchen sink's plughole
+  { name: "clip", label: "Grandma's hair clip", pipe: "kitchen", s: 1, angle: 0 },
+  // Rolled up onto the high ledge
+  { name: "marble", label: "Pip's marble", ledge: true },
+];
+export const LOST_REACH = 0.7;
+
+/** The loose to-do list for the pipes (any order after the first two). */
+export const GOALS: { name: string; label: string }[] = [
+  { name: "uBend", label: "Get past the U-bend" },
+  { name: "bigDrop", label: "Ride the big drop" },
+  { name: "monster", label: "Stack a monster wave" },
+  { name: "set", label: "Surf the washing machine set" },
+  { name: "washer", label: "Float up the washing machine pipe" },
+  { name: "kitchen", label: "Peek into the kitchen" },
+  { name: "daylight", label: "Find the daylight" },
+  { name: "lost", label: "Find the lost things" },
+];

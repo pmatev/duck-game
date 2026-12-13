@@ -8,6 +8,7 @@ interface PipesState {
   flood: number; sock: { x: number; y: number; plugged: boolean }; washerReached: boolean; facing: number;
   setCatches: number; setLive: boolean; setSurfed: boolean;
   kitchenReached: boolean; lifting: boolean; peeking: boolean; echo: string[]; monsterWave: boolean;
+  found: string[]; goalsDone: string[];
 }
 
 const state = (game: Game) => game.page.evaluate(() => (window as any).__game.state()) as Promise<PipesState>;
@@ -40,6 +41,13 @@ test.describe("pipes", () => {
     expect(flew, "flew out of the spout").toBe(true);
     expect(s.mode).toBe("chamber");
     expect(await camera(game)).toEqual({ kind: "fixed", blend: 1 });
+    // The to-do note ticks what the ride did, and the razor cap waiting in the U-bend was picked up
+    const note = await game.page.locator("#todo").textContent();
+    expect(note).toContain("☑ Get past the U-bend");
+    expect(note).toContain("☑ Ride the big drop");
+    expect(note).toContain("☐ Stack a monster wave");
+    expect(s.found).toContain("razor");
+    expect(note).toContain(`Find the lost things (${s.found.length}/4)`);
   });
 
   test("the flush: the duck drops spinning down the plughole and the camera follows it into the pipe", async ({ game }) => {
@@ -232,6 +240,12 @@ test.describe("pipes showcase", () => {
     await place(game, "chamber", 33, 3);
     await monsterRun(game);
     await game.play([{ seconds: 1 }, { hold: ["ArrowUp"], seconds: 1.5 }, { seconds: 1 }]);
+  });
+
+  test("carve up the big drop's wall for the lost teaspoon", async ({ game }) => {
+    await place(game, "drop", 3);
+    await game.play([{ hold: ["ArrowUp", "ArrowRight"], seconds: 5 }, { hold: ["ArrowUp"], seconds: 1.5 }]);
+    expect((await state(game)).found).toContain("teaspoon");
   });
 
   test("ride from the plughole down the big drop into the chamber", async ({ game }) => {
