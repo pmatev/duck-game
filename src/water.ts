@@ -1,7 +1,8 @@
 /**
  * The tub's water: a live ripple simulation on the GPU, drawn in the game's flat cel colours.
- * The duck pushes a bow wave as it paddles, a wake opens behind it, and bumps and squeaks send
- * out rings that bounce off the tub sides and fade. Foam hugs the duck and the sides.
+ * Waves travel a little slower than a paddling duck, so a V wake opens behind it, and its flanks
+ * leave a foam trail that spreads and fades. Bumps and squeaks send out rings that bounce off the
+ * tub sides. Foam also hugs the duck and the sides.
  *
  * What the duck does to the water is plain logic (`waterDrops`), so unit tests can check it;
  * the simulation itself runs in shaders. Positions are Blender xy.
@@ -18,21 +19,29 @@ export const WATER = {
   /** Simulation grid (cells). One cell is about 0.036 units (3.6 mm). */
   resX: 448,
   resY: 176,
-  /** Simulation steps per second, whatever the screen's frame rate: sets how fast waves travel (~3 units/s at 120). */
-  stepsPerSecond: 120,
+  /**
+   * Simulation steps per second, whatever the screen's frame rate. Sets how fast waves travel:
+   * ~1.5 units/s at 60, below the duck's top speed (2), so the duck outruns its waves and a V wake trails it.
+   */
+  stepsPerSecond: 60,
   /** Most steps run in one frame, so a long hitch doesn't stall the game. */
-  maxStepsPerFrame: 6,
+  maxStepsPerFrame: 4,
   /** Wave energy kept per step: lower = ripples die sooner. */
-  damping: 0.996,
+  damping: 0.99,
   /** Surface height (units) per unit of simulated height. */
   heightScale: 0.06,
-  /** How hard the duck pushes the water: bow wave per unit/s of speed and bob (per 1/60 s), bumps, squeaks. */
-  bowPush: 0.45,
+  /** How hard the duck pushes the water: bow wave and stern dip (equal, so no water is gained) per unit/s of speed and bob (per 1/60 s), bumps, squeaks. */
+  bowPush: 0.15,
+  sternPull: 0.15,
   bobPush: 0.8,
   bumpPush: 6,
   squeakPush: 3,
   /** Simulated height above which a crest turns white. */
   foamCrest: 0.55,
+  /** Foam trail: laid per unit/s of speed (per 1/60 s), kept per step, and how fast it spreads (0..1). */
+  trailFoam: 0.22,
+  trailKeep: 0.992,
+  trailSpread: 0.25,
 };
 
 export interface WaterInput {
@@ -47,10 +56,13 @@ export interface WaterInput {
   squeak: boolean;
 }
 
-/** A push on the water: centre (Blender xy), radius (units), amount (negative pushes it down). */
-export interface Drop { kind: DropKind; x: number; y: number; radius: number; amount: number }
-export type DropKind = "bow" | "bob" | "bump" | "squeak";
-const KINDS: DropKind[] = ["bow", "bob", "bump", "squeak"];
+/**
+ * A push on the water: centre (Blender xy), radius (units), amount (negative pushes it down).
+ * Foam drops lay foam instead of moving the water.
+ */
+export interface Drop { kind: DropKind; x: number; y: number; radius: number; amount: number; foam?: boolean }
+export type DropKind = "bow" | "stern" | "bob" | "bump" | "squeak" | "foamL" | "foamR";
+const KINDS: DropKind[] = ["bow", "stern", "bob", "bump", "squeak", "foamL", "foamR"];
 export const MAX_DROPS = KINDS.length;
 
 /**
@@ -61,10 +73,16 @@ export const MAX_DROPS = KINDS.length;
 export function waterDrops(w: WaterInput, dt: number): Drop[] {
   const drops: Drop[] = [];
   const per = dt * 60;
-  const ahead = w.vel.x * Math.cos(w.heading) + w.vel.y * Math.sin(w.heading);
+  const fx = Math.cos(w.heading), fy = Math.sin(w.heading);
+  const ahead = w.vel.x * fx + w.vel.y * fy;
   if (ahead > 0.05) {
-    // A bump of water just ahead of the beak while paddling forwards
-    drops.push({ kind: "bow", x: w.pos.x + Math.cos(w.heading) * 0.22, y: w.pos.y + Math.sin(w.heading) * 0.22, radius: 0.2, amount: WATER.bowPush * ahead * per });
+    // Paddling forwards: water heaps up at the beak and dips behind the tail
+    drops.push({ kind: "bow", x: w.pos.x + fx * 0.22, y: w.pos.y + fy * 0.22, radius: 0.2, amount: WATER.bowPush * ahead * per });
+    drops.push({ kind: "stern", x: w.pos.x - fx * 0.3, y: w.pos.y - fy * 0.3, radius: 0.2, amount: -WATER.sternPull * ahead * per });
+    // ...and foam peels off both flanks, leaving a trail
+    for (const [kind, side] of [["foamL", 1], ["foamR", -1]] as const) {
+      drops.push({ kind, x: w.pos.x - fx * 0.12 - fy * 0.24 * side, y: w.pos.y - fy * 0.12 + fx * 0.24 * side, radius: 0.11, amount: WATER.trailFoam * ahead * per, foam: true });
+    }
   }
   if (Math.abs(w.heaveVel) > 1e-4) drops.push({ kind: "bob", x: w.pos.x, y: w.pos.y, radius: 0.3, amount: w.heaveVel * WATER.bobPush * per });
   if (w.bump > 0) drops.push({ kind: "bump", x: w.pos.x, y: w.pos.y, radius: 0.35, amount: -WATER.bumpPush * w.bump });
@@ -150,6 +168,9 @@ const surfaceFragment = /* glsl */ `
 
     // Foam: high crests, glints on the steepest sunny faces, round the duck, along the sides, sparkles
     float foam = smoothstep(uFoamCrest, uFoamCrest + 0.05, h);
+    // The foam trail, broken up into patches as it thins out
+    float trail = texture2D(uHeight, vUv).b * (0.55 + 0.9 * noise(p * 9.0));
+    foam = max(foam, smoothstep(0.32, 0.38, trail));
     foam = max(foam, smoothstep(0.30, 0.34, s));
     vec2 fwd = vec2(cos(uDuck.z), sin(uDuck.z));
     vec2 q = p - uDuck.xy;
@@ -178,30 +199,36 @@ const simVertex = /* glsl */ `
   void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
 `;
 
-// Height in r, vertical speed in g. Each cell is pulled towards its neighbours' average;
-// cells outside the tub opening stay at rest, so waves bounce off the sides.
+// Height in r, vertical speed in g, trail foam in b. Each cell's height is pulled towards its
+// neighbours' average; cells outside the tub opening stay at rest, so waves bounce off the sides.
+// Foam slowly spreads to its neighbours and fades.
 const simFragment = /* glsl */ `
   uniform sampler2D uPrev;
   uniform vec2 uTexel;
   uniform vec4 uDrops[${MAX_DROPS}];      // x, y, radius, amount
+  uniform float uDropFoam[${MAX_DROPS}];  // 1 = lays foam instead of moving the water
   uniform float uDamp;
+  uniform float uFoamKeep;
+  uniform float uFoamSpread;
   ${shapes}
   varying vec2 vUv;
   void main() {
     vec4 c = texture2D(uPrev, vUv);
-    float avg = 0.25 * (
-      texture2D(uPrev, vUv + vec2(uTexel.x, 0.0)).r + texture2D(uPrev, vUv - vec2(uTexel.x, 0.0)).r +
-      texture2D(uPrev, vUv + vec2(0.0, uTexel.y)).r + texture2D(uPrev, vUv - vec2(0.0, uTexel.y)).r);
-    float v = (c.g + (avg - c.r) * 2.0) * uDamp;
+    vec4 avg = 0.25 * (
+      texture2D(uPrev, vUv + vec2(uTexel.x, 0.0)) + texture2D(uPrev, vUv - vec2(uTexel.x, 0.0)) +
+      texture2D(uPrev, vUv + vec2(0.0, uTexel.y)) + texture2D(uPrev, vUv - vec2(0.0, uTexel.y)));
+    float v = (c.g + (avg.r - c.r) * 2.0) * uDamp;
     float h = c.r + v;
+    float foam = mix(c.b, avg.b, uFoamSpread) * uFoamKeep;
     vec2 p = uBox.xy + (vUv * 2.0 - 1.0) * uBox.zw;
     for (int i = 0; i < ${MAX_DROPS}; i++) {
       vec4 d = uDrops[i];
       float k = max(0.0, 1.0 - length(p - d.xy) / d.z);
-      h += d.w * (0.5 - 0.5 * cos(k * 3.14159));
+      float add = d.w * (0.5 - 0.5 * cos(k * 3.14159));
+      if (uDropFoam[i] > 0.5) foam += add; else h += add;
     }
-    if (sdRoundRect(p - uBox.xy, uOpening.xy, uOpening.z) > 0.0) { h = 0.0; v = 0.0; }
-    gl_FragColor = vec4(h, v, 0.0, 1.0);
+    if (sdRoundRect(p - uBox.xy, uOpening.xy, uOpening.z) > 0.0) { h = 0.0; v = 0.0; foam = 0.0; }
+    gl_FragColor = vec4(h, v, min(foam, 2.0), 1.0);
   }
 `;
 
@@ -212,6 +239,7 @@ class RippleSim {
   private readonly scene = new THREE.Scene();
   private readonly cam = new THREE.Camera();
   private readonly drops = Array.from({ length: MAX_DROPS }, () => new THREE.Vector4(0, 0, 1, 0));
+  private readonly dropFoam = new Array<number>(MAX_DROPS).fill(0);
   private readonly material: THREE.ShaderMaterial;
 
   constructor(private readonly renderer: THREE.WebGLRenderer, shared: Record<string, THREE.IUniform>) {
@@ -227,7 +255,10 @@ class RippleSim {
         ...shared,
         uPrev: { value: null },
         uDrops: { value: this.drops },
+        uDropFoam: { value: this.dropFoam },
         uDamp: { value: WATER.damping },
+        uFoamKeep: { value: WATER.trailKeep },
+        uFoamSpread: { value: WATER.trailSpread },
       },
       depthTest: false,
       depthWrite: false,
@@ -243,6 +274,7 @@ class RippleSim {
     this.drops.forEach((d, i) => {
       const src = drops[i];
       if (src) d.set(src.x, src.y, src.radius, src.amount); else d.set(0, 0, 1, 0);
+      this.dropFoam[i] = src?.foam ? 1 : 0;
     });
     const prevTarget = this.renderer.getRenderTarget();
     for (let i = 0; i < steps; i++) {

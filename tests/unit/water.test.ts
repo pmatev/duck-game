@@ -16,10 +16,10 @@ describe("waterDrops", () => {
   it("pushes a bow wave just ahead of the beak, harder when faster", () => {
     const slow = waterDrops(input({ vel: new THREE.Vector2(0, 0.5), heading: Math.PI / 2 }), DT);
     const fast = waterDrops(input({ vel: new THREE.Vector2(0, 2), heading: Math.PI / 2 }), DT);
-    expect(fast).toHaveLength(1);
-    expect(fast[0].y).toBeGreaterThan(0);
-    expect(fast[0].x).toBeCloseTo(0);
-    expect(fast[0].amount).toBeGreaterThan(slow[0].amount);
+    const bow = (d: ReturnType<typeof waterDrops>) => d.find((x) => x.kind === "bow")!;
+    expect(bow(fast).y).toBeGreaterThan(0);
+    expect(bow(fast).x).toBeCloseTo(0);
+    expect(bow(fast).amount).toBeGreaterThan(bow(slow).amount);
   });
 
   it("pushes the water down on a bump (harder bumps more) and on a squeak", () => {
@@ -50,8 +50,19 @@ describe("waterDrops", () => {
     }
   });
 
-  it("makes no bow wave when the duck drifts backwards (bouncing off a side)", () => {
+  it("dips the water behind the tail and lays foam off both flanks while paddling", () => {
+    const drops = waterDrops(input({ vel: new THREE.Vector2(2, 0), heading: 0 }), DT);
+    const stern = drops.find((d) => d.kind === "stern")!;
+    expect(stern.x).toBeLessThan(0);
+    expect(stern.amount).toBeLessThan(0);
+    const foam = drops.filter((d) => d.foam);
+    expect(foam).toHaveLength(2);
+    expect(foam[0].y * foam[1].y).toBeLessThan(0); // one each side
+    for (const f of foam) expect(f.amount).toBeGreaterThan(0);
+  });
+
+  it("makes no bow wave or trail when the duck drifts backwards (bouncing off a side)", () => {
     const drops = waterDrops(input({ vel: new THREE.Vector2(-1, 0), heading: 0 }), DT);
-    expect(drops.find((d) => d.kind === "bow")).toBeUndefined();
+    expect(drops.filter((d) => d.kind === "bow" || d.kind === "stern" || d.foam)).toEqual([]);
   });
 });
