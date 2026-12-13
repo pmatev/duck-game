@@ -2,16 +2,19 @@
  * First playable: the rubber duck floating in the bathroom tub.
  *   index.html               the bathroom, playable
  *   index.html?view=poses    model sheet, for comparing against the Blender render
+ *   index.html?foam=suds     soap foam look: suds (default), puffs, bubbles, balls (the old look) or none
  *   index.html?zoom=3        camera pulled back (3x as far) to see the whole room
  */
 import * as THREE from "three";
 import { Duck, loadDuckModel } from "./duck";
 import { buildBathroom, ROOM, TUB_WATER } from "./bathroom";
-import { celMaterial, flatMaterial, makeSun } from "./style";
+import { flatMaterial, makeSun } from "./style";
 import { DuckSim, EDGE_PAD } from "./sim";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { FLOAT, Float } from "./float";
 import { GamepadInput, TouchStick } from "./input";
+import { Foam } from "./foam";
+import { FOAM_LOOKS, makeFoamView, type FoamLook } from "./foamView";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "bath";
@@ -38,6 +41,7 @@ let sim: DuckSim | undefined;
 let follow: FollowCam | undefined;
 let duckModel: Duck | undefined;
 let float: Float | undefined;
+let foam: Foam | undefined;
 
 if (view === "poses") {
   camera = setupPoseSheet();
@@ -123,18 +127,11 @@ function setupBath(): THREE.Camera {
     if (hint) hint.textContent = "Drag to paddle · Tap to squeak";
   }
 
-  // Bubbles
-  const bubbleMat = celMaterial("bubble");
-  const rng = mulberry32(7);
-  const bw = TUB_WATER.maxX - TUB_WATER.minX - 0.6, bd = TUB_WATER.maxY - TUB_WATER.minY - 0.6;
-  for (let i = 0; i < 48; i++) {
-    const r = 0.07 + rng() * 0.1;
-    const bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), bubbleMat);
-    bubble.scale.set(r, r * 0.75, r);
-    bubble.position.copy(b(TUB_WATER.minX + 0.3 + rng() * bw, TUB_WATER.minY + 0.3 + rng() * bd, TUB_WATER.z + 0.03));
-    bubble.castShadow = true;
-    scene.add(bubble);
-  }
+  // Soap foam: drifts, clumps and merges, and gets pushed out of the duck's way. ?foam= picks the look.
+  const fm = (foam = new Foam(TUB_WATER, 7, s.pos));
+  const look = (FOAM_LOOKS as readonly string[]).includes(params.get("foam") ?? "") ? params.get("foam") as FoamLook : "suds";
+  const foamView = makeFoamView(look, { scene, renderer, b, foam: fm, z: TUB_WATER.z });
+  foamView.update();
 
   // Ripple rings on the water, reused from a small pool
   const fl = (float = new Float());
@@ -154,6 +151,8 @@ function setupBath(): THREE.Camera {
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
     s.setStick(stick.x, stick.y);
     s.step(dt);
+    fm.step(dt, { x: s.pos.x, y: s.pos.y, vx: s.vel.x, vy: s.vel.y });
+    foamView.update();
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
     const speed = s.vel.length();
     const sq = squeak > 0 ? Math.sin(squeak * Math.PI) : 0;
@@ -197,15 +196,6 @@ function setupBath(): THREE.Camera {
 function blenderFov(lens: number, aspect = innerWidth / innerHeight): number {
   const half = 18 / lens;
   return THREE.MathUtils.radToDeg(2 * Math.atan(aspect >= 1 ? half / aspect : half));
-}
-
-function mulberry32(seed: number) {
-  return () => {
-    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 function resize() {
@@ -260,6 +250,10 @@ if (params.has("test")) {
       float?.reset();
       update(0);
       return game.step(0);
+    },
+    /** The soap foam: counts, total area, clumps and how close it is to the duck (see FoamState). */
+    foam() {
+      return foam ? { ...foam.state(sim?.pos), puffs: foam.puffs.map((p) => ({ x: p.x, y: p.y, r: p.r })) } : null;
     },
     /** Which way the drawn duck's beak points, in degrees (Blender xy), to check it matches the sim. */
     modelHeading() {
