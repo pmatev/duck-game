@@ -148,8 +148,11 @@ export class Foam {
     return p;
   }
 
-  /** Advance by dt seconds. `duck` is where the duck is and how fast it is going (units, units/s). */
-  step(dt: number, duck?: { x: number; y: number; vx: number; vy: number }) {
+  /**
+   * Advance by dt seconds. `duck` is where the duck is and how fast it is going (units, units/s);
+   * `flowAt` gives the water's movement from big waves (units/s), which carries the foam along too.
+   */
+  step(dt: number, duck?: { x: number; y: number; vx: number; vy: number }, flowAt?: (x: number, y: number) => { flowX: number; flowY: number }) {
     if (!(dt > 0)) return;
     dt = Math.min(dt, 0.05);
     this.t += dt;
@@ -164,8 +167,9 @@ export class Foam {
       const cy = k * 0.7 * Math.cos(0.29 * p.x - w * t * 1.3 + 0.4) + 0.4 * k * Math.cos(0.4 * p.y + w * t);
       // Drag pulls each puff towards the current's speed (so a lone puff just floats along)
       const a = 1 - Math.exp(-FOAM.drag * dt);
-      p.vx += (cx - p.vx) * a;
-      p.vy += (cy - p.vy) * a;
+      const f = flowAt?.(p.x, p.y);
+      p.vx += (cx + (f?.flowX ?? 0) - p.vx) * a;
+      p.vy += (cy + (f?.flowY ?? 0) - p.vy) * a;
     }
 
     // Neighbours: soft springs when overlapping, a gentle pull when close, shared drift when touching

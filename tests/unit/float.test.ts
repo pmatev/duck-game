@@ -65,4 +65,30 @@ describe("Float", () => {
     for (let i = 0; i < 300; i++) f.update(DT, v(0, 0), 0, 0, 0, true);
     expect(f.calm).toBeLessThan(0.55);
   });
+
+  it("rises with a big wave and tips to lie along its slope", () => {
+    const f = new Float();
+    f.ride({ height: 0.3, slopeX: 0.2, slopeY: 0 }, 0); // facing +x, water rising ahead
+    expect(f.height).toBeGreaterThan(0.3 - FLOAT.bobHeight);
+    expect(f.wavePitch).toBeLessThan(-5); // nose up
+    expect(Math.abs(f.waveRoll)).toBeLessThan(1e-9);
+    f.ride({ height: 0, slopeX: 0, slopeY: 0.2 }, 0); // water rising on the duck's left
+    expect(f.waveRoll).toBeGreaterThan(5);
+    f.ride({ height: 0, slopeX: -5, slopeY: 0 }, 0);
+    expect(f.wavePitch).toBe(FLOAT.maxWaveTilt);
+  });
+
+  it("follows the ripples under its hull, exaggerated, and smoothly", () => {
+    const f = new Float();
+    const calm = { height: 0, slopeX: 0, slopeY: 0 };
+    f.ride(calm, 0, { height: 0.01, along: 0.05, side: -0.02 }); // its bow wave heaped ahead, a ripple on the right
+    f.update(DT, v(0, 0), 0, 0, 0, false);
+    expect(f.ripple.height).toBeGreaterThan(0);
+    expect(f.ripple.height).toBeLessThan(0.01); // eases in
+    for (let i = 0; i < 60; i++) f.update(DT, v(0, 0), 0, 0, 0, false);
+    expect(f.ripple.height).toBeCloseTo(0.01, 4);
+    expect(f.waveHeight).toBeCloseTo(0.01 * FLOAT.rippleLift, 4);
+    expect(f.wavePitch).toBeLessThan(0); // nose up onto its bow wave
+    expect(f.waveRoll).toBeLessThan(0); // right side lifted
+  });
 });

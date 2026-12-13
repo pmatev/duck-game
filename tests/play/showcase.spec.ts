@@ -40,6 +40,17 @@ test.describe("showcase", () => {
     ]);
   });
 
+  test("ram the end of the tub and float back on the big wave", async ({ game }) => {
+    const right = await game.keysToward(1, 0), left = await game.keysToward(-1, 0);
+    await game.teleport(-1, 0, 0);
+    await game.play([
+      { seconds: 0.4 },
+      { hold: right, seconds: 4.4 }, // flat out into the right end
+      { hold: left, seconds: 0.5 }, // turn round
+      { seconds: 4.5 }, // let go and float on the wave as it rolls back
+    ]);
+  });
+
   test("paddle, stop dead, freeze, then turn round", async ({ game }) => {
     await game.play([
       { seconds: 0.5 },
