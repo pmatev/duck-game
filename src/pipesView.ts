@@ -53,6 +53,8 @@ export interface PipesHooks {
   level: PipesLevel;
   /** Which camera is showing: the chase camera in a pipe, or the fixed one over the chamber, and how far a blend has got (1 = done). */
   camera(): { kind: CamKind; blend: number };
+  /** Which chamber walls are cut down to a low parapet (the ones between the camera and the water). */
+  cutWalls(): string[];
 }
 
 export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchParams): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: PipesHooks } {
@@ -109,6 +111,8 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   scene.add(speckCloud);
 
   // --- Pipes: tubes seen from inside (the near side drops away when the camera is outside), rings, water ---
+  /** The joints only show from inside the pipes: seen from the chamber's camera, a pipe is an open half-pipe, cut away like the walls. */
+  const joints: THREE.Object3D[] = [];
   const waters: { pipe: Pipe; index: number; mesh: THREE.Mesh; tex: THREE.Texture; rows: number }[] = [];
   const stripe = makeStripeTexture();
   level.pipes.forEach((pipe, index) => {
@@ -127,6 +131,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     };
     bake(tube, COLOURS[pipe.spec.kind], lights, lowAt, true);
     scene.add(tube);
+
     // Joints every couple of units, for a sense of speed: riveted iron bands, plastic push-fit lips, clay sockets.
     // Each is lit where it stands, upright to the pipe (so the rivets sit the same way round every time)
     const count = Math.floor(pipe.length / 2.2);
@@ -141,6 +146,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
       rings.setColorAt(i, lightAt(b(p.pos.x, p.pos.y, p.pos.z), null, 0.5, lights, lit));
     }
     scene.add(rings);
+    joints.push(rings);
     // The water: a curved sheet hugging the bottom of the pipe, rising where a surge passes
     const rows = Math.ceil(pipe.length / 0.4) + 1;
     const geo = new THREE.BufferGeometry();
@@ -184,6 +190,20 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   shaft.position.copy(b(PLUGHOLE.x, PLUGHOLE.y, (whirlZ + shaftBottom) / 2));
   bake(shaft, COLOURS.plastic, lights, () => 0, true);
   scene.add(shaft);
+  // Push-fit joints down the shaft, so the fall has something to rush past
+  {
+    const n = Math.floor((whirlZ - shaftBottom - 1) / 1.6);
+    const joints = new THREE.InstancedMesh(piece("joint_plastic"), new THREE.MeshBasicMaterial({ vertexColors: true }), n);
+    const m = new THREE.Matrix4(), lit = new THREE.Color(), s = (shaftR) / PIPES.radius;
+    for (let i = 0; i < n; i++) {
+      const at = b(PLUGHOLE.x, PLUGHOLE.y, whirlZ - 1 - i * 1.6);
+      // The joint's axis (its local z) straight up the shaft, sized to the shaft
+      m.makeBasis(new THREE.Vector3(s, 0, 0), new THREE.Vector3(0, 0, -s), new THREE.Vector3(0, s, 0)).setPosition(at);
+      joints.setMatrixAt(i, m);
+      joints.setColorAt(i, lightAt(at, null, 0, lights, lit));
+    }
+    scene.add(joints);
+  }
   const whirl = new THREE.Mesh(
     new THREE.RingGeometry(shaftR * 0.55, shaftR * 2.6, 40, 3).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: GLOW.water, map: makeSwirlTexture(), side: THREE.DoubleSide }),
@@ -191,9 +211,9 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   whirl.position.copy(b(PLUGHOLE.x, PLUGHOLE.y, whirlZ));
   scene.add(whirl);
   // The plughole's chrome flange, round the top of the shaft
-  const flange = new THREE.Mesh(piece("flange").clone(), new THREE.MeshBasicMaterial({ vertexColors: true }));
+  // (lit by the bathroom above, so it keeps its own bright paint rather than the pipes' baked light)
+  const flange = new THREE.Mesh(piece("flange"), new THREE.MeshBasicMaterial({ vertexColors: true }));
   flange.position.copy(b(PLUGHOLE.x, PLUGHOLE.y, whirlZ - 0.05));
-  bake(flange, null, lights, () => 0);
   scene.add(flange);
   // Capped upstream ends: the waste pipe's screw cap, the washing machine's porthole with laundry behind the glass,
   // and the kitchen sink's plughole seen from below, bright with kitchen light through its strainer
@@ -270,14 +290,13 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   /** Each wall, full height and cut away, and when the camera is behind it (Blender xy). */
   const walls = ([["N", (_x: number, y: number) => y > c.maxY], ["S", (_x: number, y: number) => y < c.minY],
     ["W", (x: number) => x < c.minX], ["E", (x: number) => x > c.maxX]] as const).map(([side, behind]) => ({
-    full: bakedPiece(`wall_${side}`), low: bakedPiece(`wall_${side}_low`), behind: behind as (x: number, y: number) => boolean,
+    side, full: bakedPiece(`wall_${side}`), low: bakedPiece(`wall_${side}_low`), behind: behind as (x: number, y: number) => boolean,
   }));
   const cutWalls = () => {
     const x = cam.position.x, y = -cam.position.z;
     for (const w of walls) { const cut = w.behind(x, y); w.full.visible = !cut; w.low.visible = cut; }
   };
   for (const name of ["spout", "outfall", "kitchen", "washer", "gutter"]) bakedPiece(`mouth_${name}`);
-  bakedPiece("gutter_downpipe");
   const hole = (x: number, y: number, z: number, normal: THREE.Vector3, r = PIPES.radius * 0.9) => {
     const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ color: GLOW.mouth }));
     disc.position.copy(b(x, y, z)).add(normal.clone().multiplyScalar(0.02));
@@ -564,11 +583,12 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     duck.object.position.copy(b(pos.x, pos.y, pos.z - 0.06));
     placeCamera(dt);
     cutWalls();
+    for (const j of joints) j.visible = kind !== "fixed";
   };
 
   placeCamera(0);
   cutWalls();
-  return { camera: cam, update, hooks: { level, camera: () => ({ kind, blend }) } };
+  return { camera: cam, update, hooks: { level, camera: () => ({ kind, blend }), cutWalls: () => walls.filter((w) => w.low.visible).map((w) => w.side) } };
 }
 
 function clamp(x: number, lo: number, hi: number) { return Math.min(Math.max(x, lo), hi); }

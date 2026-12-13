@@ -570,6 +570,8 @@ if (params.has("test")) {
         return { here: l.chamberWaves.heightAt(p.x, p.y), behind: l.chamberWaves.heightAt(p.x, p.y + 0.6) };
       },
       camera() { return pipes?.camera() ?? null; },
+      /** Chamber walls cut down to a parapet, because the camera is behind them. */
+      cutWalls() { return pipes?.cutWalls() ?? []; },
     },
     bounds: TUB_WATER,
     /** Screen-up direction in Blender xy, and the gap kept from the tub sides. */

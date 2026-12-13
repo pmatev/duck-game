@@ -352,24 +352,6 @@ def mouth_collars():
         W.finish(f"mouth_{m['name']}")
 
 
-def gutter_downpipe():
-    """Behind the gutter's stub: its narrow iron pipe runs out of the chamber and bends down out of sight, seen when the south wall is cut away."""
-    m = next((m for m in LAYOUT["mouths"] if m["name"] == "gutter"), None)
-    if not m:
-        return
-    W = Builder()
-    r = m["r"]
-    start = Vector((m["x"], m["y"], m["z"]))
-    bend = r + 0.1
-    pts = [start + Vector((0, -t, 0)) for t in (0, 0.3, 0.6)]
-    pts += [start + Vector((0, -0.6 - bend * math.sin(a), -bend + bend * math.cos(a))) for a in (0.4, 0.8, 1.2, 1.5708)]
-    pts += [start + Vector((0, -0.6 - bend, -bend - t)) for t in (0.5, 2.5)]
-    bm = tube_bm(pts, [r] * len(pts), [PAINT["iron"]] * len(pts), seg=18, cap_start=False, cap_end=False)
-    W.add(bm)
-    bm.free()
-    W.finish("gutter_downpipe")
-
-
 def ledge():
     """The high ledge: a pale stone shelf on two brick pilasters with stepped corbels, moss along its back."""
     W = Builder()
@@ -443,7 +425,7 @@ def sock(name):
         radii.append(r)
         colour = PAINT["sock"]
         if t < 0.16:
-            colour = PAINT["sockStripe"]
+            colour = PAINT["sockToe"]       # the cuff matches the heel and toe
         elif 0.28 < t < 0.36 or 0.46 < t < 0.54:
             colour = PAINT["sockStripe"]
         elif 0.62 < t < 0.8 or t > 0.88:
@@ -604,7 +586,6 @@ for wall in "NSEW":
     wall_piece(wall, WALL_TOP, f"wall_{wall}")
     wall_piece(wall, CUT_TOP, f"wall_{wall}_low")
 mouth_collars()
-gutter_downpipe()
 ledge()
 joints()
 sock("sock")
