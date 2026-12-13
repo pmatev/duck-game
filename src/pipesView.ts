@@ -9,10 +9,11 @@ import * as THREE from "three";
 import { Duck } from "./duck";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { STUB_Z } from "./pipesLayout";
-import { CHAMBER, DAMS, LEDGE, LOST, PIPES, PLUGHOLE, PipesLevel, type Pipe } from "./pipes";
+import { CHAMBER, DAMS, LEDGE, LOST, PIPES, PLUGHOLE, PipesLevel } from "./pipes";
 import { GamepadInput, TouchStick } from "./input";
 import { glowingPaint, piece, placedPiece } from "./pipesArt";
-import { bake, factor, GLOW, lightAt, litWater, makeSpecks, ROUTE_LIGHT, seeded, type BakedLight } from "./pipesLight";
+import { FLOW_LOOKS, PipesWater, type FallSpot, type FlowLook } from "./pipesWater";
+import { bake, factor, GLOW, lightAt, makeSpecks, ROUTE_LIGHT, seeded, type BakedLight } from "./pipesLight";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -57,6 +58,8 @@ export interface PipesHooks {
   camera(): { kind: CamKind; blend: number };
   /** Which chamber walls are cut down to a low parapet (the ones between the camera and the water). */
   cutWalls(): string[];
+  /** The water's look (?flow=), its clock, and where the falls into the chamber land. */
+  water(): { look: FlowLook; time: number; falls: FallSpot[] };
 }
 
 export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchParams): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: PipesHooks } {
@@ -77,7 +80,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   const level = new PipesLevel(new THREE.Vector2(-offset.x, offset.z));
 
   // --- The lights: the bathroom down the plughole, the glowing water all along, daylight at the outfall ---
-  const c = CHAMBER, cw = c.maxX - c.minX, cd = c.maxY - c.minY;
+  const c = CHAMBER;
   const lights: BakedLight[] = [];
   const addLight = (pos: THREE.Vector3, color: string, strength: number, reach: number, wrap: number) =>
     lights.push({ pos, color: factor(color), strength, reach, wrap });
@@ -115,9 +118,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   // --- Pipes: tubes seen from inside (the near side drops away when the camera is outside), rings, water ---
   /** The joints only show from inside the pipes: seen from the chamber's camera, a pipe is an open half-pipe, cut away like the walls. */
   const joints: THREE.Object3D[] = [];
-  const waters: { pipe: Pipe; index: number; mesh: THREE.Mesh; tex: THREE.Texture; rows: number }[] = [];
-  const stripe = makeStripeTexture();
-  level.pipes.forEach((pipe, index) => {
+  level.pipes.forEach((pipe) => {
     const curve = new THREE.CatmullRomCurve3(pipe.spec.points.map(([x, y, z]) => b(x, y, z)), false, "centripetal");
     const tube = new THREE.Mesh(
       new THREE.TubeGeometry(curve, Math.ceil(pipe.length * 3), PIPES.radius, 24, false),
@@ -149,35 +150,6 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     }
     scene.add(rings);
     joints.push(rings);
-    // The water: a curved sheet hugging the bottom of the pipe, rising where a surge passes
-    const rows = Math.ceil(pipe.length / 0.4) + 1;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(rows * ACROSS * 3), 3));
-    const uv = new Float32Array(rows * ACROSS * 2);
-    for (let r = 0; r < rows; r++) for (let c = 0; c < ACROSS; c++) { uv[(r * ACROSS + c) * 2] = c / (ACROSS - 1); uv[(r * ACROSS + c) * 2 + 1] = (r * 0.4) / 3; }
-    geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-    const idx: number[] = [];
-    for (let r = 0; r < rows - 1; r++) for (let c = 0; c < ACROSS - 1; c++) {
-      const a = r * ACROSS + c;
-      idx.push(a, a + ACROSS, a + 1, a + 1, a + ACROSS, a + ACROSS + 1);
-    }
-    geo.setIndex(idx);
-    const tex = stripe.clone();
-    tex.needsUpdate = true;
-    // Each row of the water is lit where it rests (it rises a little in a surge, which doesn't show)
-    const water = new THREE.Color(GLOW.water), up = new THREE.Vector3(), col = new THREE.Color();
-    const rowCols = new Float32Array(rows * ACROSS * 3);
-    for (let r = 0; r < rows; r++) {
-      const p = pipe.at(Math.min(pipe.length, r * 0.4));
-      const at = p.pos.clone().addScaledVector(p.up, -PIPES.radius + PIPES.depth);
-      litWater(lightAt(b(at.x, at.y, at.z), up.copy(dir(p.up)), 1, lights, col), water, col);
-      for (let k = 0; k < ACROSS; k++) rowCols.set([col.r, col.g, col.b], (r * ACROSS + k) * 3);
-    }
-    geo.setAttribute("color", new THREE.BufferAttribute(rowCols, 3));
-    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, map: tex, side: THREE.DoubleSide }));
-    mesh.frustumCulled = false;
-    scene.add(mesh);
-    waters.push({ pipe, index, mesh, tex, rows });
   });
 
   // --- The plughole: a shaft straight down into the bath's waste pipe, with the whirlpool at its top ---
@@ -257,29 +229,6 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     scene.add(ring);
     return { name, ring };
   });
-
-  /** Lay each pipe's water sheet, lifted where surges are. */
-  const layWater = (dt: number) => {
-    for (const w of waters) {
-      const pos = w.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
-      let flow = 0;
-      for (let r = 0; r < w.rows; r++) {
-        const s = Math.min(w.pipe.length, r * 0.4);
-        const p = w.pipe.at(s);
-        const rad = PIPES.radius - PIPES.depth - level.levelAt(w.index, s) + 0.05;
-        flow += p.water;
-        for (let c = 0; c < ACROSS; c++) {
-          const a = THREE.MathUtils.degToRad(-SHEET + (2 * SHEET * c) / (ACROSS - 1));
-          const x = p.pos.x + rad * (-Math.cos(a) * p.up.x + Math.sin(a) * p.right.x);
-          const y = p.pos.y + rad * (-Math.cos(a) * p.up.y + Math.sin(a) * p.right.y);
-          const z = p.pos.z + rad * (-Math.cos(a) * p.up.z + Math.sin(a) * p.right.z);
-          pos.setXYZ(r * ACROSS + c, x, z, -y);
-        }
-      }
-      pos.needsUpdate = true;
-      w.tex.offset.y -= ((flow / w.rows) / 3) * dt; // streaks drift downstream at about the water's speed
-    }
-  };
 
   // --- The chamber: brick walls with arched pipe mouths (a wall between the camera and the water is cut down
   // to a low parapet, like a doll's house), collars where the pipes come in, the socks, the outfall, daylight ---
@@ -368,45 +317,9 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   garden.quaternion.copy(daylight.quaternion);
   scene.add(garden);
 
-  // The chamber's water: a grid lifted by the wave pool
-  const pool = new THREE.Mesh(
-    new THREE.PlaneGeometry(cw, cd, level.chamberWaves.nx, level.chamberWaves.ny).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ vertexColors: true }),
-  );
-  pool.geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(pool.geometry.getAttribute("position").count * 3), 3));
-  const calm = new THREE.Color(GLOW.water), crest = new THREE.Color("#FFFFFF"), trough = new THREE.Color("#4E9FB0"), tint = new THREE.Color();
-  pool.position.copy(b((c.minX + c.maxX) / 2, (c.minY + c.maxY) / 2, c.z));
-  scene.add(pool);
-  // The pool's light, baked once where it rests (the waves only tint it); it never goes darker than a soft glow
-  pool.updateMatrixWorld(true);
-  const poolLight = (() => {
-    const pp = pool.geometry.getAttribute("position"), v = new THREE.Vector3(), l = new THREE.Color(), out: THREE.Color[] = [];
-    for (let i = 0; i < pp.count; i++) {
-      lightAt(v.fromBufferAttribute(pp, i).applyMatrix4(pool.matrixWorld), new THREE.Vector3(0, 1, 0), 1, lights, l);
-      out.push(litWater(l, new THREE.Color(1, 1, 1)));
-    }
-    return out;
-  })();
-  let poolVersion = -1;
-  const layPool = () => {
-    if (level.chamberWaves.version === poolVersion) return;
-    poolVersion = level.chamberWaves.version;
-    const pos = pool.geometry.getAttribute("position") as THREE.BufferAttribute;
-    const col = pool.geometry.getAttribute("color") as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      // Plane local x = Blender x, local z = -Blender y (after the rotation)
-      const x = pos.getX(i) + (c.minX + c.maxX) / 2, y = -pos.getZ(i) + (c.minY + c.maxY) / 2;
-      const h = level.chamberWaves.heightAt(x, y);
-      pos.setY(i, h);
-      // Crests whiten and troughs darken, so the waves read from the camera's height
-      tint.copy(calm).lerp(h > 0 ? crest : trough, Math.min(1, Math.abs(h) * 1.6));
-      tint.multiply(poolLight[i]);
-      col.setXYZ(i, tint.r, tint.g, tint.b);
-    }
-    pos.needsUpdate = true;
-    col.needsUpdate = true;
-    pool.geometry.computeVertexNormals();
-  };
+  // The water: sheets down the pipes, falls into the chamber and its pool (src/pipesWater.ts)
+  const flowLook = (FLOW_LOOKS as string[]).includes(params.get("flow") ?? "") ? params.get("flow") as FlowLook : "painted";
+  const water = new PipesWater(level, scene, b, lights, flowLook);
 
   // --- The duck ---
   const duck = new Duck(0.5);
@@ -533,15 +446,13 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     level.setStick(stick.x, stick.y);
     level.step(dt);
     speckCloud.position.y = 0.12 * Math.sin(level.t * 0.8); // the specks hover gently
-    layWater(dt);
-    layPool();
+    water.update(dt);
     whirl.rotation.y -= 2.5 * dt; // the whirlpool keeps turning overhead
     DAMS.forEach((_, i) => {
       socks[i].visible = !level.dams[i].popped;
       const at = socks[i].position;
       at.y = level.chamberWaterZ(at.x, -at.z) + 0.06;
     });
-    pool.position.y = c.z + level.flood;
     for (const { name, mesh } of lostMeshes) {
       mesh.visible = !level.found.has(name);
       mesh.rotation.y += dt * 1.5; // a slow turn, so they catch the eye
@@ -598,29 +509,10 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
 
   placeCamera(0);
   cutWalls();
-  return { camera: cam, update, hooks: { level, camera: () => ({ kind, blend }), cutWalls: () => walls.filter((w) => w.low.visible).map((w) => w.side) } };
+  return { camera: cam, update, hooks: { level, camera: () => ({ kind, blend }), cutWalls: () => walls.filter((w) => w.low.visible).map((w) => w.side), water: () => ({ look: water.look, time: water.time, falls: water.fallSpots() }) } };
 }
 
 function clamp(x: number, lo: number, hi: number) { return Math.min(Math.max(x, lo), hi); }
-
-/** Points across a pipe's water sheet, and how far up each wall it reaches (degrees from the bottom). */
-const ACROSS = 9;
-const SHEET = 72;
-
-/** Pale streaks on the water that drift downstream, so the flow shows. */
-function makeStripeTexture(): THREE.CanvasTexture {
-  const cv = document.createElement("canvas");
-  cv.width = 16; cv.height = 64;
-  const g = cv.getContext("2d")!;
-  g.fillStyle = "#FFFFFF";
-  g.fillRect(0, 0, 16, 64);
-  g.fillStyle = "#D3EEF2";
-  for (const [x, y, h] of [[2, 4, 10], [9, 20, 14], [5, 40, 8], [12, 50, 10], [1, 28, 6]]) g.fillRect(x, y, 3, h);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
 
 /** A spiral of pale streaks for the whirlpool's water. */
 function makeSwirlTexture(): THREE.CanvasTexture {

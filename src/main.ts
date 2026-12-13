@@ -572,6 +572,8 @@ if (params.has("test")) {
       camera() { return pipes?.camera() ?? null; },
       /** Chamber walls cut down to a parapet, because the camera is behind them. */
       cutWalls() { return pipes?.cutWalls() ?? []; },
+      /** The water's look (?flow=), its clock (s), and where the falls into the chamber land. */
+      water() { return pipes?.water() ?? null; },
     },
     bounds: TUB_WATER,
     /** Screen-up direction in Blender xy, and the gap kept from the tub sides. */
