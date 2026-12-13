@@ -20,6 +20,7 @@ class Sculpt:
         self.mat = mat          # function: palette key -> material
         self.regions = {}       # palette key -> [objects to fuse]
         self.crisp = []         # objects added as they are
+        self.voxel = 0.004      # remesh detail; smaller characters use a finer one
 
     # ---- rough forms --------------------------------------------------------------
 
@@ -95,10 +96,11 @@ class Sculpt:
             bpy.ops.object.join()
         return bpy.context.object
 
-    def fuse(self, key, voxel=0.004, smooth=40, keep=0.06):
+    def fuse(self, key, voxel=None, smooth=40, keep=0.06):
         """Fuse a region into one surface, then decimate it to a game budget while keeping the
         smooth normals of the dense surface (transferred as custom normals), so the cel
         shader's hard light/shadow edge runs cleanly instead of wobbling over facets."""
+        voxel = voxel or self.voxel
         o = self._join(self.regions[key])
         rm = o.modifiers.new("remesh", "REMESH")
         rm.mode = "VOXEL"
@@ -202,4 +204,167 @@ def dad(S):
     S.limb("ink", [m + Vector((-0.03, 0.006, 0.006)), m + Vector((0, -0.002, -0.002)), m + Vector((0.03, 0.006, 0.006))], [0.007, 0.008, 0.007], fuse=False)
 
 
-SCULPTED = {"dad": dad}
+def face(S, head_c, head_r, eye_z, eye_dx, eye_r=(0.02, 0.012, 0.03), mouth_z=None, smile=0.03, brow=True):
+    """Modelled eyes, brows and a smile on the "ink" keys, so the game can swap them for a drawn face."""
+    for s in (-1, 1):
+        e = on_front(head_c, head_r, head_c[0] + s * eye_dx, eye_z)
+        S.blob("ink", e, eye_r, fuse=False)
+        if brow:
+            S.limb("inkBrow", [e + Vector((-s * 0.028, -0.012, eye_r[2] + 0.025)), e + Vector((s * 0.028, -0.012, eye_r[2] + 0.03))],
+                   [0.008, 0.006], fuse=False)
+    if mouth_z is not None:
+        m = on_front(head_c, head_r, head_c[0], mouth_z)
+        S.limb("ink", [m + Vector((-smile, 0.006, 0.006)), m + Vector((0, -0.002, -0.002)), m + Vector((smile, 0.006, 0.006))],
+               [0.006, 0.007, 0.006], fuse=False)
+
+
+def head_basics(S, key, head_c, head_r, nose_z, ear_z, nose_r=0.022):
+    """One clean head shape, a little nose, ears and a neck, all kept as separate smooth shapes."""
+    S.blob(key, head_c, head_r, fuse=False, seg=64)
+    n = on_front(head_c, head_r, head_c[0], nose_z)
+    S.limb(key, [n + Vector((0, 0.02, 0.025)), n + Vector((0, -0.012, -0.004))], [nose_r * 0.7, nose_r], fuse=False)
+    for s in (-1, 1):
+        S.blob(key, (head_c[0] + s * head_r[0] * 0.97, head_c[1] + 0.01, ear_z), (0.028, 0.036, 0.045), rot=(0, 0, s * 20), fuse=False)
+
+
+def pip(S):
+    """Pip, about 6: 1.15 m, a big head, hair tuft, yellow T-shirt under blue dungarees, red wellies."""
+    for s in (-1, 1):
+        x = s * 0.075
+        # Wellies: a leg tube and a rounded toe, fused into one boot
+        S.limb("welly", [(x, 0.0, 0.03), (x, 0.0, 0.21)], [0.064, 0.066])
+        S.limb("welly", [(x, 0.02, 0.045), (x, -0.06, 0.045), (x, -0.085, 0.05)], [0.06, 0.06, 0.05])
+        S.limb("denim", [(x, 0.0, 0.17), (x, 0.0, 0.32), (s * 0.08, 0.0, 0.46)], [0.056, 0.058, 0.07])  # trouser legs
+        # Arms: short sleeve, then a bare arm ending in a mitten hand with a thumb
+        S.limb("pipShirt", [(s * 0.1, 0.0, 0.76), (s * 0.165, 0.0, 0.72), (s * 0.2, -0.01, 0.63)], [0.065, 0.06, 0.058])
+        S.limb("skin", [(s * 0.2, -0.01, 0.64), (s * 0.22, -0.035, 0.52), (s * 0.23, -0.055, 0.46), (s * 0.232, -0.06, 0.42)],
+               [0.04, 0.037, 0.046, 0.04])
+        S.limb("skin", [(s * 0.215, -0.07, 0.48), (s * 0.205, -0.09, 0.455)], [0.017, 0.015])
+    # Body: a T-shirt torso, with the dungarees' seat and a bib over it
+    S.lathe("pipShirt", [(0.0, 0.42), (0.15, 0.43), (0.158, 0.52), (0.155, 0.64), (0.135, 0.74), (0.08, 0.8), (0.0, 0.815)],
+            squash_y=0.8, fuse=False, subdiv=2)
+    S.lathe("denim", [(0.0, 0.36), (0.15, 0.37), (0.168, 0.44), (0.166, 0.53), (0.16, 0.56), (0.0, 0.565)],
+            squash_y=0.82, fuse=False, subdiv=2)
+    S.blob("denim", (0, -0.1, 0.6), (0.095, 0.03, 0.085), fuse=False)                    # bib
+    S.blob("gownBelt", (0, -0.128, 0.6), (0.045, 0.008, 0.035), fuse=False)              # bib pocket
+    for s in (-1, 1):                                                                     # straps over the shoulders
+        S.limb("denim", [(s * 0.075, -0.115, 0.66), (s * 0.085, -0.1, 0.74), (s * 0.08, -0.03, 0.8), (s * 0.08, 0.07, 0.78), (s * 0.07, 0.12, 0.62)],
+               [0.016, 0.016, 0.016, 0.016, 0.016], fuse=False)
+        S.blob("bell", (s * 0.075, -0.13, 0.66), (0.012, 0.006, 0.012), fuse=False)       # buttons
+    # Head: big and round, with a tufty mop of hair
+    head_c, head_r = (0, 0, 0.95), (0.18, 0.17, 0.185)
+    S.limb("skin", [(0, 0.0, 0.76), (0, 0.0, 0.84)], [0.05, 0.05], fuse=False)
+    head_basics(S, "skin", head_c, head_r, nose_z=0.915, ear_z=0.93, nose_r=0.02)
+    S.blob("hairPip", (0, 0.03, 1.01), (0.19, 0.18, 0.14))
+    for x, y, z, dx, dy, dz in ((0.05, -0.04, 1.11, 0.02, -0.06, 0.08), (0.12, -0.02, 1.07, 0.08, -0.04, 0.05),
+                                 (-0.06, -0.03, 1.1, -0.06, -0.05, 0.05), (-0.01, 0.08, 1.11, -0.02, 0.06, 0.06)):
+        S.limb("hairPip", [(x, y, z), (x + dx, y + dy, z + dz)], [0.06, 0.02])
+    face(S, head_c, head_r, eye_z=0.955, eye_dx=0.066, eye_r=(0.022, 0.012, 0.032), mouth_z=0.87, smile=0.032)
+
+
+def grandma(S):
+    """Grandma Rosa: 1.55 m, short and round, silver bun, plum cardigan, green apron, round glasses, watering can."""
+    for s in (-1, 1):
+        x = s * 0.1
+        S.limb("mat", [(x, 0.03, 0.04), (x, -0.06, 0.04), (x, -0.12, 0.035)], [0.05, 0.06, 0.05])   # pink slippers
+        S.limb("skinGran", [(x, 0.0, 0.06), (x, 0.0, 0.3)], [0.045, 0.05])                           # legs
+        # Arms: plump cardigan sleeves with a cuff, then a hand
+        S.limb("cardigan", [(s * 0.2, 0.0, 1.0), (s * 0.3, -0.01, 0.88), (s * 0.34, -0.04, 0.76), (s * 0.35, -0.07, 0.7)],
+               [0.075, 0.07, 0.065, 0.068])
+        S.limb("skinGran", [(s * 0.35, -0.075, 0.71), (s * 0.355, -0.085, 0.65), (s * 0.355, -0.09, 0.62)], [0.042, 0.052, 0.045])
+        S.limb("skinGran", [(s * 0.335, -0.115, 0.67), (s * 0.325, -0.14, 0.645)], [0.02, 0.018])
+    # Body: one round, soft lathed shape (cardigan over a skirt), apron on the front
+    S.lathe("cardigan", [(0.0, 0.24), (0.2, 0.25), (0.28, 0.36), (0.31, 0.55), (0.3, 0.78), (0.26, 0.95), (0.18, 1.04), (0.08, 1.08), (0.0, 1.09)],
+            squash_y=0.8, fuse=False, subdiv=2)
+    S.blob("apron", (0, -0.17, 0.52), (0.23, 0.085, 0.27), fuse=False)
+    S.blob("apron", (0, -0.248, 0.46), (0.075, 0.01, 0.055), fuse=False)                 # pocket
+    for z in (0.78, 0.9):
+        S.blob("cream", on_front((0, 0, 0.66), (0.3, 0.24, 0.44), 0, z) + Vector((0, 0.004, 0)), (0.018, 0.01, 0.018), fuse=False)
+    # Head, hair and bun, glasses
+    head_c, head_r = (0, 0, 1.25), (0.17, 0.16, 0.175)
+    S.limb("skinGran", [(0, 0.0, 1.06), (0, 0.0, 1.14)], [0.06, 0.06], fuse=False)
+    head_basics(S, "skinGran", head_c, head_r, nose_z=1.22, ear_z=1.23, nose_r=0.022)
+    S.blob("hairGran", (0, 0.035, 1.31), (0.18, 0.17, 0.13))
+    S.blob("hairGran", (0, 0.06, 1.46), (0.09, 0.085, 0.08))
+    S.limb("hairGran", [(0, 0.04, 1.4), (0, 0.06, 1.44)], [0.06, 0.06])
+    for s in (-1, 1):  # soft side waves
+        S.blob("hairGran", (s * 0.14, 0.02, 1.3), (0.05, 0.08, 0.07))
+    face(S, head_c, head_r, eye_z=1.255, eye_dx=0.062, eye_r=(0.017, 0.011, 0.024), mouth_z=1.165, smile=0.026)
+    for s in (-1, 1):
+        e = on_front(head_c, head_r, s * 0.062, 1.255)
+        S.ring("eye", e + Vector((0, -0.02, 0)), 0.045, 0.0065, rot=(90, 0, 0), fuse=False)
+        S.limb("eye", [e + Vector((s * 0.045, -0.018, 0.005)), Vector((s * 0.165, -0.01, 1.26))], [0.005, 0.005], fuse=False)
+    S.limb("eye", [on_front(head_c, head_r, -0.018, 1.26) + Vector((0, -0.025, 0)), on_front(head_c, head_r, 0.018, 1.26) + Vector((0, -0.025, 0))],
+           [0.006, 0.006], fuse=False)
+    # Watering can in her right hand (her right is -X when she faces -Y)
+    can = Vector((-0.42, -0.12, 0.42))
+    S.lathe("teal", [(0.0, 0.0), (0.09, 0.0), (0.1, 0.02), (0.095, 0.16), (0.085, 0.18), (0.05, 0.19), (0.0, 0.19)], c=tuple(can), fuse=False, subdiv=2)
+    S.limb("teal", [can + Vector((0.06, -0.04, 0.05)), can + Vector((0.09, -0.16, 0.16)), can + Vector((0.1, -0.24, 0.26))], [0.022, 0.016, 0.013], fuse=False)
+    S.blob("teal", can + Vector((0.1, -0.255, 0.275)), (0.032, 0.022, 0.032), rot=(30, 0, 0), fuse=False)   # rose
+    S.limb("teal", [can + Vector((0.0, 0.06, 0.17)), can + Vector((0.02, 0.04, 0.3)), Vector((-0.355, -0.09, 0.64)) + Vector((0, 0, 0.0)),
+                    can + Vector((0.03, -0.06, 0.17))], [0.014, 0.014, 0.014, 0.014], fuse=False)  # handle up into her hand
+
+
+def biscuit(S):
+    """Biscuit: a big soft loaf of a dog, 60 cm at the shoulder, floppy ears, cream muzzle and chest."""
+    S.blob("dogCoat", (0, 0.02, 0.45), (0.2, 0.4, 0.18))                                                         # body: a soft loaf
+    S.blob("dogCoat", (0, -0.26, 0.49), (0.16, 0.14, 0.15))                                                      # shoulders
+    S.limb("dogCoat", [(0, -0.3, 0.5), (0, -0.4, 0.6)], [0.13, 0.115])                                            # neck
+    for x in (-0.11, 0.11):
+        for y in (-0.22, 0.24):
+            S.limb("dogCoat", [(x, y, 0.4), (x, y, 0.22), (x, y - 0.005, 0.07)], [0.075, 0.062, 0.056])          # legs
+            S.blob("cream", (x, y - 0.03, 0.045), (0.062, 0.08, 0.045))                                            # paws
+    S.limb("dogCoat", [(0, 0.38, 0.5), (0, 0.48, 0.6), (0, 0.53, 0.7)], [0.05, 0.04, 0.028])                      # tail, up and happy
+    S.blob("cream", (0, -0.3, 0.42), (0.12, 0.11, 0.15), fuse=False)                                              # chest
+    head_c, head_r = (0, -0.46, 0.67), (0.16, 0.15, 0.15)
+    S.blob("dogCoat", head_c, head_r, fuse=False, seg=64)
+    S.blob("cream", (0, -0.585, 0.615), (0.095, 0.1, 0.07), fuse=False, seg=48)                                   # muzzle
+    S.blob("eye", (0, -0.685, 0.645), (0.035, 0.025, 0.026), fuse=False)                                          # nose
+    S.limb("eye", [(-0.03, -0.668, 0.575), (0, -0.682, 0.567), (0.03, -0.668, 0.575)], [0.005, 0.006, 0.005], fuse=False)  # mouth
+    for s in (-1, 1):
+        S.blob("dogCoat", (s * 0.165, -0.44, 0.6), (0.035, 0.08, 0.14), rot=(0, s * 14, 0), fuse=False)          # floppy ears
+        e = on_front(head_c, head_r, s * 0.075, 0.71)
+        S.blob("eye", e + Vector((0, 0.004, 0)), (0.022, 0.012, 0.03), rot=(0, 0, s * 25), fuse=False)
+    S.ring("teal", (0, -0.36, 0.56), 0.12, 0.022, rot=(65, 0, 0))                                                 # collar
+    S.blob("bell", (0, -0.45, 0.47), (0.03, 0.01, 0.035), fuse=False)                                             # tag
+
+
+def duchess(S):
+    """Duchess: a slim, upright, sitting cat, 45 cm to the ear tips, tail curling up, bell collar."""
+    S.voxel = 0.0025
+    S.limb("catCoat", [(0, 0.04, 0.1), (0, -0.02, 0.2), (0, -0.05, 0.31)], [0.115, 0.09, 0.065])                 # body
+    for s in (-1, 1):
+        S.blob("catCoat", (s * 0.075, 0.03, 0.1), (0.06, 0.11, 0.09))                                               # haunches
+        S.limb("catCoat", [(s * 0.045, -0.08, 0.22), (s * 0.045, -0.1, 0.1), (s * 0.045, -0.11, 0.04)], [0.03, 0.026, 0.024])  # front legs
+        S.limb("catBib", [(s * 0.045, -0.1, 0.022), (s * 0.045, -0.145, 0.022)], [0.026, 0.026])                    # front paws
+        S.limb("catBib", [(s * 0.11, 0.03, 0.022), (s * 0.11, -0.05, 0.022)], [0.026, 0.028])                      # back paws
+    S.limb("catCoat", [(0, 0.15, 0.06), (0.03, 0.2, 0.2), (0.0, 0.2, 0.36), (-0.04, 0.17, 0.44), (-0.07, 0.14, 0.43)],
+           [0.024, 0.022, 0.02, 0.019, 0.016])                                                                       # tail
+    S.blob("catBib", (0, -0.085, 0.24), (0.055, 0.04, 0.1), fuse=False)                                            # white bib
+    head_c, head_r = (0, -0.06, 0.42), (0.085, 0.074, 0.072)
+    S.blob("catCoat", head_c, head_r, fuse=False, seg=64)
+    S.blob("catBib", (0, -0.118, 0.4), (0.042, 0.026, 0.026), fuse=False)                                          # muzzle
+    S.blob("mat", (0, -0.142, 0.414), (0.01, 0.007, 0.008), fuse=False)                                            # pink nose
+    for s in (-1, 1):
+        S.limb("catCoat", [(s * 0.045, -0.055, 0.47), (s * 0.058, -0.05, 0.52)], [0.03, 0.003], fuse=False)        # ears
+        S.limb("mat", [(s * 0.046, -0.072, 0.475), (s * 0.055, -0.068, 0.508)], [0.014, 0.002], fuse=False)        # pink inner ear
+        e = on_front(head_c, head_r, s * 0.03, 0.432)
+        S.blob("eye", e, (0.016, 0.008, 0.006), fuse=False)                                                        # half-closed lids
+    S.ring("collarRed", (0, -0.06, 0.36), 0.05, 0.01, rot=(75, 0, 0), fuse=False)
+    S.blob("bell", (0, -0.113, 0.335), (0.016, 0.016, 0.016), fuse=False)
+
+
+def bubbles(S):
+    """Bubbles: a round goldfish, 6 cm long, with a huge flowing tail, floating at 12 cm. Too small to fuse:
+    each part is one smooth shape."""
+    z = 0.12
+    S.blob("fish", (0, 0, z), (0.018, 0.03, 0.024), fuse=False)
+    S.blob("fin", (0, 0.04, z + 0.008), (0.004, 0.026, 0.02), rot=(-20, 0, 0), fuse=False)
+    S.blob("fin", (0, 0.04, z - 0.01), (0.004, 0.024, 0.016), rot=(25, 0, 0), fuse=False)
+    S.blob("fin", (0, 0.0, z + 0.025), (0.003, 0.016, 0.01), rot=(15, 0, 0), fuse=False)
+    for s in (-1, 1):
+        S.blob("fin", (s * 0.018, -0.005, z - 0.008), (0.003, 0.01, 0.006), rot=(0, 0, s * 25), fuse=False)
+        S.blob("eye", (s * 0.012, -0.02, z + 0.006), (0.004, 0.003, 0.005), fuse=False)
+
+
+SCULPTED = {"pip": pip, "dad": dad, "grandma": grandma, "biscuit": biscuit, "duchess": duchess, "bubbles": bubbles}
