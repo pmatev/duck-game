@@ -18,7 +18,7 @@ export const FLOAT = {
   pitchPerAccel: 2.2,
   maxPitch: 10,
   /** Downward kick (units/s) from a full-strength bump and from a squeak. */
-  bumpKick: 1.4,
+  bumpKick: 1.6,
   squeakKick: 0.35,
   /** Most the duck tips (degrees) to lie along a big wave's slope. */
   maxWaveTilt: 18,
