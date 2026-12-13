@@ -12,7 +12,8 @@ export default defineConfig({
   workers: process.env.CI ? 4 : undefined,
   reporter: [["list"], ["html", { outputFolder: "playtest-output/report", open: "never" }]],
   globalTeardown: "./tests/play/gallery.ts",
-  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.01 } },
+  // Software WebGL on CI is slow with the NPC meshes; give screenshots time to settle.
+  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.01, timeout: 20_000 } },
   use: {
     baseURL: `http://localhost:${PORT}`,
     viewport: { width: 960, height: 540 },
