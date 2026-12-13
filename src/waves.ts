@@ -156,6 +156,13 @@ export class Waves {
       height: this.heightAt(x, y),
       slopeX: (this.heightAt(x + e, y) - this.heightAt(x - e, y)) / (2 * e),
       slopeY: (this.heightAt(x, y + this.dy) - this.heightAt(x, y - this.dy)) / (2 * this.dy),
+      ...this.flowAt(x, y),
+    };
+  }
+
+  /** Just the flow at (x, y) (units/s): cheaper than `sample`, for things that only drift. */
+  flowAt(x: number, y: number) {
+    return {
       flowX: lerp2(this.u, this.nx + 1, this.ny, (x - this.bounds.minX) / this.dx, (y - this.bounds.minY) / this.dy - 0.5),
       flowY: lerp2(this.v, this.nx, this.ny + 1, (x - this.bounds.minX) / this.dx - 0.5, (y - this.bounds.minY) / this.dy),
     };

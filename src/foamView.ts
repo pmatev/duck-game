@@ -24,8 +24,10 @@ interface Ctx {
   renderer: THREE.WebGLRenderer;
   b: ToThree;
   foam: Foam;
-  /** Water surface height (Blender z). */
+  /** Water surface height at rest (Blender z). */
   z: number;
+  /** How far big waves lift the water at (x, y), so the foam rides them. */
+  rise?: (x: number, y: number) => number;
 }
 export interface FoamView {
   /** Follow the foam simulation (cheap, runs every update). */
@@ -74,7 +76,7 @@ function placePuff(ctx: Ctx, x: number, y: number, r: number, squish: number, se
   const breathe = 1 + 0.04 * Math.sin(t * 1.3 + seed * 20);
   const wob = squish * Math.sin(t * 18 + seed * 10);
   const s = r * breathe;
-  dummy.position.copy(ctx.b(x, y, ctx.z));
+  dummy.position.copy(ctx.b(x, y, ctx.z + (ctx.rise?.(x, y) ?? 0)));
   dummy.rotation.set(0, seed * Math.PI * 2, 0);
   dummy.scale.set(s * (1 + 0.25 * squish + 0.06 * wob), s * flat * (1 - 0.35 * squish - 0.1 * wob), s * (1 + 0.25 * squish - 0.06 * wob));
   dummy.updateMatrix();
@@ -428,7 +430,8 @@ function popsView(ctx: Ctx): FoamView {
         m.visible = !!q;
         if (!q) return;
         const k = q.age / FOAM.popLife; // 0..1
-        m.position.copy(ctx.b(q.x, q.y, ctx.z + 0.01));
+        const z = ctx.z + (ctx.rise?.(q.x, q.y) ?? 0);
+        m.position.copy(ctx.b(q.x, q.y, z + 0.01));
         m.scale.setScalar(q.r * (1.1 + 2.4 * Math.sqrt(k)));
         (m.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k) * (1 - k);
         // Droplets fly out and up, then fall back
@@ -439,7 +442,7 @@ function popsView(ctx: Ctx): FoamView {
           const out = q.r * 0.6 + sp * t;
           const up = (1.4 + rand()) * t - 6 * t * t;
           if (up < -0.02) continue;
-          dummy.position.copy(ctx.b(q.x + Math.cos(a) * out, q.y + Math.sin(a) * out, ctx.z + 0.05 + up));
+          dummy.position.copy(ctx.b(q.x + Math.cos(a) * out, q.y + Math.sin(a) * out, z + 0.05 + up));
           dummy.rotation.set(0, 0, 0);
           dummy.scale.setScalar(0.055 * (1 - 0.5 * k));
           dummy.updateMatrix();

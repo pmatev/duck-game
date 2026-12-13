@@ -145,12 +145,13 @@ function setupBath(): THREE.Camera {
 
   // Soap foam: drifts, clumps and merges, and gets pushed out of the duck's way. ?foam= picks the look.
   const look = (FOAM_LOOKS as readonly string[]).includes(params.get("foam") ?? "") ? params.get("foam") as FoamLook : "mix";
+  // Big waves: the water the duck (and the foam) float and drift on
+  const wv = (waves = new Waves(TUB_WATER));
   const fm = (foam = new Foam(TUB_WATER, 7, s.pos, undefined, foamOptions(look)));
-  const foamView = (foamDraw = makeFoamView(look, { scene, renderer, b, foam: fm, z: TUB_WATER.z }));
+  const foamView = (foamDraw = makeFoamView(look, { scene, renderer, b, foam: fm, z: TUB_WATER.z, rise: (x, y) => wv.heightAt(x, y) }));
   foamView.update();
 
   const fl = (float = new Float());
-  const wv = (waves = new Waves(TUB_WATER));
 
   const rollAxis = new THREE.Vector3();
   const rollQ = new THREE.Quaternion();
@@ -160,7 +161,7 @@ function setupBath(): THREE.Camera {
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
     s.setStick(stick.x, stick.y);
     s.step(dt, wv.sample(s.pos.x, s.pos.y));
-    fm.step(dt, { x: s.pos.x, y: s.pos.y, vx: s.vel.x, vy: s.vel.y });
+    fm.step(dt, { x: s.pos.x, y: s.pos.y, vx: s.vel.x, vy: s.vel.y }, (x, y) => wv.flowAt(x, y));
     foamView.update();
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
     // A hard bump heaps water against the side, which rolls back across the tub as a big wave
@@ -266,6 +267,8 @@ if (params.has("test")) {
     },
     /** Tallest big wave anywhere in the tub (units; 0 = calm). */
     wavePeak() { return waves?.peak() ?? 0; },
+    /** Big wave height at (x, y) (units). */
+    waveAt(x: number, y: number) { return waves?.heightAt(x, y) ?? 0; },
     /** Raise a hump of water `height` units tall at (x, y), stretched `along` units at `angleDeg` (for tests). */
     splash(x: number, y: number, height: number, along?: number, across?: number, angleDeg = 0) {
       waves?.splash(x, y, height, along, across, THREE.MathUtils.degToRad(angleDeg));

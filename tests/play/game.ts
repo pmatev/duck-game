@@ -10,7 +10,9 @@ import { join } from "node:path";
 
 export interface State {
   x: number; y: number; vx: number; vy: number; speed: number;
-  heading: number; squeak: number; paddle: number; bump: number; turnRate: number; still: boolean; pitch: number; height: number; t: number; keys: string[]; frame: number;
+  heading: number; squeak: number; paddle: number; bump: number; turnRate: number; still: boolean; pitch: number; height: number; t: number;
+  /** Big wave under the duck (units), the duck's tilt along it (degrees), and the water's flow there (units/s). */
+  wave: number; wavePitch: number; waveRoll: number; flowX: number; flowY: number; keys: string[]; frame: number;
 }
 export interface CameraView { focusX: number; focusY: number; leadX: number; leadY: number; duckScreenX: number; duckScreenY: number }
 export interface Bounds { minX: number; maxX: number; minY: number; maxY: number; z: number }
@@ -39,6 +41,24 @@ export class Game {
   camera(): Promise<CameraView> { return this.page.evaluate(() => (window as any).__game.camera()); }
   /** Largest wave height anywhere in the tub (simulation units; 0 = flat calm). */
   waterPeak(): Promise<number> { return this.page.evaluate(() => (window as any).__game.waterPeak()); }
+  /** Tallest big wave anywhere in the tub (units; 0 = calm). */
+  wavePeak(): Promise<number> { return this.page.evaluate(() => (window as any).__game.wavePeak()); }
+  /** Raise a hump of water at (x, y): `along` units long at `angle` degrees, `across` wide. */
+  splash(x: number, y: number, height: number, along?: number, across?: number, angle?: number): Promise<State> {
+    return this.page.evaluate(([x, y, h, a, c, d]) => (window as any).__game.splash(x, y, h, a, c, d), [x, y, height, along, across, angle] as const);
+  }
+  /** The arrow keys (one or two) that paddle closest to a direction in the tub (Blender xy). */
+  async keysToward(dx: number, dy: number): Promise<string[]> {
+    const f = await this.forward(); // screen-up, in the tub
+    const sx = dx * f.y - dy * f.x, sy = dx * f.x + dy * f.y; // the direction on screen
+    const l = Math.hypot(sx, sy);
+    const keys: string[] = [];
+    if (sx / l > 0.38) keys.push("ArrowRight");
+    if (sx / l < -0.38) keys.push("ArrowLeft");
+    if (sy / l > 0.38) keys.push("ArrowUp");
+    if (sy / l < -0.38) keys.push("ArrowDown");
+    return keys;
+  }
   forward(): Promise<{ x: number; y: number }> { return this.page.evaluate(() => (window as any).__game.forward); }
   teleport(x: number, y: number, heading?: number): Promise<State> {
     return this.page.evaluate(([x, y, h]) => (window as any).__game.teleport(x, y, h), [x, y, heading] as const);

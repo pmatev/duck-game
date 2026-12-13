@@ -106,11 +106,12 @@ const shapes = /* glsl */ `
 const surfaceVertex = /* glsl */ `
   #include <common>
   #include <shadowmap_pars_vertex>
-  uniform vec4 uBox;
+  ${shapes}
   uniform sampler2D uHeight;
   uniform float uHeightScale;
   uniform sampler2D uSwell;
   uniform vec4 uSwellBox;      // minX, minY, width, depth of the big-wave grid
+  uniform float uSwellRim;     // highest a big wave may stand against the sides (units)
   varying vec2 vP;
   varying vec2 vUv;
   void main() {
@@ -119,7 +120,11 @@ const surfaceVertex = /* glsl */ `
     #include <begin_vertex>
     vUv = uv;
     vP = uBox.xy + (uv * 2.0 - 1.0) * uBox.zw;
-    transformed.z += texture2D(uHeight, uv).r * uHeightScale + texture2D(uSwell, (vP - uSwellBox.xy) / uSwellBox.zw).r;
+    // Big waves keep below the rim where they meet the sides (the tub is full, so a cartoon crest would poke through)
+    float swell = texture2D(uSwell, (vP - uSwellBox.xy) / uSwellBox.zw).r;
+    float side = sdRoundRect(vP - uBox.xy, uOpening.xy, uOpening.z);
+    swell = min(swell, uSwellRim + 2.0 * (1.0 - smoothstep(-0.9, -0.1, side)));
+    transformed.z += texture2D(uHeight, uv).r * uHeightScale + swell;
     #include <project_vertex>
     #include <worldpos_vertex>
     #include <shadowmap_vertex>
@@ -376,6 +381,7 @@ export class Water {
       uSwellTexel: { value: new THREE.Vector2(1, 1) },
       uSwellFoam: { value: WATER.swellFoam },
       uSwellBands: { value: WATER.swellBands },
+      uSwellRim: { value: (TUB.top - TUB.water) * 0.6 },
     };
     // The ripples move only millimetres and their shading reads the simulation per pixel, so a mesh at
     // a quarter of the grid looks the same and draws faster. It is also fine enough for the big waves.
