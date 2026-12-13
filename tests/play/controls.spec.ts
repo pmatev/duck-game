@@ -42,8 +42,7 @@ test.describe("touch controls", () => {
     await finger(game, "pointerdown", 1, 200, 600);
     await finger(game, "pointermove", 1, 260, 600);
     await game.seconds(0.3);
-    await finger(game, "pointerdown", 2, 100, 200);
-    await finger(game, "pointerup", 2, 100, 200);
+    await game.tapFinger(2, 100, 200);
     const s = await game.step(1);
     expect(s.squeak).toBeGreaterThan(0.9);
     expect(s.paddle).toBeGreaterThan(0);

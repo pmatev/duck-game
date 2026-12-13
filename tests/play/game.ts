@@ -44,6 +44,19 @@ export class Game {
     return this.page.evaluate(([x, y, h]) => (window as any).__game.teleport(x, y, h), [x, y, heading] as const);
   }
 
+  /**
+   * A quick finger tap: down and up in one go. Sent together because the game times taps with the
+   * events' real timestamps, and two separate round trips can take over the tap limit on a busy machine.
+   */
+  tapFinger(id: number, x: number, y: number) {
+    return this.page.evaluate(([id, x, y]) => {
+      const target = document.elementFromPoint(x, y) ?? document.body;
+      for (const type of ["pointerdown", "pointerup"]) {
+        target.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: "touch", clientX: x, clientY: y, bubbles: true, isPrimary: id === 1 }));
+      }
+    }, [id, x, y] as const);
+  }
+
   /** Send a touch pointer event to the page, as a finger would (Playwright's touchscreen can only tap). */
   finger(type: "pointerdown" | "pointermove" | "pointerup", id: number, x: number, y: number) {
     return this.page.evaluate(([type, id, x, y]) => {
