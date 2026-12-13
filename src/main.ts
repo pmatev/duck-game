@@ -37,7 +37,7 @@ const b = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
 await loadDuckModel(import.meta.env.BASE_URL + "models/duck.glb");
 const showCast = view === "cast" || view === "faces" || params.has("cast");
 if (showCast) await loadCast(import.meta.env.BASE_URL + "models/npcs/");
-const drawnFaces = params.get("face") === "drawn";
+const drawnFaces = params.get("face") !== "modelled"; // drawn-on faces by default; ?face=modelled shows the modelled ones
 
 let camera: THREE.Camera;
 let update: (dt: number) => void = () => {};

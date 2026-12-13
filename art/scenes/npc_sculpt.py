@@ -324,7 +324,7 @@ def biscuit(S):
     for s in (-1, 1):
         S.blob("dogCoat", (s * 0.165, -0.44, 0.6), (0.035, 0.08, 0.14), rot=(0, s * 14, 0), fuse=False)          # floppy ears
         e = on_front(head_c, head_r, s * 0.075, 0.71)
-        S.blob("eye", e + Vector((0, 0.004, 0)), (0.022, 0.012, 0.03), rot=(0, 0, s * 25), fuse=False)
+        S.blob("ink", e + Vector((0, 0.004, 0)), (0.022, 0.012, 0.03), rot=(0, 0, s * 25), fuse=False)
     S.ring("teal", (0, -0.36, 0.56), 0.12, 0.022, rot=(65, 0, 0))                                                 # collar
     S.blob("bell", (0, -0.45, 0.47), (0.03, 0.01, 0.035), fuse=False)                                             # tag
 
@@ -349,7 +349,7 @@ def duchess(S):
         S.limb("catCoat", [(s * 0.045, -0.055, 0.47), (s * 0.058, -0.05, 0.52)], [0.03, 0.003], fuse=False)        # ears
         S.limb("mat", [(s * 0.046, -0.072, 0.475), (s * 0.055, -0.068, 0.508)], [0.014, 0.002], fuse=False)        # pink inner ear
         e = on_front(head_c, head_r, s * 0.03, 0.432)
-        S.blob("eye", e, (0.016, 0.008, 0.006), fuse=False)                                                        # half-closed lids
+        S.blob("ink", e, (0.016, 0.008, 0.006), fuse=False)                                                        # half-closed lids
     S.ring("collarRed", (0, -0.06, 0.36), 0.05, 0.01, rot=(75, 0, 0), fuse=False)
     S.blob("bell", (0, -0.113, 0.335), (0.016, 0.016, 0.016), fuse=False)
 

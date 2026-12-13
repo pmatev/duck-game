@@ -18,6 +18,35 @@ interface HeadSpec {
 
 const INK = PALETTE.eye;
 
+type At = (x: number, z: number) => [number, number];
+
+function blush(ctx: CanvasRenderingContext2D, at: At, px: (m: number) => number, x: number, z: number, r: number, rgb = "217, 112, 98", a = 0.45) {
+  const [cx, cy] = at(x, z);
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, px(r));
+  g.addColorStop(0, `rgba(${rgb}, ${a})`);
+  g.addColorStop(1, `rgba(${rgb}, 0)`);
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(cx, cy, px(r), 0, Math.PI * 2); ctx.fill();
+}
+
+/** Tall oval eye with a white catch-light. */
+function eye(ctx: CanvasRenderingContext2D, at: At, px: (m: number) => number, x: number, z: number, w: number, h: number) {
+  const [ex, ey] = at(x, z);
+  ctx.fillStyle = INK;
+  ctx.beginPath(); ctx.ellipse(ex, ey, px(w), px(h), 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#FFFFFF";
+  ctx.beginPath(); ctx.arc(ex - px(w * 0.38), ey - px(h * 0.36), px(w * 0.32), 0, Math.PI * 2); ctx.fill();
+}
+
+/** A curved stroke through three head points (brows, mouths). `bend` pushes the middle down (+) or up (-), in metres. */
+function stroke(ctx: CanvasRenderingContext2D, at: At, px: (m: number) => number, pts: [number, number][], width: number, colour: string, bend = 0) {
+  const [[x0, y0], [x1, y1], [x2, y2]] = pts.map(([x, z]) => at(x, z));
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = px(width);
+  ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(x1, y1 + px(bend), x2, y2); ctx.stroke();
+}
+
 export const HEADS: Partial<Record<string, HeadSpec>> = {
   dad: {
     centre: [0, -0.01, 1.62],
@@ -51,10 +80,79 @@ export const HEADS: Partial<Record<string, HeadSpec>> = {
       ctx.beginPath(); ctx.moveTo(m0x, m0y); ctx.quadraticCurveTo(m1x, m1y + px(0.01), m2x, m2y); ctx.stroke();
     },
   },
+  pip: {
+    centre: [0, 0, 0.95],
+    radii: [0.18, 0.17, 0.185],
+    draw(ctx, at, px) {
+      for (const s of [-1, 1]) {
+        blush(ctx, at, px, s * 0.095, 0.895, 0.032, "226, 110, 100", 0.5);
+        for (const [dx, dz] of [[0.0, 0.0], [0.015, 0.008], [0.012, -0.01]]) {  // a few freckles
+          const [fx, fy] = at(s * (0.09 + dx), 0.915 + dz);
+          ctx.fillStyle = "rgba(120, 70, 50, 0.55)";
+          ctx.beginPath(); ctx.arc(fx, fy, px(0.0035), 0, Math.PI * 2); ctx.fill();
+        }
+        eye(ctx, at, px, s * 0.064, 0.952, 0.019, 0.028);
+        // Brows: short and high, so Pip always looks a little delighted
+        stroke(ctx, at, px, [[s * 0.042, 1.004], [s * 0.065, 1.012], [s * 0.088, 1.006]], 0.01, PALETTE.hairPip, -0.005);
+      }
+      // A big open grin
+      const [m0x, m0y] = at(-0.03, 0.875), [m2x, m2y] = at(0.03, 0.875), [, mby] = at(0, 0.848);
+      ctx.fillStyle = INK;
+      ctx.beginPath(); ctx.moveTo(m0x, m0y); ctx.quadraticCurveTo((m0x + m2x) / 2, m0y - px(0.004), m2x, m2y);
+      ctx.quadraticCurveTo((m0x + m2x) / 2, mby + px(0.012), m0x, m0y); ctx.fill();
+      ctx.fillStyle = "#E07A7A";
+      ctx.beginPath(); ctx.ellipse((m0x + m2x) / 2, mby + px(0.002), px(0.012), px(0.006), 0, 0, Math.PI * 2); ctx.fill();
+    },
+  },
+  grandma: {
+    centre: [0, 0, 1.25],
+    radii: [0.17, 0.16, 0.175],
+    draw(ctx, at, px) {
+      for (const s of [-1, 1]) {
+        blush(ctx, at, px, s * 0.085, 1.195, 0.032, "222, 120, 130", 0.5);
+        // Smiling, crinkled eyes: little upward arcs instead of ovals
+        stroke(ctx, at, px, [[s * 0.047, 1.25], [s * 0.062, 1.265], [s * 0.077, 1.25]], 0.009, INK, -0.008);
+        // Laughter lines at the outer corners
+        stroke(ctx, at, px, [[s * 0.092, 1.262], [s * 0.098, 1.255], [s * 0.1, 1.247]], 0.004, "rgba(110, 60, 45, 0.6)");
+        // Soft, arched silver brows above the glasses
+        stroke(ctx, at, px, [[s * 0.035, 1.302], [s * 0.062, 1.316], [s * 0.09, 1.304]], 0.009, "#9C9CAE", -0.006);
+      }
+      stroke(ctx, at, px, [[-0.03, 1.17], [0, 1.158], [0.03, 1.17]], 0.007, INK, 0.012);
+    },
+  },
+  biscuit: {
+    centre: [0, -0.46, 0.67],
+    radii: [0.16, 0.15, 0.15],
+    draw(ctx, at, px) {
+      for (const s of [-1, 1]) {
+        eye(ctx, at, px, s * 0.072, 0.71, 0.021, 0.027);
+        // Worried-hopeful puppy brows: soft darker tufts, raised at the inner end
+        stroke(ctx, at, px, [[s * 0.045, 0.765], [s * 0.065, 0.762], [s * 0.09, 0.752]], 0.014, "#A8703F", -0.004);
+      }
+    },
+  },
+  duchess: {
+    centre: [0, -0.06, 0.42],
+    radii: [0.085, 0.074, 0.072],
+    draw(ctx, at, px) {
+      for (const s of [-1, 1]) {
+        // Half-closed, unimpressed eyes: a green almond under a heavy, straight lid
+        const [ex, ey] = at(s * 0.03, 0.432);
+        ctx.fillStyle = "#9FC46A";
+        ctx.beginPath(); ctx.ellipse(ex, ey + px(0.002), px(0.018), px(0.009), s * -0.15, 0, Math.PI); ctx.fill();
+        ctx.fillStyle = INK;
+        ctx.beginPath(); ctx.ellipse(ex, ey + px(0.004), px(0.0025), px(0.007), 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = px(0.005);
+        ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(ex - px(0.02), ey + px(0.002 * s)); ctx.lineTo(ex + px(0.02), ey - px(0.002 * s)); ctx.stroke();
+      }
+    },
+  },
 };
 
 const PHI_SPAN = 1.7; // how far round the head the face shell reaches (radians)
-const THETA_START = 0.75, THETA_SPAN = 1.25; // from the crown down past the chin
+const THETA_START = 0.75, THETA_SPAN = 1.6; // from the crown down past the chin
 
 /** A thin shell over the front of the head carrying the painted face, in glTF/three model space (metres). */
 export function makeDrawnFace(name: string): THREE.Mesh | null {
