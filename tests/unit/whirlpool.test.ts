@@ -120,3 +120,34 @@ describe("Whirlpool", () => {
     expect(most).toBeLessThan(0.3);
   });
 });
+
+describe("whirlpool: the flush", () => {
+  it("a duck sitting in the strong swirl's eye for gulpAfter seconds is gulped, once", () => {
+    const w = new Whirlpool(TUB);
+    w.tug();
+    run(w, WHIRL.ramp);
+    let gulps = 0;
+    for (let i = 0; i < Math.round((WHIRL.gulpAfter + 1) * 60); i++) {
+      w.step(DT);
+      if (w.watchDuck(DT, w.x + 0.3, w.y)) gulps++;
+    }
+    expect(gulps).toBe(1);
+    expect(w.gulped).toBeGreaterThan(0.9);
+  });
+
+  it("stepping out of the eye starts the count again, and no swirl means no gulp", () => {
+    const w = new Whirlpool(TUB);
+    w.tug();
+    run(w, WHIRL.ramp);
+    for (let i = 0; i < 60 * 3; i++) {
+      w.step(DT);
+      // In the eye for 1.5 s, out for a moment, in again
+      const out = i % 90 > 85;
+      w.watchDuck(DT, out ? w.x + 2 : w.x, w.y);
+    }
+    expect(w.gulped).toBe(-1);
+    const calm = new Whirlpool(TUB);
+    for (let i = 0; i < 60 * 3; i++) { calm.step(DT); calm.watchDuck(DT, calm.x, calm.y); }
+    expect(calm.gulped).toBe(-1);
+  });
+});

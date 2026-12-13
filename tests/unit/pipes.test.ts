@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { CHAMBER, DAMS, OUTFALL, PIPES, PIPE_SPECS, PipesLevel, SOCK_START, WASHER, surgeShape } from "../../src/pipes";
+import { CHAMBER, DAMS, LEDGE, LOST, OUTFALL, PIPES, PIPE_SPECS, PipesLevel, KITCHEN, SOCK_START, WASHER, surgeShape } from "../../src/pipes";
 import { EDGE_PAD } from "../../src/sim";
 
 const FORWARD = new THREE.Vector2(-7.2, 8.7);
@@ -346,5 +346,231 @@ describe("pipes: rising water", () => {
     const s = l.state();
     expect(s.flood).toBe(0);
     expect(s.sock).toEqual({ x: SOCK_START.x, y: SOCK_START.y, plugged: false });
+  });
+});
+
+describe("pipes: the washing machine set", () => {
+  it("reaching the machine starts it emptying: three surges down its pipe, each rolling out into the chamber as a wave", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("washer", 0.6, 0, -0.5);
+    l.facing = -1;
+    l.keys.add("ArrowUp");
+    let surges = 0, launched = 0, lastPeak = 0;
+    const washer = l.pipeIndex("washer");
+    let before = 0;
+    run(l, 8, (x) => {
+      const n = x.surges.filter((g) => g.pipe === washer).length;
+      if (n > before) surges += n - before;
+      before = n;
+      const peak = x.chamberWaves.peak();
+      if (peak > 0.3 && lastPeak <= 0.3) launched++;
+      lastPeak = peak;
+    });
+    expect(l.washerReached).toBe(true);
+    expect(surges).toBe(PIPES.setCount);
+    expect(launched).toBeGreaterThanOrEqual(1);
+  });
+
+  it("runs on its own every so often", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", 33, 0);
+    const washer = l.pipeIndex("washer");
+    let seen = 0;
+    run(l, PIPES.setFirst + 0.5, (x) => { if (x.surges.some((g) => g.pipe === washer)) seen++; });
+    expect(seen).toBeGreaterThan(0);
+    expect(l.washerIn).toBeGreaterThan(PIPES.setEvery - 1);
+  });
+
+  it("riding the first surge out and catching the next two in the chamber surfs the set", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("washer", 1);
+    l.startSet();
+    l.keys.add("ArrowUp");
+    const s = run(l, 10, (x) => {
+      if (x.mode !== "chamber") return;
+      x.keys.delete("ArrowUp");
+      const p = x.chamberSim.pos;
+      // Wait for a crest, paddle with it when it arrives, and swim back north between waves
+      const coming = x.chamberWaves.heightAt(p.x, p.y + 0.6) > 0.15 || x.chamberWaves.heightAt(p.x, p.y) > 0.12;
+      if (p.y < -3.5 && !x.chamberSim.surfing) stickToward(x, 0, 1);
+      else if (x.chamberSim.surfing || coming) stickToward(x, 0, -1);
+      else x.setStick(0, 0);
+    });
+    expect(s.setCatches).toBeGreaterThanOrEqual(3);
+    expect(s.setSurfed).toBe(true);
+  });
+
+  it("a set that's missed doesn't count", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", 33, 0);
+    l.startSet();
+    const s = run(l, 16);
+    expect(s.setSurfed).toBe(false);
+    expect(s.setLive).toBe(false);
+  });
+});
+
+describe("pipes: the kitchen pipe", () => {
+  function paddleIn(l: PipesLevel, seconds: number) {
+    return run(l, seconds, (x) => {
+      if (x.mode === "chamber") stickToward(x, 0, 1);
+      else { x.setStick(0, 0); x.keys.add("ArrowUp"); }
+    });
+  }
+
+  it("is shut while its sock is in", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", KITCHEN.x, CHAMBER.maxY - 2);
+    const s = paddleIn(l, 2);
+    expect(s.mode).toBe("chamber");
+  });
+
+  it("with the sock out, the duck paddles in, sits over the vent, and the burp bounces it up to peek out of the kitchen sink", () => {
+    const l = new PipesLevel(FORWARD);
+    l.popDam("kitchen");
+    l.place("chamber", KITCHEN.x, CHAMBER.maxY - 2);
+    l.burpIn = 3;
+    let lifted = false, peeked = false, cameDown = false;
+    run(l, 11, (x) => {
+      if (x.mode === "chamber" && !x.kitchenReached) stickToward(x, 0, 1);
+      else { x.setStick(0, 0); if (!x.kitchenReached) x.keys.add("ArrowUp"); else x.keys.clear(); }
+      lifted ||= x.lift > 0;
+      peeked ||= x.peek > 0;
+      cameDown ||= x.kitchenReached && x.mode === "chamber";
+    });
+    expect(lifted, "bounced up by the burp").toBe(true);
+    expect(peeked, "peeked out of the sink").toBe(true);
+    expect(l.kitchenReached).toBe(true);
+    expect(cameDown, "the water takes it back down and out into the chamber").toBe(true);
+  });
+
+  it("a burp does nothing for a duck that isn't over the vent", () => {
+    const l = new PipesLevel(FORWARD);
+    const k = l.pipes[l.pipeIndex("kitchen")];
+    l.place("kitchen", k.length - PIPES.ventAt - 2 * PIPES.ventReach, 0, 0);
+    l.burpIn = 0.05;
+    const s = run(l, 0.5);
+    expect(s.lifting).toBe(false);
+    expect(s.kitchenReached).toBe(false);
+  });
+});
+
+describe("pipes: echo squeak", () => {
+  it("a squeak in the chamber makes the pipes that lead somewhere new glow, for a moment", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", 33, 0);
+    l.keyDown("Space");
+    l.keyUp("Space");
+    let s = run(l, 0.1);
+    expect(s.echo.sort()).toEqual(["kitchen", "outfall", "washer"]);
+    s = run(l, PIPES.echoTime);
+    expect(s.echo).toEqual([]);
+    // Found places stop glowing
+    l.washerReached = true;
+    l.keyDown("Space");
+    s = run(l, 0.1);
+    expect(s.echo.sort()).toEqual(["kitchen", "outfall"]);
+  });
+
+  it("doesn't echo from inside a pipe", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("drop", 3);
+    l.keyDown("Space");
+    expect(run(l, 0.1).echo).toEqual([]);
+  });
+});
+
+describe("pipes: stacking a monster wave", () => {
+  it("a big wave reaching a sock knocks it out, but the kitchen's wave alone is too small by the time it gets across", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", 29, 0);
+    l.popDam("kitchen");
+    let s = run(l, 5);
+    expect(s.dams.find((d) => d.name === "gutter")!.popped).toBe(false);
+    l.chamberWaves.launch(33, CHAMBER.minY + 3, -Math.PI / 2, 1);
+    s = run(l, 1.5);
+    expect(s.dams.find((d) => d.name === "gutter")!.popped).toBe(true);
+    expect(s.mode).toBe("chamber"); // nobody riding it, nobody thrown
+    expect(s.monsterWave).toBe(false);
+  });
+
+  it("surfing the kitchen's wave into the gutter sock, the stacked burst throws the duck up onto the high ledge", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", KITCHEN.x, 3);
+    let popped = false, flew = false;
+    const s = run(l, 6, (x) => {
+      popped ||= x.dams[0].popped;
+      flew ||= x.monsterWave && x.mode === "air";
+      if (x.mode === "chamber") stickToward(x, 0, popped ? -1 : 1); else x.setStick(0, 0);
+    });
+    expect(flew).toBe(true);
+    expect(s.monsterWave).toBe(true);
+    expect(s.mode).toBe("ledge");
+    expect(s.z).toBeCloseTo(LEDGE.z);
+  });
+
+  it("sits on the ledge until a fresh push hops it back down", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", KITCHEN.x, 3);
+    let popped = false;
+    run(l, 6, (x) => {
+      popped ||= x.dams[0].popped;
+      if (x.mode === "chamber") stickToward(x, 0, popped ? -1 : 1);
+    });
+    // Still holding the stick from the ride: stays put
+    let s = run(l, 1);
+    expect(s.mode).toBe("ledge");
+    l.setStick(0, 0);
+    run(l, 0.2);
+    stickToward(l, 0, 1);
+    s = run(l, 1.5);
+    expect(s.mode).toBe("chamber");
+  });
+});
+
+describe("pipes: lost things and the to-do list", () => {
+  it("the razor cap is picked up waiting at the U-bend, and riding through ticks the U-bend and the big drop", () => {
+    const l = new PipesLevel(FORWARD);
+    l.keyDown("ArrowUp");
+    const s = run(l, 16);
+    expect(s.found).toContain("razor");
+    expect(s.goalsDone).toEqual(expect.arrayContaining(["uBend", "bigDrop"]));
+  });
+
+  it("the teaspoon is up the big drop's outside wall: riding the natural line misses it, carving higher picks it up", () => {
+    const missed = new PipesLevel(FORWARD);
+    missed.place("drop", 3);
+    missed.keyDown("ArrowUp");
+    expect(run(missed, 6).found).not.toContain("teaspoon");
+    const carved = new PipesLevel(FORWARD);
+    carved.place("drop", 3);
+    carved.keyDown("ArrowUp");
+    carved.keyDown("ArrowRight");
+    expect(run(carved, 6).found).toContain("teaspoon");
+  });
+
+  it("the hair clip is under the kitchen sink, and the marble on the high ledge", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("kitchen", 1.2, 0, -1);
+    l.facing = -1;
+    l.keyDown("ArrowUp");
+    expect(run(l, 0.5).found).toContain("clip");
+    l.releaseAll();
+    l.place("chamber", KITCHEN.x, 3);
+    let popped = false;
+    const s = run(l, 6, (x) => {
+      popped ||= x.dams[0].popped;
+      if (x.mode === "chamber") stickToward(x, 0, popped ? -1 : 1);
+    });
+    expect(s.found).toContain("marble");
+    expect(s.goalsDone).toContain("monster");
+  });
+
+  it("finding all four ticks the lost things goal, and the list counts them", () => {
+    const l = new PipesLevel(FORWARD);
+    for (const t of LOST.slice(0, 3)) l.found.add(t.name);
+    expect(l.goals().find((g) => g.name === "lost")).toMatchObject({ done: false, count: "3/4" });
+    l.found.add(LOST[3].name);
+    expect(l.goals().find((g) => g.name === "lost")).toMatchObject({ done: true, count: "4/4" });
   });
 });

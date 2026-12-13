@@ -2,10 +2,13 @@
 import { expect, test, type Game } from "./game";
 
 interface PipesState {
-  mode: "fall" | "pipe" | "air" | "chamber" | "daylight"; pipe: string; s: number; speed: number; water: number; angle: number;
+  mode: "fall" | "pipe" | "air" | "chamber" | "ledge" | "daylight"; pipe: string; s: number; speed: number; water: number; angle: number;
   surfing: boolean; waiting: boolean; level: number; x: number; y: number; z: number; chamberPeak: number;
   dams: { name: string; popped: boolean }[]; landings: number; exits: number; t: number; spinRate: number; fallHeight: number;
   flood: number; sock: { x: number; y: number; plugged: boolean }; washerReached: boolean; facing: number;
+  setCatches: number; setLive: boolean; setSurfed: boolean;
+  kitchenReached: boolean; lifting: boolean; peeking: boolean; echo: string[]; monsterWave: boolean;
+  found: string[]; goalsDone: string[];
 }
 
 const state = (game: Game) => game.page.evaluate(() => (window as any).__game.state()) as Promise<PipesState>;
@@ -38,6 +41,13 @@ test.describe("pipes", () => {
     expect(flew, "flew out of the spout").toBe(true);
     expect(s.mode).toBe("chamber");
     expect(await camera(game)).toEqual({ kind: "fixed", blend: 1 });
+    // The to-do note ticks what the ride did, and the razor cap waiting in the U-bend was picked up
+    const note = await game.page.locator("#todo").textContent();
+    expect(note).toContain("☑ Get past the U-bend");
+    expect(note).toContain("☑ Ride the big drop");
+    expect(note).toContain("☐ Stack a monster wave");
+    expect(s.found).toContain("razor");
+    expect(note).toContain(`Find the lost things (${s.found.length}/4)`);
   });
 
   test("the flush: the duck drops spinning down the plughole and the camera follows it into the pipe", async ({ game }) => {
@@ -109,6 +119,92 @@ test.describe("pipes: rising water", () => {
   });
 });
 
+/** Surf the washing machine set: ride the first surge out of its pipe, then wait for each wave in the chamber and paddle south with it. */
+async function surfTheSet(game: Game, seconds: number) {
+  await game.page.evaluate(() => (window as any).__game.pipes.startSet());
+  await game.page.keyboard.down("ArrowUp");
+  let held: string[] = ["ArrowUp"];
+  const set = async (keys: string[]) => {
+    for (const k of held) if (!keys.includes(k)) await game.page.keyboard.up(k);
+    for (const k of keys) if (!held.includes(k)) await game.page.keyboard.down(k);
+    held = keys;
+  };
+  let s = await state(game);
+  for (let i = 0; i < seconds * 20; i++) {
+    await game.step(3);
+    s = await state(game);
+    if (s.mode !== "chamber") continue;
+    const wave = (await game.page.evaluate(() => (window as any).__game.pipes.waveAt())) as { here: number; behind: number };
+    if (s.y < -3.5 && !s.surfing) await set(["ArrowUp", "ArrowRight"]); // back north between waves
+    else if (s.surfing || wave.behind > 0.15 || wave.here > 0.12) await set(["ArrowDown", "ArrowLeft"]); // south, with the wave
+    else await set([]);
+  }
+  await set([]);
+  return s;
+}
+
+test.describe("pipes: the washing machine set", () => {
+  test("ride the first surge out of the washing machine pipe and catch the next two in the chamber", async ({ game }) => {
+    await place(game, "washer", 1);
+    const s = await surfTheSet(game, 10);
+    expect(s.setCatches).toBeGreaterThanOrEqual(3);
+    expect(s.setSurfed).toBe(true);
+  });
+});
+
+test.describe("pipes: the kitchen pipe", () => {
+  test("squeak to find it, knock out its sock, paddle in, and ride an air burp up to the kitchen sink", async ({ game }) => {
+    await place(game, "chamber", 33, 2.5);
+    await game.page.keyboard.press("Space");
+    let s = await hold(game, [], 0.3);
+    expect(s.echo).toContain("kitchen");
+    await game.page.evaluate(() => (window as any).__game.pipes.popDam("kitchen"));
+    await hold(game, [], 0.6);
+    let lifted = false, peeked = false;
+    s = await hold(game, ["ArrowUp", "ArrowRight"], 2.2);
+    expect(s.pipe, JSON.stringify({ mode: s.mode, x: s.x, y: s.y })).toBe("kitchen");
+    s = await hold(game, ["ArrowUp"], 6, (x) => { lifted ||= x.lifting; peeked ||= x.peeking; });
+    expect(lifted, "bounced up by a burp").toBe(true);
+    expect(peeked, "peeked out of the kitchen sink").toBe(true);
+    expect(s.kitchenReached).toBe(true);
+  });
+});
+
+/** Steer by state: every 3 frames, hold whatever keys `decide` picks for the current state. */
+async function drive(game: Game, seconds: number, decide: (s: PipesState) => string[]) {
+  let held: string[] = [];
+  let s = await state(game);
+  for (let i = 0; i < seconds * 20; i++) {
+    const keys = decide(s);
+    for (const k of held) if (!keys.includes(k)) await game.page.keyboard.up(k);
+    for (const k of keys) if (!held.includes(k)) await game.page.keyboard.down(k);
+    held = keys;
+    await game.step(3);
+    s = await state(game);
+  }
+  for (const k of held) await game.page.keyboard.up(k);
+  return s;
+}
+
+/** Bump out the kitchen sock, surf its wave south into the gutter sock: the stacked burst throws the duck onto the ledge. */
+const monsterRun = (game: Game) => {
+  let popped = false;
+  return drive(game, 6, (s) => {
+    popped ||= s.dams.find((d) => d.name === "kitchen")!.popped;
+    if (s.mode !== "chamber") return [];
+    return popped ? ["ArrowDown", "ArrowLeft"] : ["ArrowUp", "ArrowRight"];
+  });
+};
+
+test.describe("pipes: monster wave", () => {
+  test("surf the kitchen's wave into the gutter sock and the stacked burst throws the duck onto the high ledge", async ({ game }) => {
+    await place(game, "chamber", 33, 3);
+    const s = await monsterRun(game);
+    expect(s.monsterWave).toBe(true);
+    expect(s.mode).toBe("ledge");
+  });
+});
+
 test.describe("pipes showcase", () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
@@ -126,6 +222,30 @@ test.describe("pipes showcase", () => {
     await place(game, "chamber", 29.5, 2.5);
     await game.page.evaluate(() => (window as any).__game.pipes.plugOutfall());
     await game.play([{ seconds: 5.6 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 1.2 }, { hold: ["ArrowUp"], seconds: 7.5 }, { seconds: 4 }]);
+  });
+
+  test("surf the washing machine set", async ({ game }) => {
+    await place(game, "washer", 1);
+    await surfTheSet(game, 10);
+  });
+
+  test("echo squeak, then ride an air burp up to the kitchen sink", async ({ game }) => {
+    await place(game, "chamber", 33, 2.5);
+    await game.play([{ seconds: 0.5 }, { tap: "Space", seconds: 2 }]);
+    await game.page.evaluate(() => (window as any).__game.pipes.popDam("kitchen"));
+    await game.play([{ seconds: 0.8 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 2.2 }, { hold: ["ArrowUp"], seconds: 6 }, { seconds: 3 }]);
+  });
+
+  test("stack a monster wave and land on the high ledge", async ({ game }) => {
+    await place(game, "chamber", 33, 3);
+    await monsterRun(game);
+    await game.play([{ seconds: 1 }, { hold: ["ArrowUp"], seconds: 1.5 }, { seconds: 1 }]);
+  });
+
+  test("carve up the big drop's wall for the lost teaspoon", async ({ game }) => {
+    await place(game, "drop", 3);
+    await game.play([{ hold: ["ArrowUp", "ArrowRight"], seconds: 5 }, { hold: ["ArrowUp"], seconds: 1.5 }]);
+    expect((await state(game)).found).toContain("teaspoon");
   });
 
   test("ride from the plughole down the big drop into the chamber", async ({ game }) => {

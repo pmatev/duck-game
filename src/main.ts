@@ -29,7 +29,7 @@ import { FrameTimer } from "./fps";
 import { Tap } from "./tap";
 import { TapView } from "./tapView";
 import { setupPipes, type PipesHooks } from "./pipesView";
-import { Whirlpool } from "./whirlpool";
+import { WHIRL, Whirlpool } from "./whirlpool";
 import { WhirlView } from "./whirlView";
 
 const params = new URLSearchParams(location.search);
@@ -345,7 +345,8 @@ function setupBath(): THREE.Camera {
 
   const rollAxis = new THREE.Vector3();
   const rollQ = new THREE.Quaternion();
-  let lastBump = 0, lastSqueak = 0;
+  let lastBump = 0, lastSqueak = 0, flushed = false;
+  const duckScale = duck.object.scale.clone();
   /** 0..1, eases in while surfing: leans the duck down the face and lets the camera look further ahead. */
   let riding = 0;
   update = (dt) => {
@@ -360,6 +361,7 @@ function setupBath(): THREE.Camera {
     if (s.hit) { tp.bumped(s.hit.axis, s.hit.away, s.hit.along, s.hit.strength); wp.bumped(s.hit.axis, s.hit.away, s.hit.along, s.hit.strength); }
     tp.step(dt, flowAt);
     wp.step(dt, flowAt);
+    if (wp.watchDuck(dt, s.pos.x, s.pos.y)) s.squeakNow();
     tapView.update(s.t);
     whirlView.update(s.t);
     fm.step(dt, { x: s.pos.x, y: s.pos.y, vx: s.vel.x, vy: s.vel.y }, flowAt);
@@ -400,6 +402,19 @@ function setupBath(): THREE.Camera {
       wing_flap: 22 * sq,
     });
     duck.object.position.copy(b(s.pos.x, s.pos.y, TUB_WATER.z - 0.06 + fl.height));
+    if (wp.gulped >= 0) {
+      // Gulped: squashed thin and pulled down the plughole, spinning, then on into the pipes
+      const g = Math.min(1, wp.gulped / WHIRL.gulpTime), e = g * g;
+      duck.object.position.lerp(b(wp.x, wp.y, TUB_WATER.z - 0.06), Math.min(1, g * 2)).add(b(0, 0, -0.9 * e));
+      duck.object.scale.set(duckScale.x * (1 - 0.5 * e), duckScale.y * (1 - 0.7 * e), duckScale.z * (1 - 0.5 * e));
+      duck.object.rotateY(g * 14);
+      if (g >= 1 && !flushed) {
+        flushed = true;
+        const next = new URLSearchParams(location.search);
+        next.set("level", "pipes");
+        location.search = next.toString();
+      }
+    }
     for (const npc of npcs) npc.lookAt(duck.object.position);
     // Lean into turns (more at speed), plus a gentle rock while alive
     const roll = -THREE.MathUtils.clamp(turnRate * speed * 0.05, -0.18, 0.18) + Math.sin(t * 1.7) * 0.04 * alive + THREE.MathUtils.degToRad(fl.waveRoll);
@@ -485,7 +500,7 @@ if (params.has("test")) {
     whirl(tug = false, full = false) {
       if (!whirl) return null;
       if (tug) { whirl.tug(); if (full) whirl.level = 1; update(0); }
-      return { plugOut: whirl.plugOut, out: whirl.out, level: whirl.level, x: whirl.x, y: whirl.y, motes: whirl.motes.length };
+      return { plugOut: whirl.plugOut, out: whirl.out, level: whirl.level, x: whirl.x, y: whirl.y, motes: whirl.motes.length, eyeFor: whirl.eyeFor, gulped: whirl.gulped };
     },
     /** The tap's current at (x, y) (units/s). */
     currentAt(x: number, y: number) { return tap?.flowAt(x, y) ?? { x: 0, y: 0 }; },
@@ -544,6 +559,14 @@ if (params.has("test")) {
       surge(pipe: string, height?: number, at = 0) { pipes?.level.surge(pipe, height, at); },
       popDam(name: string) { pipes?.level.popDam(name); },
       plugOutfall() { pipes?.level.plugOutfall(); },
+      startSet() { pipes?.level.startSet(); },
+      /** The chamber's wave height under the duck and just north of it (where the washing machine's waves come from). */
+      waveAt() {
+        const l = pipes?.level;
+        if (!l) return { here: 0, behind: 0 };
+        const p = l.chamberSim.pos;
+        return { here: l.chamberWaves.heightAt(p.x, p.y), behind: l.chamberWaves.heightAt(p.x, p.y + 0.6) };
+      },
       camera() { return pipes?.camera() ?? null; },
     },
     bounds: TUB_WATER,
