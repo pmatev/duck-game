@@ -125,8 +125,16 @@ function setupCastLineup(): THREE.Camera {
   const spots: [CastName, number, number][] = [
     ["bubbles", 0.35, -15], ["duchess", 0.75, -15], ["biscuit", 1.6, -75], ["pip", 2.3, -10], ["grandma", 3.0, -10], ["dad", 3.75, -10],
   ];
-  for (const [name, x, turn] of spots) placeNpc(name, x, 0, turn);
-  for (const x of [0, ...spots.map((s) => s[1])]) {
+  // &focus=<name>&solo shows that character alone, to turn round and inspect
+  const focus = spots.find((s) => s[0] === params.get("focus"));
+  const shown = focus && params.has("solo") ? [focus] : spots;
+  if (shown !== spots) duck.object.visible = false;
+  let focusHeight = 0;
+  for (const [name, x, turn] of shown) {
+    const npc = placeNpc(name, x, 0, turn);
+    if (name === focus?.[0]) focusHeight = new THREE.Box3().setFromObject(npc).max.y;
+  }
+  for (const x of [0, ...shown.map((s) => s[1])]) {
     const spot = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 0.02, 64), flatMaterial("spot"));
     spot.position.copy(b(x * 10, 0, 0.005));
     spot.receiveShadow = true;
@@ -136,9 +144,9 @@ function setupCastLineup(): THREE.Camera {
   // A slightly raised, nearly frontal view so heights compare at a glance.
   // &focus=<name> frames one character close up instead.
   const cam = new THREE.PerspectiveCamera(24, innerWidth / innerHeight, 1, 400);
-  const focus = spots.find((s) => s[0] === params.get("focus"));
-  const target = focus ? b(focus[1] * 10, 0, 9) : b(19, 0, 7.5);
-  cam.position.copy(target).add(focus ? b(4, -48, 14) : b(5, -68, 22));
+  const target = focus ? b(focus[1] * 10, 0, Math.min(9, focusHeight * 0.55)) : b(19, 0, 7.5);
+  const near = focus ? Math.max(0.45, Math.min(1, focusHeight / 16)) : 1; // frame small characters closer
+  cam.position.copy(target).add(focus ? b(4, -48, 14).multiplyScalar(near) : b(5, -68, 22));
   cam.lookAt(target);
   addOrbit(cam, target);
   return cam;

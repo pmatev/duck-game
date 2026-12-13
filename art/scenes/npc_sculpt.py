@@ -30,11 +30,16 @@ class Sculpt:
         (self.regions.setdefault(key, []) if fuse else self.crisp).append(o)
         return o
 
-    def limb(self, key, points, radii, fuse=True):
-        """A padded chain through `points` (metres), with a radius at each point."""
+    def limb(self, key, points, radii, fuse=True, squash=None):
+        """A padded chain through `points` (metres), with a radius at each point. `squash` (sx, sy, sz)
+        flattens it about its middle, e.g. for ears."""
+        pivot = sum((Vector(p) for p in points), Vector()) / len(points) if squash else Vector()
         me = bpy.data.meshes.new("limb")
-        me.from_pydata([tuple(p) for p in points], [(i, i + 1) for i in range(len(points) - 1)], [])
+        me.from_pydata([tuple(Vector(p) - pivot) for p in points], [(i, i + 1) for i in range(len(points) - 1)], [])
         o = bpy.data.objects.new("limb", me)
+        o.location = pivot
+        if squash:
+            o.scale = squash
         bpy.context.collection.objects.link(o)
         o.modifiers.new("skin", "SKIN")
         for v, r in zip(me.skin_vertices[0].data, radii):
@@ -342,9 +347,11 @@ def biscuit(S):
         S.limb("dogCoat", [(x, -0.21, 0.46), (x, -0.22, 0.3), (x, -0.23, 0.16), (x, -0.235, 0.07)], [0.075, 0.058, 0.05, 0.05])
         S.blob("cream", (x, -0.265, 0.04), (0.052, 0.07, 0.04))
         # Hind legs: a big thigh, a bend at the knee and the hock, then the foot
-        S.blob("dogCoat", (s * 0.1, 0.25, 0.42), (0.065, 0.12, 0.13), rot=(-15, 0, 0))
-        S.limb("dogCoat", [(s * 0.1, 0.25, 0.4), (s * 0.1, 0.3, 0.27), (s * 0.1, 0.34, 0.15), (s * 0.1, 0.31, 0.07)], [0.07, 0.05, 0.042, 0.044])
-        S.blob("cream", (s * 0.1, 0.28, 0.04), (0.052, 0.07, 0.04))
+        # (knee points forward, hock points back, like a real dog's)
+        # One smooth tapering leg: a broad thigh blending out of the hip, slimming to the hock
+        S.limb("dogCoat", [(s * 0.095, 0.24, 0.48), (s * 0.1, 0.215, 0.38), (s * 0.1, 0.2, 0.29), (s * 0.1, 0.27, 0.17), (s * 0.1, 0.29, 0.12), (s * 0.1, 0.285, 0.06)],
+               [0.09, 0.08, 0.06, 0.045, 0.042, 0.044])
+        S.blob("cream", (s * 0.1, 0.265, 0.04), (0.05, 0.07, 0.04))
     S.limb("dogCoat", [(0, 0.34, 0.55), (0, 0.44, 0.63), (0, 0.5, 0.74)], [0.045, 0.035, 0.022])  # tail, up and happy
     S.blob("cream", (0, -0.33, 0.44), (0.1, 0.075, 0.13), fuse=False)                        # chest
     head_c, head_r = (0, -0.46, 0.67), (0.16, 0.15, 0.15)
@@ -353,7 +360,9 @@ def biscuit(S):
     S.blob("eye", (0, -0.715, 0.645), (0.033, 0.024, 0.025), fuse=False)                                          # nose
     S.limb("eye", [(-0.03, -0.69, 0.575), (0, -0.703, 0.567), (0.03, -0.69, 0.575)], [0.005, 0.006, 0.005], fuse=False)  # mouth
     for s in (-1, 1):
-        S.blob("dogCoat", (s * 0.165, -0.44, 0.6), (0.035, 0.08, 0.14), rot=(0, s * 14, 0), fuse=False)          # floppy ears
+        # Floppy ears: a narrow fold at the top of the head widening into a soft lobe that hangs against the cheek
+        S.limb("dogCoat", [(s * 0.12, -0.44, 0.77), (s * 0.155, -0.445, 0.73), (s * 0.17, -0.44, 0.66), (s * 0.165, -0.43, 0.58), (s * 0.155, -0.425, 0.54)],
+               [0.022, 0.04, 0.055, 0.055, 0.035], fuse=False, squash=(0.45, 1.0, 1.0))
         e = on_front(head_c, head_r, s * 0.075, 0.71)
         S.blob("ink", e + Vector((0, 0.004, 0)), (0.022, 0.012, 0.03), rot=(0, 0, s * 25), fuse=False)
     S.ring("teal", (0, -0.36, 0.56), 0.12, 0.022, rot=(65, 0, 0))                                                 # collar
