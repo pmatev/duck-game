@@ -7,6 +7,7 @@ interface PipesState {
   dams: { name: string; popped: boolean }[]; landings: number; exits: number; t: number; spinRate: number; fallHeight: number;
   flood: number; sock: { x: number; y: number; plugged: boolean }; washerReached: boolean; facing: number;
   setCatches: number; setLive: boolean; setSurfed: boolean;
+  kitchenReached: boolean; lifting: boolean; peeking: boolean; echo: string[];
 }
 
 const state = (game: Game) => game.page.evaluate(() => (window as any).__game.state()) as Promise<PipesState>;
@@ -143,6 +144,24 @@ test.describe("pipes: the washing machine set", () => {
   });
 });
 
+test.describe("pipes: the kitchen pipe", () => {
+  test("squeak to find it, knock out its sock, paddle in, and ride an air burp up to the kitchen sink", async ({ game }) => {
+    await place(game, "chamber", 33, 2.5);
+    await game.page.keyboard.press("Space");
+    let s = await hold(game, [], 0.3);
+    expect(s.echo).toContain("kitchen");
+    await game.page.evaluate(() => (window as any).__game.pipes.popDam("kitchen"));
+    await hold(game, [], 0.6);
+    let lifted = false, peeked = false;
+    s = await hold(game, ["ArrowUp", "ArrowRight"], 2.2);
+    expect(s.pipe, JSON.stringify({ mode: s.mode, x: s.x, y: s.y })).toBe("kitchen");
+    s = await hold(game, ["ArrowUp"], 6, (x) => { lifted ||= x.lifting; peeked ||= x.peeking; });
+    expect(lifted, "bounced up by a burp").toBe(true);
+    expect(peeked, "peeked out of the kitchen sink").toBe(true);
+    expect(s.kitchenReached).toBe(true);
+  });
+});
+
 test.describe("pipes showcase", () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
@@ -165,6 +184,13 @@ test.describe("pipes showcase", () => {
   test("surf the washing machine set", async ({ game }) => {
     await place(game, "washer", 1);
     await surfTheSet(game, 10);
+  });
+
+  test("echo squeak, then ride an air burp up to the kitchen sink", async ({ game }) => {
+    await place(game, "chamber", 33, 2.5);
+    await game.play([{ seconds: 0.5 }, { tap: "Space", seconds: 2 }]);
+    await game.page.evaluate(() => (window as any).__game.pipes.popDam("kitchen"));
+    await game.play([{ seconds: 0.8 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 2.2 }, { hold: ["ArrowUp"], seconds: 6 }, { seconds: 3 }]);
   });
 
   test("ride from the plughole down the big drop into the chamber", async ({ game }) => {

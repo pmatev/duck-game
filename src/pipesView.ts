@@ -129,13 +129,42 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   whirl.position.copy(b(PLUGHOLE.x, PLUGHOLE.y, whirlZ));
   scene.add(whirl);
   // Capped upstream ends: the waste pipe's, and the washing machine's outlet (a pale drum door for now)
-  for (const [name, colour] of [["bath", COLOURS.plastic], ["washer", COLOURS.machine]] as const) {
+  // and the kitchen sink's plughole, bright with kitchen light
+  for (const [name, colour] of [["bath", COLOURS.plastic], ["washer", COLOURS.machine], ["kitchen", COLOURS.daylight]] as const) {
     const first = level.pipes[level.pipeIndex(name)].samples[0];
-    const cap = new THREE.Mesh(new THREE.CircleGeometry(PIPES.radius, 24), new THREE.MeshLambertMaterial({ color: colour }));
+    const cap = new THREE.Mesh(new THREE.CircleGeometry(PIPES.radius, 24),
+      name === "kitchen" ? new THREE.MeshBasicMaterial({ color: colour, fog: false }) : new THREE.MeshLambertMaterial({ color: colour }));
     cap.position.copy(b(first.pos.x, first.pos.y, first.pos.z));
     cap.lookAt(cap.position.clone().add(dir(first.tangent)));
     scene.add(cap);
   }
+
+  // The kitchen pipe's air vent (a dark grate in the floor) and the bubble it burps
+  const kitchenPipe = level.pipes[level.pipeIndex("kitchen")];
+  const ventS = kitchenPipe.length - PIPES.ventAt;
+  {
+    const v = kitchenPipe.at(ventS);
+    const grate = new THREE.Mesh(new THREE.CircleGeometry(0.55, 16), new THREE.MeshBasicMaterial({ color: "#2A3438" }));
+    const floor = v.pos.clone().addScaledVector(v.up, -(PIPES.radius - 0.02));
+    grate.position.copy(b(floor.x, floor.y, floor.z));
+    grate.lookAt(grate.position.clone().add(dir(v.up)));
+    scene.add(grate);
+  }
+  const bubble = new THREE.Mesh(new THREE.SphereGeometry(0.7, 16, 12), new THREE.MeshLambertMaterial({ color: "#F4FBFC", transparent: true, opacity: 0.75 }));
+  bubble.visible = false;
+  scene.add(bubble);
+  let bubbleAge = Infinity;
+
+  // Echo squeak: a ring round each pipe's mouth that lights up when a squeak's echo comes back from somewhere new
+  const echoRings = (["kitchen", "washer", "outfall"] as const).map((name) => {
+    const p = level.pipes[level.pipeIndex(name)];
+    const m = name === "outfall" ? p.samples[0] : p.samples[p.samples.length - 1];
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(PIPES.radius + 0.1, 0.16, 8, 32), new THREE.MeshBasicMaterial({ color: "#FFE7A0", transparent: true, opacity: 0, fog: false }));
+    ring.position.copy(b(m.pos.x, m.pos.y, m.pos.z));
+    ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir(m.tangent));
+    scene.add(ring);
+    return { name, ring };
+  });
 
   /** Lay each pipe's water sheet, lifted where surges are. */
   const layWater = (dt: number) => {
@@ -179,7 +208,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   scene.add(looseSock);
   const socks = DAMS.map((d) => {
     const into = d.away > 0 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 0, 1); // Blender +y is three -z
-    hole(d.x, d.y, c.z + 0.6, into);
+    if (!level.pipes.some((p) => p.spec.name === d.name)) hole(d.x, d.y, c.z + 0.6, into); // a stub, until it leads somewhere
     const sock = new THREE.Mesh(new THREE.CapsuleGeometry(0.6, 1.1, 4, 12), new THREE.MeshLambertMaterial({ color: COLOURS.sock }));
     sock.rotation.z = Math.PI / 2;
     sock.position.copy(b(d.x, d.y, c.z + 0.5)).add(into.clone().multiplyScalar(0.25));
@@ -229,10 +258,10 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   // --- Controls: arrows/WASD (up paddles on, left/right climbs the walls), space squeaks, R starts again ---
   addEventListener("keydown", (e) => { if (e.code === "KeyR") level.restart(); else level.keyDown(e.code); });
   addEventListener("keyup", (e) => level.keyUp(e.code));
-  const touch = new TouchStick(document.body, () => level.squeakNow());
-  const pad = new GamepadInput(() => level.squeakNow());
+  const touch = new TouchStick(document.body, () => level.squeakAloud());
+  const pad = new GamepadInput(() => level.squeakAloud());
   addEventListener("blur", () => { level.releaseAll(); touch.release(); });
-  addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") level.squeakNow(); });
+  addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") level.squeakAloud(); });
   const hint = document.getElementById("hint");
   if (hint) hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to paddle and climb the walls · Tap to squeak"
     : "Up to paddle · Left/Right to climb the walls · Space to squeak · R to start again";
@@ -350,6 +379,22 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     whirl.rotation.y -= 2.5 * dt; // the whirlpool keeps turning overhead
     DAMS.forEach((_, i) => { socks[i].visible = !level.dams[i].popped; });
     pool.position.y = c.z + level.flood;
+    // The burp's bubble rushes up the kitchen pipe
+    if (level.burped) bubbleAge = 0;
+    bubbleAge += dt;
+    bubble.visible = bubbleAge < PIPES.burpTime;
+    if (bubble.visible) {
+      const p = kitchenPipe.at(Math.max(0, ventS - PIPES.burpSpeed * bubbleAge));
+      bubble.position.copy(b(p.pos.x, p.pos.y, p.pos.z));
+    }
+    // Echoes: rings at the mouths of pipes leading somewhere new pulse, fading out
+    const lit = level.state().echo;
+    const fade = 1 - Math.min(1, level.echo.age / PIPES.echoTime);
+    for (const { name, ring } of echoRings) {
+      const on = lit.includes(name);
+      (ring.material as THREE.MeshBasicMaterial).opacity = on ? fade * (0.6 + 0.4 * Math.sin(level.echo.age * 12)) : 0;
+      ring.scale.setScalar(on ? 1 + 0.15 * (1 - fade) : 1);
+    }
     const sk = level.sock;
     looseSock.position.copy(b(sk.pos.x, sk.pos.y, level.chamberWaterZ(sk.pos.x, sk.pos.y) + 0.05));
     // Lies across its way of travel; plugged, it's wedged upright-ish in the mouth

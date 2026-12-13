@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { CHAMBER, DAMS, OUTFALL, PIPES, PIPE_SPECS, PipesLevel, SOCK_START, WASHER, surgeShape } from "../../src/pipes";
+import { CHAMBER, DAMS, OUTFALL, PIPES, PIPE_SPECS, PipesLevel, KITCHEN, SOCK_START, WASHER, surgeShape } from "../../src/pipes";
 import { EDGE_PAD } from "../../src/sim";
 
 const FORWARD = new THREE.Vector2(-7.2, 8.7);
@@ -407,5 +407,75 @@ describe("pipes: the washing machine set", () => {
     const s = run(l, 16);
     expect(s.setSurfed).toBe(false);
     expect(s.setLive).toBe(false);
+  });
+});
+
+describe("pipes: the kitchen pipe", () => {
+  function paddleIn(l: PipesLevel, seconds: number) {
+    return run(l, seconds, (x) => {
+      if (x.mode === "chamber") stickToward(x, 0, 1);
+      else { x.setStick(0, 0); x.keys.add("ArrowUp"); }
+    });
+  }
+
+  it("is shut while its sock is in", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", KITCHEN.x, CHAMBER.maxY - 2);
+    const s = paddleIn(l, 2);
+    expect(s.mode).toBe("chamber");
+  });
+
+  it("with the sock out, the duck paddles in, sits over the vent, and the burp bounces it up to peek out of the kitchen sink", () => {
+    const l = new PipesLevel(FORWARD);
+    l.popDam("kitchen");
+    l.place("chamber", KITCHEN.x, CHAMBER.maxY - 2);
+    l.burpIn = 3;
+    let lifted = false, peeked = false, cameDown = false;
+    run(l, 11, (x) => {
+      if (x.mode === "chamber" && !x.kitchenReached) stickToward(x, 0, 1);
+      else { x.setStick(0, 0); if (!x.kitchenReached) x.keys.add("ArrowUp"); else x.keys.clear(); }
+      lifted ||= x.lift > 0;
+      peeked ||= x.peek > 0;
+      cameDown ||= x.kitchenReached && x.mode === "chamber";
+    });
+    expect(lifted, "bounced up by the burp").toBe(true);
+    expect(peeked, "peeked out of the sink").toBe(true);
+    expect(l.kitchenReached).toBe(true);
+    expect(cameDown, "the water takes it back down and out into the chamber").toBe(true);
+  });
+
+  it("a burp does nothing for a duck that isn't over the vent", () => {
+    const l = new PipesLevel(FORWARD);
+    const k = l.pipes[l.pipeIndex("kitchen")];
+    l.place("kitchen", k.length - PIPES.ventAt - 2 * PIPES.ventReach, 0, 0);
+    l.burpIn = 0.05;
+    const s = run(l, 0.5);
+    expect(s.lifting).toBe(false);
+    expect(s.kitchenReached).toBe(false);
+  });
+});
+
+describe("pipes: echo squeak", () => {
+  it("a squeak in the chamber makes the pipes that lead somewhere new glow, for a moment", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", 33, 0);
+    l.keyDown("Space");
+    l.keyUp("Space");
+    let s = run(l, 0.1);
+    expect(s.echo.sort()).toEqual(["kitchen", "outfall", "washer"]);
+    s = run(l, PIPES.echoTime);
+    expect(s.echo).toEqual([]);
+    // Found places stop glowing
+    l.washerReached = true;
+    l.keyDown("Space");
+    s = run(l, 0.1);
+    expect(s.echo.sort()).toEqual(["kitchen", "outfall"]);
+  });
+
+  it("doesn't echo from inside a pipe", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("drop", 3);
+    l.keyDown("Space");
+    expect(run(l, 0.1).echo).toEqual([]);
   });
 });
