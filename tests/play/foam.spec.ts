@@ -52,9 +52,26 @@ test.describe("no foam", () => {
   });
 });
 
+test.describe("foam mixed with bubbles", () => {
+  test.use({ query: "foam=mix" });
+  test("paddling into bubbles pops them, and they froth back later", async ({ game }) => {
+    await game.seconds(0.5);
+    const start = await foam(game);
+    expect(start.bubbly).toBeGreaterThan(10);
+    expect(start.count - start.bubbly).toBeGreaterThan(10); // and plenty of foam
+    await lineUpOnClump(game, true);
+    await game.play([{ seconds: 0.4 }, { hold: ["ArrowRight"], seconds: 2.0 }]);
+    const popped = await foam(game);
+    expect(popped.popped).toBeGreaterThan(0);
+    expect(popped.bubbly).toBeLessThan(start.bubbly);
+    await game.seconds(30);
+    expect((await foam(game)).bubbly).toBeGreaterThan(popped.bubbly);
+  });
+});
+
 for (const look of ["mix", "puffs", "suds", "bubbles", "balls"]) {
   test.describe(`foam look ${look}`, () => {
-    test.use({ query: `foam=${look}`, viewport: { width: 1280, height: 720 } });
+    test.use({ query: `foam=${look}` });
     test("paddling through the foam", async ({ game }) => {
       await game.seconds(0.3);
       expect((await foam(game)).drawn, "foam is drawn").toBeGreaterThan(10);
