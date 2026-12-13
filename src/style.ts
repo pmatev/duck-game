@@ -34,7 +34,7 @@ export const PALETTE = {
   sink: "#F6F2EA",
   studio: "#F3E6D6",
   spot: "#EADACB",
-  // NPCs (first-pass blockouts, art/scenes/export_npcs.py; look sheets in the NPC visual design doc)
+  // NPCs (art/scenes/export_npcs.py; look sheets in the NPC visual design doc)
   skin: "#B97A57",
   skinGran: "#C48A66",
   hairPip: "#5A3A2E",

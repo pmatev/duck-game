@@ -1,5 +1,5 @@
 /**
- * The NPCs: first-pass blockout models from art/scenes/export_npcs.py, shown in the game's
+ * The NPCs: sculpted models from art/scenes/export_npcs.py, shown in the game's
  * cel shader. They are static for now (no rigs); this is for judging shapes, colours and scale.
  *
  *   index.html?view=cast         line-up of the whole cast beside the duck, on the studio floor
