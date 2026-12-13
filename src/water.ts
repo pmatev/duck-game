@@ -331,6 +331,24 @@ class RippleSim {
   }
 }
 
+/** Signed distance (units) from the visible water's edge, negative inside: the same shape the shaders use. */
+function sideDistance(x: number, y: number) {
+  const qx = Math.abs(x - WATER_BOX.cx) - OPENING.hx + OPENING.r, qy = Math.abs(y - WATER_BOX.cy) - OPENING.hy + OPENING.r;
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - OPENING.r;
+}
+
+/** Highest a big wave may stand against the sides (units): the tub is full, so a cartoon crest would poke through the rim. */
+const SWELL_RIM = (TUB.top - TUB.water) * 0.6;
+
+/**
+ * How high a big wave is drawn at (x, y): kept below the rim near the sides. Matches the water
+ * surface's vertex shader, so things floating on the water (foam, the duck) sit on what is drawn.
+ */
+export function shownSwell(height: number, x: number, y: number) {
+  const t = THREE.MathUtils.smoothstep(sideDistance(x, y), -0.9, -0.1);
+  return Math.min(height, SWELL_RIM + 2 * (1 - t));
+}
+
 /** Can this browser draw into half-float textures? (WebGL2 needs one of these extensions.) */
 function canRenderHalfFloat(renderer: THREE.WebGLRenderer): boolean {
   return renderer.extensions.has("EXT_color_buffer_half_float") || renderer.extensions.has("EXT_color_buffer_float");
@@ -381,10 +399,11 @@ export class Water {
       uSwellTexel: { value: new THREE.Vector2(1, 1) },
       uSwellFoam: { value: WATER.swellFoam },
       uSwellBands: { value: WATER.swellBands },
-      uSwellRim: { value: (TUB.top - TUB.water) * 0.6 },
+      uSwellRim: { value: SWELL_RIM },
     };
     // The ripples move only millimetres and their shading reads the simulation per pixel, so a mesh at
-    // a quarter of the grid looks the same and draws faster. It is also fine enough for the big waves.
+    // a quarter of the grid looks the same and draws faster. It is also fine enough for the big waves,
+    // which flat water (no ripples) shows too, so it always needs the grid.
     const segs = [WATER.resX / 4, WATER.resY / 4];
     const geo = new THREE.PlaneGeometry(WATER_BOX.hx * 2, WATER_BOX.hy * 2, segs[0], segs[1]);
     this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
@@ -416,6 +435,9 @@ export class Water {
     this.pending.clear();
     this.uniforms.uHeight.value = this.sim.texture;
   }
+
+  /** Is the live ripple simulation running? (Off with ?water=flat, or where the GPU can't run it.) */
+  get ripples() { return !!this.sim; }
 
   /** Show the big waves: copies their heights to the GPU when they have changed. */
   showSwell(waves: Waves) {

@@ -206,6 +206,20 @@ describe("DuckSim feel", () => {
     expect(sim.state().still).toBe(false);
   });
 
+  it("stays frozen while changing water carries it about, even against a side", () => {
+    const sim = make();
+    let alwaysStill = true;
+    for (let i = 0; i < 300; i++) {
+      // A swell sloshing back and forth, strong enough to push the duck into the sides
+      sim.step(1 / 60, { flowX: 1.5 * Math.sin(i / 15), flowY: 0.8 * Math.cos(i / 9) });
+      if (i > 30) alwaysStill &&= sim.isStill;
+    }
+    expect(alwaysStill).toBe(true);
+    sim.keyDown("ArrowUp");
+    sim.step(1 / 60);
+    expect(sim.isStill).toBe(false);
+  });
+
   it("remembers which kind of side it bumped", () => {
     const sim = make();
     sim.teleport(0, bounds.maxY - EDGE_PAD - 0.001, 90);

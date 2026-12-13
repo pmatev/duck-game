@@ -76,6 +76,8 @@ export class DuckSim {
   turnRate = 0;
   /** The water's flow under the duck (units/s), from big waves and currents; set each step. */
   readonly flow = new THREE.Vector2();
+  /** True once the duck has stopped paddling and come to rest on the water: from then on it drifts with the water like any toy. */
+  private resting = false;
   /** Seconds since the duck stopped paddling and came to rest on the water (drifting with it still counts). */
   stillFor = 0;
   private strokePhase = 0;
@@ -120,7 +122,10 @@ export class DuckSim {
    */
   step(dt: number, flow?: { flowX: number; flowY: number }) {
     dt = Math.min(Math.max(dt, 0), MAX_DT);
+    const prevFlow = this.flow.clone();
     this.flow.set(flow?.flowX ?? 0, flow?.flowY ?? 0);
+    // Drag can only follow changing water so closely: allow for that lag when deciding the duck has come to rest
+    const flowLag = dt > 0 ? (1.5 * this.flow.distanceTo(prevFlow)) / dt / TUNING.settle : 0;
     this.t += dt;
     const ix = this.held(RIGHT) - this.held(LEFT);
     const iy = this.held(UP) - this.held(DOWN);
@@ -152,13 +157,16 @@ export class DuckSim {
       this.dragTowardsFlow(Math.exp(-(TUNING.accel / TUNING.topSpeed) * dt)); // water drag sets the top speed
       this.paddle = Math.min(1, this.paddle + 4 * dt);
       this.stillFor = 0;
+      this.resting = false;
     } else {
       // Let go: settle quickly so the duck can freeze on cue
       this.dragTowardsFlow(Math.exp(-TUNING.settle * dt));
-      if (this.vel.distanceTo(this.flow) < STOP_SPEED) this.vel.copy(this.flow);
+      if (this.vel.distanceTo(this.flow) < STOP_SPEED + flowLag) this.resting = true;
+      // At rest it moves only as the water does, however the water changes or nudges it against a side
+      if (this.resting) this.vel.copy(this.flow);
       this.paddle = Math.max(0, this.paddle - 5 * dt);
       // Resting on the water counts as frozen, even while a wave or current carries the duck: a drifting toy looks innocent
-      this.stillFor = this.vel.equals(this.flow) ? this.stillFor + dt : 0;
+      this.stillFor = this.resting ? this.stillFor + dt : 0;
     }
     // A keel: sideways sliding dies away fast, so the duck goes where its beak points
     const through = this.vel.clone().sub(this.flow);
@@ -208,6 +216,7 @@ export class DuckSim {
     this.bump = 0;
     this.turnRate = 0;
     this.stillFor = 0;
+    this.resting = false;
     this.flow.set(0, 0);
     this.strokePhase = 0;
     if (headingDeg !== undefined) this.heading = THREE.MathUtils.degToRad(headingDeg);

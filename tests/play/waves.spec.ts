@@ -42,9 +42,14 @@ test.describe("big waves", () => {
 
   test("a gentle bump makes no big wave", async ({ game }) => {
     const b = await game.bounds();
-    await game.teleport(b.maxX - (await game.edgePad()) - 0.3, 0, 0);
-    await game.play([{ hold: ["ArrowRight"], seconds: 0.25 }, { seconds: 1 }], { draw: false });
-    expect((await game.state()).bump).toBe(0); // the bump has faded
+    await game.teleport(b.maxX - (await game.edgePad()) - 0.02, 0, 0); // right by the side
+    const right = await game.keysToward(1, 0);
+    let bump = 0;
+    for (const k of right) await game.page.keyboard.down(k);
+    for (let i = 0; i < 20; i++) bump = Math.max(bump, (await game.step(1, undefined, false)).bump);
+    for (const k of right) await game.page.keyboard.up(k);
+    expect(bump).toBeGreaterThan(0); // it did nudge the side
+    expect(bump).toBeLessThan(0.25); // gently
     expect(await game.wavePeak()).toBe(0);
   });
 

@@ -14,7 +14,7 @@ import { flatMaterial, makeSun } from "./style";
 import { DuckSim, EDGE_PAD } from "./sim";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { Float } from "./float";
-import { Water } from "./water";
+import { shownSwell, Water } from "./water";
 import { GamepadInput, TouchStick } from "./input";
 import { Foam } from "./foam";
 import { FOAM_LOOKS, foamOptions, makeFoamView, type FoamLook, type FoamView } from "./foamView";
@@ -148,7 +148,7 @@ function setupBath(): THREE.Camera {
   // Big waves: the water the duck (and the foam) float and drift on
   const wv = (waves = new Waves(TUB_WATER));
   const fm = (foam = new Foam(TUB_WATER, 7, s.pos, undefined, foamOptions(look)));
-  const foamView = (foamDraw = makeFoamView(look, { scene, renderer, b, foam: fm, z: TUB_WATER.z, rise: (x, y) => wv.heightAt(x, y) }));
+  const foamView = (foamDraw = makeFoamView(look, { scene, renderer, b, foam: fm, z: TUB_WATER.z, rise: (x, y) => shownSwell(wv.heightAt(x, y), x, y) }));
   foamView.update();
 
   const fl = (float = new Float());
@@ -167,16 +167,19 @@ function setupBath(): THREE.Camera {
     // A hard bump heaps water against the side, which rolls back across the tub as a big wave
     if (dt > 0 && bump > lastBump + 1e-6) wv.bump(s.pos.x, s.pos.y, bump, s.hitAxis);
     wv.update(dt);
-    fl.ride(wv.sample(s.pos.x, s.pos.y), heading);
-    const speed = s.vel.length();
+    const under = wv.sample(s.pos.x, s.pos.y);
+    fl.ride({ ...under, height: shownSwell(under.height, s.pos.x, s.pos.y) }, heading);
+    // Leaning, wake and nose-bob follow the duck's own paddling, not the water carrying it
+    const through = s.vel.clone().sub(s.flow);
+    const speed = through.length();
     const sq = squeak > 0 ? Math.sin(squeak * Math.PI) : 0;
     // Frozen: idle fidgets fade out so the duck looks like an ordinary bath toy
     const alive = 1 - 0.85 * THREE.MathUtils.smoothstep(stillFor, 0.1, 0.4);
     // Bumping a side: a quick squash-and-wobble
     const wobble = bump * Math.sin((1 - bump) * Math.PI * 3);
-    fl.update(dt, s.vel, heading, bump, squeak, s.isStill);
+    fl.update(dt, through, heading, bump, squeak, s.isStill);
     w.update(t, dt, {
-      pos: s.pos, vel: s.vel, heading, heaveVel: fl.heaveVel,
+      pos: s.pos, vel: through, heading, heaveVel: fl.heaveVel,
       bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6,
     });
     w.showSwell(wv);
@@ -313,7 +316,7 @@ if (params.has("test")) {
   game.step(0);
 } else {
   const timer = new THREE.Timer();
-  const frameTimer = params.has("fps") ? new FrameTimer(document.body, params.get("water") !== "flat") : undefined;
+  const frameTimer = params.has("fps") ? new FrameTimer(document.body, !!water?.ripples) : undefined;
   renderer.setAnimationLoop((now) => {
     timer.update(now);
     frameTimer?.frame(now);
