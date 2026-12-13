@@ -40,6 +40,9 @@ export const WATER = {
   /** On a full run-up the bow wave pushes this much harder (1 = twice as hard), and froths this much at the beak. */
   runUpBow: 0.2,
   runUpFoam: 0.35,
+  /** The tap's stream: how hard it pounds the water where it lands (per 1/60 s, flickering so it sends out rings) and how much it froths. */
+  tapPush: 0.5,
+  tapFoam: 0.3,
   /** Simulated height above which a crest turns white. */
   foamCrest: 0.55,
   /** Big waves: crest height (units) where their tops turn white, and how strongly their slopes band the light. */
@@ -63,6 +66,8 @@ export interface WaterInput {
   squeak: boolean;
   /** 0..1 run-up charge: the bow wave heaps up bigger and froths at the beak. */
   runUp?: number;
+  /** The tap's stream, while it runs: where it lands, how fully it runs (0..1), and the time (s) for its flicker. */
+  tap?: { x: number; y: number; level: number; t: number };
 }
 
 /**
@@ -70,8 +75,8 @@ export interface WaterInput {
  * Foam drops lay foam instead of moving the water.
  */
 export interface Drop { kind: DropKind; x: number; y: number; radius: number; amount: number; foam?: boolean }
-export type DropKind = "bow" | "stern" | "bob" | "bump" | "squeak" | "foamL" | "foamR" | "foamBow";
-const KINDS: DropKind[] = ["bow", "stern", "bob", "bump", "squeak", "foamL", "foamR", "foamBow"];
+export type DropKind = "bow" | "stern" | "bob" | "bump" | "squeak" | "foamL" | "foamR" | "foamBow" | "tap" | "tapFoam";
+const KINDS: DropKind[] = ["bow", "stern", "bob", "bump", "squeak", "foamL", "foamR", "foamBow", "tap", "tapFoam"];
 export const MAX_DROPS = KINDS.length;
 /** Cells read back around the duck each way: enough to cover its hull (about 1.4 units long) at any heading. */
 const HULL_PATCH = 40;
@@ -101,6 +106,12 @@ export function waterDrops(w: WaterInput, dt: number): Drop[] {
   if (Math.abs(w.heaveVel) > 1e-4) drops.push({ kind: "bob", x: w.pos.x, y: w.pos.y, radius: 0.3, amount: w.heaveVel * WATER.bobPush * per });
   if (w.bump > 0) drops.push({ kind: "bump", x: w.pos.x, y: w.pos.y, radius: 0.35, amount: -WATER.bumpPush * w.bump });
   if (w.squeak) drops.push({ kind: "squeak", x: w.pos.x, y: w.pos.y, radius: 0.3, amount: -WATER.squeakPush });
+  if (w.tap && w.tap.level > 0) {
+    const { x, y, level, t } = w.tap;
+    const flicker = 0.5 + 0.3 * Math.sin(t * 29) + 0.2 * Math.sin(t * 47);
+    drops.push({ kind: "tap", x, y, radius: 0.16, amount: -WATER.tapPush * level * flicker * per });
+    drops.push({ kind: "tapFoam", x: x + 0.15, y, radius: 0.22, amount: WATER.tapFoam * level * per, foam: true });
+  }
   return drops;
 }
 

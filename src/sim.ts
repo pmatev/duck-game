@@ -130,6 +130,8 @@ export class DuckSim {
   private offPace = 0;
   /** True while riding a big wave (see TUNING.surf*). */
   surfing = false;
+  /** Set for the one step in which the duck hit a side hard enough to bump: which side, where along it, how hard (0..1). */
+  hit: { axis: "x" | "y"; away: 1 | -1; along: number; strength: number } | null = null;
   /** True for the one step in which the duck caught a wave. */
   caught = false;
   /** Seconds the surfing duck has spent behind the crest. */
@@ -178,13 +180,18 @@ export class DuckSim {
    * Advance `dt` seconds. `flow` is the water's movement under the duck (units/s): drag and the keel act
    * on the duck's speed through the water, so when it stops paddling it drifts along with the water.
    */
-  step(dt: number, flow?: { flowX: number; flowY: number; height?: number; slopeX?: number; slopeY?: number }) {
+  /**
+   * `flow` may also carry the big waves' own height, slope and flow (waveFlowX/Y, when currents are added to
+   * flowX/Y): surfing rides the waves, not the currents.
+   */
+  step(dt: number, flow?: { flowX: number; flowY: number; height?: number; slopeX?: number; slopeY?: number; waveFlowX?: number; waveFlowY?: number }) {
     dt = Math.min(Math.max(dt, 0), MAX_DT);
     const prevFlow = this.flow.clone();
     this.flow.set(flow?.flowX ?? 0, flow?.flowY ?? 0);
     // Drag can only follow changing water so closely: allow for that lag when deciding the duck has come to rest
     const flowLag = dt > 0 ? (1.5 * this.flow.distanceTo(prevFlow)) / dt / TUNING.settle : 0;
     this.t += dt;
+    this.hit = null;
     const ix = this.held(RIGHT) - this.held(LEFT);
     const iy = this.held(UP) - this.held(DOWN);
     const wish = this.right.clone().multiplyScalar(ix).addScaledVector(this.forward, iy);
@@ -231,7 +238,8 @@ export class DuckSim {
     const through = this.vel.clone().sub(this.flow);
     const side = through.addScaledVector(fwd, -through.dot(fwd));
     this.vel.addScaledVector(side, -(1 - Math.exp(-TUNING.keel * dt)));
-    this.surf(dt, fwd, wish.lengthSq() > 0, flow?.height ?? 0, flow?.slopeX ?? 0, flow?.slopeY ?? 0);
+    const waveFlow = new THREE.Vector2(flow?.waveFlowX ?? this.flow.x, flow?.waveFlowY ?? this.flow.y);
+    this.surf(dt, fwd, waveFlow, wish.lengthSq() > 0, flow?.height ?? 0, flow?.slopeX ?? 0, flow?.slopeY ?? 0);
 
     this.heading = Math.atan2(Math.sin(this.heading), Math.cos(this.heading));
     const turned = Math.atan2(Math.sin(this.heading - prevHeading), Math.cos(this.heading - prevHeading));
@@ -256,12 +264,12 @@ export class DuckSim {
    * the water gets lower ahead. Riding, the duck goes along the wave at the wave's speed and across it the
    * way its beak points.
    */
-  private surf(dt: number, fwd: THREE.Vector2, paddling: boolean, height: number, slopeX: number, slopeY: number) {
+  private surf(dt: number, fwd: THREE.Vector2, waveFlow: THREE.Vector2, paddling: boolean, height: number, slopeX: number, slopeY: number) {
     this.caught = false;
-    const t = TUNING, flowSpeed = this.flow.length();
+    const t = TUNING, flowSpeed = waveFlow.length();
     this.surfBlocked = Math.max(0, this.surfBlocked - dt);
     if (!(flowSpeed >= t.surfFlow)) { this.surfing = false; return; }
-    const dir = this.flow.clone().divideScalar(flowSpeed);
+    const dir = waveFlow.clone().divideScalar(flowSpeed);
     const facing = fwd.dot(dir);
     const front = slopeX * dir.x + slopeY * dir.y < 0;
     if (!this.surfing) {
@@ -326,6 +334,7 @@ export class DuckSim {
     if (into > 0 && !this.resting) {
       const hit = Math.min(1, into / TUNING.topSpeed);
       this.bump = Math.max(this.bump, hit);
+      if (!this.hit || hit > this.hit.strength) this.hit = { axis, away, along: axis === "x" ? this.pos.y : this.pos.x, strength: hit };
       if (hit >= TUNING.runUpHit && this.release === 0) this.letGoOfBowWave();
     }
     this.vel[axis] = away * Math.abs(this.vel[axis]) * TUNING.bounce;
@@ -343,6 +352,7 @@ export class DuckSim {
     this.runUp = this.release = this.offPace = this.onBack = 0;
     this.surfing = this.caught = false;
     this.surfBlocked = 0;
+    this.hit = null;
     this.strokePhase = 0;
     if (headingDeg !== undefined) this.heading = THREE.MathUtils.degToRad(headingDeg);
     this.keepInside();
