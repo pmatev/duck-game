@@ -28,6 +28,19 @@ Directions are screen directions: up paddles away from the camera, whatever way 
 - **Water.** The bath water is a live ripple simulation. Paddling forwards heaps water at the beak and dips it behind the tail, and because waves travel a little slower than the duck at full speed (about 15 cm/s against 20 cm/s), a V-shaped wake opens behind it. Foam peels off both flanks into a trail that spreads and fades. Bumps, squeaks and bobbing send out rings that bounce off the tub sides, tall crests turn white, and foam hugs the duck and the sides. The water settles once the duck stops. It runs at the same speed at any frame rate, and on GPUs that can't run the simulation it stays flat, with its foam.
 - **Camera.** One fixed three-quarter angle that the player never rotates. It ignores tiny nudges, looks a little ahead of the duck while it moves, and glides to a stop.
 
+## Level 2: the pipes
+
+Pull the bath plug (bump the far end by its chain) and sit in the whirlpool's calm eye for 2 s: the duck is squashed and gulped down the plughole, and the pipes level loads (`?level=pipes` goes straight there). Pipes are storybook-sized, about 35 cm across. Water only flows one way, so the fun is riding it and finding tricks to go up. Nothing watches the duck down here.
+
+- **The ride.** The duck drops down the plughole's shaft, still spinning, into the waste pipe. It waits at the U-bend until the bath's next glug sweeps it through, then rides the big drop (a spiral flume) and flies out of its spout into a brick chamber. In pipes, up paddles on and left/right climb the walls. Bends throw the duck up their outside wall, and steering against a bend cancels the throw. The camera follows loosely behind in pipes, and looks down from the bath's angle over the chamber.
+- **Surges.** Glugs and bursts from upstairs come down the pipes as surges. Paddle on a surge's front to catch it and ride at its speed.
+- **Socks.** Bump a sock out of a side pipe and the water behind it bursts into the chamber as a wave to surf. Surf a wave into another sock and the two meet head-on: the stacked peak throws the duck up onto the high ledge.
+- **Rising water.** Push the loose sock into the outfall and it plugs it. The chamber fills, lifting the duck to the washing machine pipe high on the north wall. The plug gives way after 40 s, or when you ram it.
+- **Washing machine.** Reaching the machine makes it empty, and it also runs on its own every 45 s: three surges down its pipe, each rolling out into the chamber as a wave.
+- **Kitchen pipe.** Behind the kitchen sock. An air vent burps every 3.5 s, and a duck sitting over it is bounced up to peek out of the kitchen sink.
+- **Echo squeak.** Squeak in the chamber, and the mouths of pipes leading somewhere you haven't been yet glow.
+- **Lost things and the to-do note.** Dad's razor cap (U-bend), a teaspoon (high on the big drop's wall), Grandma's hair clip (under the kitchen sink) and Pip's marble (the high ledge). A note in the corner ticks the level's goals. Riding out of the outfall to daylight starts the ride again from the plughole, and R restarts it any time.
+
 ## Views and test mode
 
 | URL | What it shows |
@@ -36,6 +49,7 @@ Directions are screen directions: up paddles away from the camera, whatever way 
 | `?view=poses` | The duck's model sheet, for comparing with `art/renders/duck_pose_sheet.png` |
 | `?zoom=3` | The camera pulled back three times as far, to see the whole room |
 | `?water=flat` | Flat water without the ripple simulation, for slow GPUs and long play tests |
+| `?level=pipes` | Level 2, the pipes (grey-box) |
 | `?test` | Time only moves when a play test calls `window.__game.step()` (fixed 60 Hz) |
 
 ![The duck's model sheet](screenshots/pose-sheet.png)
@@ -58,6 +72,26 @@ Distances are in game units (1 unit = 10 cm), times in seconds, and turns in deg
 | `keel` | 6 |
 | `settle` | 10 |
 | `stillAfter` | 0.25 |
+| `cushion` | 0.4 |
+| `cushionDrag` | 6 |
+| `bounce` | 0.25 |
+| `runUpSpeed` | 0.75 |
+| `runUpTurn` | 60 |
+| `runUpTime` | 2.5 |
+| `runUpMin` | 0.15 |
+| `runUpGrace` | 0.2 |
+| `runUpHit` | 0.25 |
+| `surfCatch` | 0.12 |
+| `surfAngle` | 45 |
+| `surfSpeedMin` | 0 |
+| `surfSpeed` | 3 |
+| `surfSeat` | 0.25 |
+| `surfHold` | 4 |
+| `surfDrop` | 0.06 |
+| `surfTurn` | 0.5 |
+| `surfGrace` | 0.2 |
+| `surfFlow` | 0.1 |
+| `coastDrag` | 0.6 |
 
 **Paddling limits (src/sim.ts)**
 
@@ -80,8 +114,15 @@ Distances are in game units (1 unit = 10 cm), times in seconds, and turns in deg
 | `heaveDamping` | 0.3 |
 | `pitchPerAccel` | 2.2 |
 | `maxPitch` | 10 |
-| `bumpKick` | 0.9 |
+| `bumpKick` | 1.6 |
 | `squeakKick` | 0.35 |
+| `maxWaveTilt` | 18 |
+| `swellFreq` | 12 |
+| `swellDamping` | 0.8 |
+| `swellTiltFollow` | 0.15 |
+| `rippleLift` | 4 |
+| `rippleTilt` | 1.5 |
+| `rippleFollow` | 0.08 |
 
 **Water, wake and foam (`WATER`, src/water.ts)**
 
@@ -98,7 +139,13 @@ Distances are in game units (1 unit = 10 cm), times in seconds, and turns in deg
 | `bobPush` | 0.8 |
 | `bumpPush` | 6 |
 | `squeakPush` | 3 |
+| `runUpBow` | 0.2 |
+| `runUpFoam` | 0.35 |
+| `tapPush` | 0.5 |
+| `tapFoam` | 0.3 |
 | `foamCrest` | 0.55 |
+| `swellFoam` | 0.3 |
+| `swellBands` | 0.35 |
 | `trailFoam` | 0.22 |
 | `trailKeep` | 0.992 |
 | `trailSpread` | 0.25 |

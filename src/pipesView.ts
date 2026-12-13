@@ -1,0 +1,526 @@
+/**
+ * Drawing the pipes grey-box (?level=pipes): placeholder tubes, flowing water sheets, the brick
+ * chamber with its wave pool, and the mixed camera (Peter's pick): a chase camera behind the duck in
+ * the pipes and the bath's fixed-angle follow camera in the chamber, blended when it changes.
+ *
+ * The rules live in src/pipes.ts; this file only draws them and wires up the controls.
+ */
+import * as THREE from "three";
+import { Duck } from "./duck";
+import { CAMERA_DISTANCE, FollowCam } from "./camera";
+import { CHAMBER, DAMS, LEDGE, LOST, OUTFALL, PIPES, PLUGHOLE, PipesLevel, type Pipe } from "./pipes";
+import { GamepadInput, TouchStick } from "./input";
+import { PALETTE } from "./style";
+
+type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
+
+/** Camera feel. Distances in units (10 cm). */
+export const PIPE_CAM = {
+  /**
+   * Chase: a loose follow. The camera rides the pipe's centre line `behind` units back (plus `stretch`
+   * per unit/s of speed, so it falls back when the duck races), catching up over `ease` seconds and
+   * never more than `maxLag` behind. It looks at a point eased over `lookEase` seconds, mostly down the
+   * pipe and only `watch` of the way towards the duck, and its up turns with the pipe over `upEase`
+   * seconds, so the duck's wobbles and wall climbs don't shake the picture.
+   */
+  behind: 3,
+  stretch: 0.15,
+  maxLag: 6,
+  above: 0.35,
+  ahead: 3,
+  watch: 0.35,
+  ease: 0.5,
+  lookEase: 0.35,
+  upEase: 0.5,
+  /** The flush: the camera hangs this far above the falling duck, looking straight down the shaft, easing after it over dropEase s. */
+  dropAbove: 3.5,
+  dropEase: 0.3,
+  /** Seconds to blend between the chase and fixed cameras. */
+  blend: 0.6,
+  /** The chamber's fixed camera: the bath's angle, pulled back this much further. */
+  chamberZoom: 1.1,
+  /** Lens (vertical field of view, degrees): wide in the pipes for speed, the bath's narrower one over the chamber. */
+  chaseFov: 60,
+  fixedFov: 30,
+};
+
+const COLOURS = { plastic: "#D9D6CF", iron: "#5C5F66", clay: "#C9805E", brick: "#B5654A", sock: "#E8796B", machine: "#EEF2F3", fog: "#1F3B44", daylight: "#FFF6D8" };
+
+type CamKind = "drop" | "chase" | "fixed";
+
+export interface PipesHooks {
+  level: PipesLevel;
+  /** Which camera is showing: the chase camera in a pipe, or the fixed one over the chamber, and how far a blend has got (1 = done). */
+  camera(): { kind: CamKind; blend: number };
+}
+
+export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchParams): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: PipesHooks } {
+  const dir = (v: THREE.Vector3) => new THREE.Vector3(v.x, v.z, -v.y); // a Blender direction in three.js axes
+  scene.background = new THREE.Color(COLOURS.fog);
+  scene.fog = new THREE.Fog(COLOURS.fog, 8, 34);
+  scene.add(new THREE.HemisphereLight("#FFF1DC", "#35505A", 1.0));
+  const sun = new THREE.DirectionalLight("#FFFFFF", 1.2);
+  sun.position.copy(b(10, -20, 40));
+  scene.add(sun);
+  const lamp = new THREE.PointLight("#FFE3B8", 14, 14, 1.4); // follows the camera, so the pipe walls have shading
+  scene.add(lamp);
+
+  // Screen-up on the chamber's water: the same three-quarter angle as the bath
+  const offset = b(6.8, -5.6, 7.6).sub(b(-0.4, 3.1, 0.9)).multiplyScalar(CAMERA_DISTANCE * PIPE_CAM.chamberZoom * (Number(params.get("zoom")) || 1));
+  const level = new PipesLevel(new THREE.Vector2(-offset.x, offset.z));
+
+  // --- Pipes: tubes seen from inside (the near side drops away when the camera is outside), rings, water ---
+  const waters: { pipe: Pipe; index: number; mesh: THREE.Mesh; tex: THREE.Texture; rows: number }[] = [];
+  const stripe = makeStripeTexture();
+  level.pipes.forEach((pipe, index) => {
+    const curve = new THREE.CatmullRomCurve3(pipe.spec.points.map(([x, y, z]) => b(x, y, z)), false, "centripetal");
+    const tube = new THREE.Mesh(
+      new THREE.TubeGeometry(curve, Math.ceil(pipe.length * 3), PIPES.radius, 24, false),
+      new THREE.MeshLambertMaterial({ color: COLOURS[pipe.spec.kind], side: THREE.BackSide }),
+    );
+    scene.add(tube);
+    // Joint rings every couple of units, for a sense of speed
+    const ringGeo = new THREE.TorusGeometry(PIPES.radius - 0.04, 0.07, 6, 28);
+    const count = Math.floor(pipe.length / 2.2);
+    const rings = new THREE.InstancedMesh(ringGeo, new THREE.MeshLambertMaterial({ color: new THREE.Color(COLOURS[pipe.spec.kind]).multiplyScalar(0.7) }), count);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion();
+    for (let i = 0; i < count; i++) {
+      const p = pipe.at((i + 0.5) * 2.2);
+      q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir(p.tangent));
+      rings.setMatrixAt(i, m.compose(b(p.pos.x, p.pos.y, p.pos.z), q, new THREE.Vector3(1, 1, 1)));
+    }
+    scene.add(rings);
+    // The water: a curved sheet hugging the bottom of the pipe, rising where a surge passes
+    const rows = Math.ceil(pipe.length / 0.4) + 1;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(rows * ACROSS * 3), 3));
+    const uv = new Float32Array(rows * ACROSS * 2);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < ACROSS; c++) { uv[(r * ACROSS + c) * 2] = c / (ACROSS - 1); uv[(r * ACROSS + c) * 2 + 1] = (r * 0.4) / 3; }
+    geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    const idx: number[] = [];
+    for (let r = 0; r < rows - 1; r++) for (let c = 0; c < ACROSS - 1; c++) {
+      const a = r * ACROSS + c;
+      idx.push(a, a + ACROSS, a + 1, a + 1, a + ACROSS, a + ACROSS + 1);
+    }
+    geo.setIndex(idx);
+    const tex = stripe.clone();
+    tex.needsUpdate = true;
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: PALETTE.water, map: tex, side: THREE.DoubleSide }));
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    waters.push({ pipe, index, mesh, tex, rows });
+  });
+
+  // --- The plughole: a shaft straight down into the bath's waste pipe, with the whirlpool at its top ---
+  const landing = level.pipes[0].at(level.landAt);
+  const landWater = landing.pos.z - (PIPES.radius - PIPES.depth);
+  const whirlZ = landWater + PIPES.fallFrom + 0.3;
+  const shaftR = 1.1, shaftBottom = landing.pos.z + PIPES.radius * 0.6;
+  const shaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(shaftR, shaftR, whirlZ - shaftBottom, 24, 1, true),
+    new THREE.MeshLambertMaterial({ color: COLOURS.plastic, side: THREE.BackSide }),
+  );
+  shaft.position.copy(b(PLUGHOLE.x, PLUGHOLE.y, (whirlZ + shaftBottom) / 2));
+  scene.add(shaft);
+  const whirl = new THREE.Mesh(
+    new THREE.RingGeometry(shaftR * 0.55, shaftR * 2.6, 40, 3).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: PALETTE.water, map: makeSwirlTexture(), side: THREE.DoubleSide }),
+  );
+  whirl.position.copy(b(PLUGHOLE.x, PLUGHOLE.y, whirlZ));
+  scene.add(whirl);
+  // Capped upstream ends: the waste pipe's, and the washing machine's outlet (a pale drum door for now)
+  // and the kitchen sink's plughole, bright with kitchen light
+  for (const [name, colour] of [["bath", COLOURS.plastic], ["washer", COLOURS.machine], ["kitchen", COLOURS.daylight]] as const) {
+    const first = level.pipes[level.pipeIndex(name)].samples[0];
+    const cap = new THREE.Mesh(new THREE.CircleGeometry(PIPES.radius, 24),
+      name === "kitchen" ? new THREE.MeshBasicMaterial({ color: colour, fog: false }) : new THREE.MeshLambertMaterial({ color: colour }));
+    cap.position.copy(b(first.pos.x, first.pos.y, first.pos.z));
+    cap.lookAt(cap.position.clone().add(dir(first.tangent)));
+    scene.add(cap);
+  }
+
+  // The kitchen pipe's air vent (a dark grate in the floor) and the bubble it burps
+  const kitchenPipe = level.pipes[level.pipeIndex("kitchen")];
+  const ventS = kitchenPipe.length - PIPES.ventAt;
+  {
+    const v = kitchenPipe.at(ventS);
+    const grate = new THREE.Mesh(new THREE.CircleGeometry(0.55, 16), new THREE.MeshBasicMaterial({ color: "#2A3438" }));
+    const floor = v.pos.clone().addScaledVector(v.up, -(PIPES.radius - 0.02));
+    grate.position.copy(b(floor.x, floor.y, floor.z));
+    grate.lookAt(grate.position.clone().add(dir(v.up)));
+    scene.add(grate);
+  }
+  const bubble = new THREE.Mesh(new THREE.SphereGeometry(0.7, 16, 12), new THREE.MeshLambertMaterial({ color: "#F4FBFC", transparent: true, opacity: 0.75 }));
+  bubble.visible = false;
+  scene.add(bubble);
+  let bubbleAge = Infinity;
+
+  // Echo squeak: a ring round each pipe's mouth that lights up when a squeak's echo comes back from somewhere new
+  const echoRings = (["kitchen", "washer", "outfall"] as const).map((name) => {
+    const p = level.pipes[level.pipeIndex(name)];
+    const m = name === "outfall" ? p.samples[0] : p.samples[p.samples.length - 1];
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(PIPES.radius + 0.1, 0.16, 8, 32), new THREE.MeshBasicMaterial({ color: "#FFE7A0", transparent: true, opacity: 0, fog: false }));
+    ring.position.copy(b(m.pos.x, m.pos.y, m.pos.z));
+    ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir(m.tangent));
+    scene.add(ring);
+    return { name, ring };
+  });
+
+  /** Lay each pipe's water sheet, lifted where surges are. */
+  const layWater = (dt: number) => {
+    for (const w of waters) {
+      const pos = w.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+      let flow = 0;
+      for (let r = 0; r < w.rows; r++) {
+        const s = Math.min(w.pipe.length, r * 0.4);
+        const p = w.pipe.at(s);
+        const rad = PIPES.radius - PIPES.depth - level.levelAt(w.index, s) + 0.05;
+        flow += p.water;
+        for (let c = 0; c < ACROSS; c++) {
+          const a = THREE.MathUtils.degToRad(-SHEET + (2 * SHEET * c) / (ACROSS - 1));
+          const x = p.pos.x + rad * (-Math.cos(a) * p.up.x + Math.sin(a) * p.right.x);
+          const y = p.pos.y + rad * (-Math.cos(a) * p.up.y + Math.sin(a) * p.right.y);
+          const z = p.pos.z + rad * (-Math.cos(a) * p.up.z + Math.sin(a) * p.right.z);
+          pos.setXYZ(r * ACROSS + c, x, z, -y);
+        }
+      }
+      pos.needsUpdate = true;
+      w.tex.offset.y -= ((flow / w.rows) / 3) * dt; // streaks drift downstream at about the water's speed
+    }
+  };
+
+  // --- The chamber: brick walls (near ones drop away), the stub pipes with socks, the outfall, daylight ---
+  const c = CHAMBER, cw = c.maxX - c.minX, cd = c.maxY - c.minY;
+  const room = new THREE.Mesh(new THREE.BoxGeometry(cw, c.wall + 2, cd), new THREE.MeshLambertMaterial({ color: COLOURS.brick, side: THREE.BackSide }));
+  room.position.copy(b((c.minX + c.maxX) / 2, (c.minY + c.maxY) / 2, c.z + (c.wall - 2) / 2));
+  scene.add(room);
+  const hole = (x: number, y: number, z: number, normal: THREE.Vector3, r = PIPES.radius * 0.9) => {
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ color: "#14232A" }));
+    disc.position.copy(b(x, y, z)).add(normal.clone().multiplyScalar(0.02));
+    disc.lookAt(disc.position.clone().add(normal));
+    scene.add(disc);
+  };
+  const spoutEnd = level.pipes[level.pipeIndex("spout")].samples.at(-1)!;
+  hole(c.minX, spoutEnd.pos.y, spoutEnd.pos.z - 0.6, new THREE.Vector3(1, 0, 0));
+  hole(c.maxX, OUTFALL.y, c.z + 0.6, new THREE.Vector3(-1, 0, 0));
+  // The high ledge: a brick shelf along the south wall, above the gutter sock
+  {
+    const L = LEDGE, thick = 0.3;
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(L.maxX - L.minX, thick, L.maxY - L.minY), new THREE.MeshLambertMaterial({ color: new THREE.Color(COLOURS.brick).multiplyScalar(1.15) }));
+    shelf.position.copy(b((L.minX + L.maxX) / 2, (L.minY + L.maxY) / 2, L.z - thick / 2));
+    scene.add(shelf);
+  }
+  // Lost things, lying where they washed up (placeholder shapes until the art pass)
+  const lostMeshes = LOST.map((l) => {
+    const looks: Record<string, [THREE.BufferGeometry, string]> = {
+      razor: [new THREE.CylinderGeometry(0.28, 0.32, 0.5, 14), "#5B8FD6"],
+      teaspoon: [new THREE.CapsuleGeometry(0.12, 0.9, 4, 8).rotateZ(Math.PI / 2), "#C9D1D6"],
+      clip: [new THREE.TorusGeometry(0.3, 0.08, 6, 16), "#E77FB0"],
+      marble: [new THREE.SphereGeometry(0.28, 16, 12), "#4FB3A5"],
+    };
+    const [geo, colour] = looks[l.name];
+    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: colour, emissive: colour, emissiveIntensity: 0.45 }));
+    mesh.scale.setScalar(1.6);
+    if (l.ledge) {
+      mesh.position.copy(b((LEDGE.minX + LEDGE.maxX) / 2 + 0.9, LEDGE.minY + 0.5, LEDGE.z + 0.28));
+    } else {
+      const p = level.pipes[level.pipeIndex(l.pipe!)].at(l.s!);
+      const a = THREE.MathUtils.degToRad(l.angle!);
+      const out = p.up.clone().multiplyScalar(-Math.cos(a)).addScaledVector(p.right, Math.sin(a));
+      const at = p.pos.clone().addScaledVector(out, PIPES.radius - PIPES.depth - 0.2); // bobbing on the water, where the duck rides
+      mesh.position.copy(b(at.x, at.y, at.z));
+    }
+    scene.add(mesh);
+    return { name: l.name, mesh };
+  });
+
+  // The to-do list: a little note in the corner, ticked as goals are done
+  const note = document.createElement("div");
+  note.id = "todo";
+  Object.assign(note.style, {
+    position: "fixed", top: "12px", left: "12px", padding: "8px 12px", borderRadius: "8px", background: "rgba(255,248,236,0.88)",
+    font: "600 13px/1.45 system-ui, sans-serif", color: "#6b5546", pointerEvents: "none", userSelect: "none", whiteSpace: "pre",
+  });
+  document.body.appendChild(note);
+  let noteText = "";
+  const writeNote = () => {
+    const text = "Things to do\n" + level.goals().map((g) => `${g.done ? "☑" : "☐"} ${g.label}${g.count ? ` (${g.count})` : ""}`).join("\n");
+    if (text !== noteText) note.textContent = noteText = text;
+  };
+
+  // The loose sock: floats on the chamber water until it's pushed into the outfall's mouth
+  const looseSock = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 0.8, 4, 12), new THREE.MeshLambertMaterial({ color: COLOURS.sock }));
+  scene.add(looseSock);
+  const socks = DAMS.map((d) => {
+    const into = d.away > 0 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 0, 1); // Blender +y is three -z
+    // A stub, until it leads somewhere (the gutter's downpipe is narrower, tucked under the high ledge)
+    if (!level.pipes.some((p) => p.spec.name === d.name)) hole(d.x, d.y, c.z + 0.5, into, d.name === "gutter" ? 0.85 : PIPES.radius * 0.9);
+    const sock = new THREE.Mesh(new THREE.CapsuleGeometry(0.6, 1.1, 4, 12), new THREE.MeshLambertMaterial({ color: COLOURS.sock }));
+    sock.rotation.z = Math.PI / 2;
+    sock.position.copy(b(d.x, d.y, c.z + 0.5)).add(into.clone().multiplyScalar(0.25));
+    scene.add(sock);
+    return sock;
+  });
+  const outEnd = level.pipes[level.pipeIndex("outfall")].samples.at(-1)!;
+  const daylight = new THREE.Mesh(new THREE.CircleGeometry(PIPES.radius * 1.05, 32), new THREE.MeshBasicMaterial({ color: COLOURS.daylight, fog: false }));
+  daylight.position.copy(b(outEnd.pos.x, outEnd.pos.y, outEnd.pos.z));
+  daylight.lookAt(daylight.position.clone().sub(dir(outEnd.tangent)));
+  scene.add(daylight);
+
+  // The chamber's water: a grid lifted by the wave pool
+  const pool = new THREE.Mesh(
+    new THREE.PlaneGeometry(cw, cd, level.chamberWaves.nx, level.chamberWaves.ny).rotateX(-Math.PI / 2),
+    new THREE.MeshLambertMaterial({ vertexColors: true }),
+  );
+  pool.geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(pool.geometry.getAttribute("position").count * 3), 3));
+  const calm = new THREE.Color(PALETTE.water), crest = new THREE.Color("#FFFFFF"), trough = new THREE.Color("#4E9FB0"), tint = new THREE.Color();
+  pool.position.copy(b((c.minX + c.maxX) / 2, (c.minY + c.maxY) / 2, c.z));
+  scene.add(pool);
+  let poolVersion = -1;
+  const layPool = () => {
+    if (level.chamberWaves.version === poolVersion) return;
+    poolVersion = level.chamberWaves.version;
+    const pos = pool.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const col = pool.geometry.getAttribute("color") as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      // Plane local x = Blender x, local z = -Blender y (after the rotation)
+      const x = pos.getX(i) + (c.minX + c.maxX) / 2, y = -pos.getZ(i) + (c.minY + c.maxY) / 2;
+      const h = level.chamberWaves.heightAt(x, y);
+      pos.setY(i, h);
+      // Crests whiten and troughs darken, so the waves read from the camera's height
+      tint.copy(calm).lerp(h > 0 ? crest : trough, Math.min(1, Math.abs(h) * 1.6));
+      col.setXYZ(i, tint.r, tint.g, tint.b);
+    }
+    pos.needsUpdate = true;
+    col.needsUpdate = true;
+    pool.geometry.computeVertexNormals();
+  };
+
+  // --- The duck ---
+  const duck = new Duck(0.5);
+  scene.add(duck.object);
+  const basis = new THREE.Matrix4();
+
+  // --- Controls: arrows/WASD (up paddles on, left/right climbs the walls), space squeaks, R starts again ---
+  addEventListener("keydown", (e) => { if (e.code === "KeyR") level.restart(); else level.keyDown(e.code); });
+  addEventListener("keyup", (e) => level.keyUp(e.code));
+  const touch = new TouchStick(document.body, () => level.squeakAloud());
+  const pad = new GamepadInput(() => level.squeakAloud());
+  addEventListener("blur", () => { level.releaseAll(); touch.release(); });
+  addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") level.squeakAloud(); });
+  const hint = document.getElementById("hint");
+  if (hint) hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to paddle and climb the walls · Tap to squeak"
+    : "Up to paddle · Left/Right to climb the walls · Space to squeak · R to start again";
+
+  // --- The mixed camera ---
+  const cam = new THREE.PerspectiveCamera(PIPE_CAM.chaseFov, innerWidth / innerHeight, 0.05, 200);
+  const follow = new FollowCam(new THREE.Vector2(c.minX + 2, 0));
+  let kind: CamKind = "drop", blend = 1;
+  const from = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: PIPE_CAM.chaseFov };
+  const aim = new THREE.PerspectiveCamera(); // a camera, so lookAt points its -z (the view direction) at the target
+  const ease = (dt: number, secs: number) => (dt <= 0 ? 1 : 1 - Math.exp(-dt / secs));
+
+  // The chase camera's own state (Blender axes): how far back along the pipes it is, what it looks at, its up
+  const chase = { ready: false, lag: PIPE_CAM.behind, look: new THREE.Vector3(), up: new THREE.Vector3(0, 0, 1) };
+  /** A point on the pipes' centre line `back` units behind distance `s` along pipe `index`, walking back into feeder pipes (or straight out of the first). */
+  const behindOnLine = (index: number, s: number, back: number) => {
+    let pipe = level.pipes[index], at = s - back;
+    while (at < 0) {
+      const feeder = level.pipes.find((p) => p.spec.next === pipe.spec.name);
+      if (!feeder) return pipe.samples[0]; // a capped top end: the camera stops at the cap
+      pipe = feeder;
+      at += feeder.length;
+    }
+    return pipe.at(at);
+  };
+  /** A point on a pipe's centre line `ahead` units downstream of `s`, carrying straight on out of its end. */
+  const aheadOnLine = (index: number, s: number, ahead: number) => {
+    const pipe = level.pipes[index];
+    return pipe.at(Math.min(pipe.length - 0.2, s + ahead)); // never out of the mouth, where it would see the pipe from outside
+  };
+  const dropCam = { z: 0 };
+
+  /** Where the camera wants to be this frame for the current mode. */
+  const goal = (dt: number): { pos: THREE.Vector3; quat: THREE.Quaternion } => {
+    if (level.mode === "fall") {
+      // Above the falling duck, looking straight down the shaft, downstream at the top of the screen
+      const duckAt = level.pose().pos;
+      const want = Math.min(whirlZ + 2.5, duckAt.z + PIPE_CAM.dropAbove);
+      dropCam.z = kind !== "drop" || dt === 0 ? want : THREE.MathUtils.lerp(dropCam.z, want, ease(dt, PIPE_CAM.dropEase));
+      aim.position.copy(b(PLUGHOLE.x, PLUGHOLE.y, dropCam.z));
+      aim.up.copy(dir(landing.tangent.clone().setZ(0).normalize()));
+      aim.lookAt(b(PLUGHOLE.x, PLUGHOLE.y, landWater));
+      chase.ready = false;
+      return { pos: aim.position.clone(), quat: aim.quaternion.clone() };
+    }
+    if (level.mode === "pipe" || level.mode === "daylight") {
+      // Loose: lag behind along the pipe, a little more at speed, catching up slowly
+      const wantLag = PIPE_CAM.behind + PIPE_CAM.stretch * Math.abs(level.state().speed);
+      chase.lag = chase.ready ? THREE.MathUtils.lerp(chase.lag, wantLag, ease(dt, PIPE_CAM.ease)) : wantLag;
+      chase.lag = Math.min(PIPE_CAM.maxLag, chase.lag);
+      // Facing upstream (up the washing machine pipe), the camera hangs back downstream of the duck instead
+      const back = level.facing > 0 ? behindOnLine(level.pipe, level.s, chase.lag) : aheadOnLine(level.pipe, level.s, chase.lag);
+      const pipe = level.current;
+      const ahead = pipe.at(clamp(level.s + PIPE_CAM.ahead * level.facing, 0, pipe.length));
+      const lookWant = ahead.pos.clone().addScaledVector(ahead.up, -0.6).lerp(level.pose().pos, PIPE_CAM.watch);
+      if (chase.ready) {
+        chase.look.lerp(lookWant, ease(dt, PIPE_CAM.lookEase));
+        chase.up.lerp(back.up, ease(dt, PIPE_CAM.upEase)).normalize();
+      } else {
+        chase.look.copy(lookWant);
+        chase.up.copy(back.up);
+      }
+      chase.ready = true;
+      const pos = back.pos.clone().addScaledVector(chase.up, PIPE_CAM.above);
+      aim.position.copy(b(pos.x, pos.y, pos.z));
+      aim.up.copy(dir(chase.up));
+      aim.lookAt(b(chase.look.x, chase.look.y, chase.look.z));
+      return { pos: aim.position.clone(), quat: aim.quaternion.clone() };
+    }
+    chase.ready = false;
+    const s = level.chamberSim;
+    if (level.mode === "chamber") follow.update(dt, s.pos, s.vel);
+    else follow.snap(new THREE.Vector2(level.air.pos.x, level.air.pos.y).add(new THREE.Vector2(level.air.vel.x, level.air.vel.y).multiplyScalar(0.3)));
+    const target = b(follow.focus.x, follow.focus.y, c.z + level.flood);
+    aim.position.copy(target).add(offset);
+    aim.up.set(0, 1, 0);
+    aim.lookAt(target);
+    return { pos: aim.position.clone(), quat: aim.quaternion.clone() };
+  };
+
+  const placeCamera = (dt: number) => {
+    const want: CamKind = level.mode === "fall" ? "drop" : level.mode === "pipe" || level.mode === "daylight" ? "chase" : "fixed";
+    const g = goal(dt);
+    if (want !== kind) {
+      // Start a blend from wherever the camera is now (a restart jumps straight to the drop)
+      blend = want === "drop" ? 1 : 0;
+      kind = want;
+      from.pos.copy(cam.position);
+      from.quat.copy(cam.quaternion);
+      from.fov = cam.fov;
+    }
+    const fov = kind === "fixed" ? PIPE_CAM.fixedFov : PIPE_CAM.chaseFov;
+    if (blend < 1) {
+      blend = Math.min(1, blend + dt / PIPE_CAM.blend);
+      const e = THREE.MathUtils.smootherstep(blend, 0, 1);
+      cam.position.lerpVectors(from.pos, g.pos, e);
+      cam.quaternion.slerpQuaternions(from.quat, g.quat, e);
+      cam.fov = THREE.MathUtils.lerp(from.fov, fov, e);
+    } else {
+      cam.position.copy(g.pos);
+      cam.quaternion.copy(g.quat);
+      cam.fov = fov;
+    }
+    cam.updateProjectionMatrix();
+    lamp.position.copy(cam.position);
+  };
+
+  const update = (dt: number) => {
+    pad.poll();
+    const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
+    level.setStick(stick.x, stick.y);
+    level.step(dt);
+    layWater(dt);
+    layPool();
+    whirl.rotation.y -= 2.5 * dt; // the whirlpool keeps turning overhead
+    DAMS.forEach((_, i) => { socks[i].visible = !level.dams[i].popped; });
+    pool.position.y = c.z + level.flood;
+    for (const { name, mesh } of lostMeshes) {
+      mesh.visible = !level.found.has(name);
+      mesh.rotation.y += dt * 1.5; // a slow turn, so they catch the eye
+    }
+    writeNote();
+    // The burp's bubble rushes up the kitchen pipe
+    if (level.burped) bubbleAge = 0;
+    bubbleAge += dt;
+    bubble.visible = bubbleAge < PIPES.burpTime;
+    if (bubble.visible) {
+      const p = kitchenPipe.at(Math.max(0, ventS - PIPES.burpSpeed * bubbleAge));
+      bubble.position.copy(b(p.pos.x, p.pos.y, p.pos.z));
+    }
+    // Echoes: rings at the mouths of pipes leading somewhere new pulse, fading out
+    const lit = level.state().echo;
+    const fade = 1 - Math.min(1, level.echo.age / PIPES.echoTime);
+    for (const { name, ring } of echoRings) {
+      const on = lit.includes(name);
+      (ring.material as THREE.MeshBasicMaterial).opacity = on ? fade * (0.6 + 0.4 * Math.sin(level.echo.age * 12)) : 0;
+      ring.scale.setScalar(on ? 1 + 0.15 * (1 - fade) : 1);
+    }
+    const sk = level.sock;
+    looseSock.position.copy(b(sk.pos.x, sk.pos.y, level.chamberWaterZ(sk.pos.x, sk.pos.y) + 0.05));
+    // Lies across its way of travel; plugged, it's wedged upright-ish in the mouth
+    looseSock.rotation.set(sk.plugged ? 0.4 : 0, sk.plugged ? Math.PI / 2 : Math.atan2(sk.vel.x, -sk.vel.y) || 0.6, Math.PI / 2);
+    // The duck: sat on the water, upright to it, beak along the flow
+    const { pos, forward, up } = level.pose();
+    const t = level.t;
+    const sq = level.squeak > 0 ? Math.sin(level.squeak * Math.PI) : 0;
+    const flying = level.mode === "air" || level.mode === "fall";
+    const surfing = level.mode === "pipe" ? !!level.surfing : level.chamberSim.surfing;
+    duck.object.rotation.set(0, 0, 0);
+    duck.setPose({
+      squash: 1 - 0.18 * sq + 0.03 * Math.sin(t * 2.1),
+      beak_open: 26 * sq + (flying ? 20 : 0),
+      eyes: flying ? "wide" : surfing || sq > 0.3 || level.mode === "ledge" ? "happy" : "open",
+      head_pitch: -10 * sq,
+      tail_lift: 12 * sq + (surfing ? 15 : 0),
+      lean: surfing ? 8 : 3,
+      wing_flap: flying ? 55 : surfing ? 25 + 10 * Math.sin(t * 12) : 22 * sq,
+      turn: level.mode === "chamber" ? THREE.MathUtils.radToDeg(level.chamberSim.heading) : 0,
+    });
+    if (level.mode !== "chamber") {
+      const f = dir(forward).normalize(), u = dir(up);
+      u.addScaledVector(f, -u.dot(f)).normalize();
+      basis.makeBasis(f, u, new THREE.Vector3().crossVectors(f, u));
+      duck.object.quaternion.setFromRotationMatrix(basis);
+    }
+    duck.object.position.copy(b(pos.x, pos.y, pos.z - 0.06));
+    placeCamera(dt);
+  };
+
+  placeCamera(0);
+  return { camera: cam, update, hooks: { level, camera: () => ({ kind, blend }) } };
+}
+
+function clamp(x: number, lo: number, hi: number) { return Math.min(Math.max(x, lo), hi); }
+
+/** Points across a pipe's water sheet, and how far up each wall it reaches (degrees from the bottom). */
+const ACROSS = 9;
+const SHEET = 72;
+
+/** Pale streaks on the water that drift downstream, so the flow shows. */
+function makeStripeTexture(): THREE.CanvasTexture {
+  const cv = document.createElement("canvas");
+  cv.width = 16; cv.height = 64;
+  const g = cv.getContext("2d")!;
+  g.fillStyle = "#FFFFFF";
+  g.fillRect(0, 0, 16, 64);
+  g.fillStyle = "#D3EEF2";
+  for (const [x, y, h] of [[2, 4, 10], [9, 20, 14], [5, 40, 8], [12, 50, 10], [1, 28, 6]]) g.fillRect(x, y, 3, h);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** A spiral of pale streaks for the whirlpool's water. */
+function makeSwirlTexture(): THREE.CanvasTexture {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 128;
+  const g = cv.getContext("2d")!;
+  g.fillStyle = "#FFFFFF";
+  g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = "#CFEFF4";
+  g.lineWidth = 5;
+  for (let arm = 0; arm < 5; arm++) {
+    g.beginPath();
+    for (let i = 0; i <= 40; i++) {
+      const r = 8 + i * 1.4, a = (arm * 2 * Math.PI) / 5 + i * 0.09;
+      const x = 64 + r * Math.cos(a), y = 64 + r * Math.sin(a);
+      if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
