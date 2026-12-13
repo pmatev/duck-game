@@ -15,6 +15,7 @@ import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { FLOAT, Float } from "./float";
 import { GamepadInput, TouchStick } from "./input";
 import { loadCast, makeCharacter, type CastName } from "./cast";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "bath";
@@ -34,8 +35,9 @@ scene.background = new THREE.Color("#F0E2CF");
 const b = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
 
 await loadDuckModel(import.meta.env.BASE_URL + "models/duck.glb");
-const showCast = view === "cast" || params.has("cast");
-if (showCast) await loadCast(import.meta.env.BASE_URL + "models/npcs/", params.get("face") === "drawn");
+const showCast = view === "cast" || view === "faces" || params.has("cast");
+if (showCast) await loadCast(import.meta.env.BASE_URL + "models/npcs/");
+const drawnFaces = params.get("face") === "drawn";
 
 let camera: THREE.Camera;
 let update: (dt: number) => void = () => {};
@@ -48,6 +50,8 @@ if (view === "poses") {
   camera = setupPoseSheet();
 } else if (view === "cast") {
   camera = setupCastLineup();
+} else if (view === "faces") {
+  camera = setupFaceCompare();
 } else {
   camera = setupBath();
 }
@@ -98,7 +102,7 @@ function setupPoseSheet(): THREE.Camera {
 
 /** Blender-style placement for an NPC: position in metres (Blender axes), turn in degrees (0 faces the front of the room). */
 function placeNpc(name: CastName, x: number, y: number, turn = 0): THREE.Object3D {
-  const npc = makeCharacter(name);
+  const npc = makeCharacter(name, drawnFaces);
   npc.position.copy(b(x * 10, y * 10, 0));
   npc.rotation.y = THREE.MathUtils.degToRad(turn);
   scene.add(npc);
@@ -136,6 +140,48 @@ function setupCastLineup(): THREE.Camera {
   const target = focus ? b(focus[1] * 10, 0, 9) : b(19, 0, 7.5);
   cam.position.copy(target).add(focus ? b(4, -48, 14) : b(5, -68, 22));
   cam.lookAt(target);
+  addOrbit(cam, target);
+  return cam;
+}
+
+/** Drag to turn the camera round the target, scroll or pinch to zoom, right-drag to pan (inspection views only). */
+function addOrbit(cam: THREE.PerspectiveCamera, target: THREE.Vector3) {
+  if (params.has("test")) return; // play tests need a fixed camera
+  const controls = new OrbitControls(cam, renderer.domElement);
+  controls.target.copy(target);
+  controls.enableDamping = true;
+  controls.maxPolarAngle = Math.PI / 2 - 0.02; // stay above the floor
+  controls.minDistance = 4;
+  controls.maxDistance = 200;
+  controls.update();
+  update = () => controls.update();
+  const hint = document.getElementById("hint");
+  if (hint) hint.textContent = "Drag to turn · Scroll to zoom · Right-drag to pan";
+}
+
+/** Two copies of one character side by side: modelled face (left) and drawn face (right). ?view=faces&who=dad */
+function setupFaceCompare(): THREE.Camera {
+  scene.background = new THREE.Color("#F3E6D6");
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 120), flatMaterial("studio"));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+  scene.add(makeSun(20, b(0, 0, 0), 60));
+  const who = (params.get("who") ?? "dad") as CastName;
+  for (const [x, drawn] of [[-5, false], [5, true]] as const) {
+    const npc = makeCharacter(who, drawn);
+    npc.position.copy(b(x, 0, 0));
+    scene.add(npc);
+    const spot = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 0.02, 64), flatMaterial("spot"));
+    spot.position.copy(b(x, 0, 0.005));
+    spot.receiveShadow = true;
+    scene.add(spot);
+  }
+  const cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.5, 400);
+  const target = b(0, 0, 10);
+  cam.position.copy(target).add(b(0, -58, 6));
+  cam.lookAt(target);
+  addOrbit(cam, target);
   return cam;
 }
 

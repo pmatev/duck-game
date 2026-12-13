@@ -18,11 +18,10 @@ export type CastName = (typeof CAST_NAMES)[number];
 const UNITS_PER_METRE = 10;
 
 const templates = new Map<CastName, THREE.Group>();
-let drawn = false;
+const hidden = new THREE.MeshBasicMaterial({ visible: false });
 
-/** Load every NPC model once, swapping in the cel shader by material name. With `drawnFaces`, the modelled eyes, brows and mouth are hidden and faces are painted on where a character has one. */
-export async function loadCast(base = "models/npcs/", drawnFaces = false): Promise<void> {
-  drawn = drawnFaces;
+/** Load every NPC model once, swapping in the cel shader by material name. */
+export async function loadCast(base = "models/npcs/"): Promise<void> {
   const loader = new GLTFLoader();
   const shared = new Map<string, THREE.Material>();
   await Promise.all(CAST_NAMES.map(async (name) => {
@@ -32,12 +31,7 @@ export async function loadCast(base = "models/npcs/", drawnFaces = false): Promi
       if (!mesh.isMesh) return;
       const swap = (m: THREE.Material) => {
         const key = m.name as PaletteKey;
-        if (!shared.has(key)) {
-          const m = celMaterial(key);
-          if (drawnFaces && (key === "ink" || key === "inkBrow")) m.visible = false;
-          shared.set(key, m);
-        }
-        return shared.get(key)!;
+        return shared.get(key) ?? shared.set(key, celMaterial(key)).get(key)!;
       };
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
       mesh.castShadow = true;
@@ -46,15 +40,26 @@ export async function loadCast(base = "models/npcs/", drawnFaces = false): Promi
   }));
 }
 
-/** A new copy of one character, scaled to game units, standing on its origin and facing the camera (-Y in Blender terms). */
-export function makeCharacter(name: CastName): THREE.Object3D {
+/**
+ * A new copy of one character, scaled to game units, standing on its origin and facing the camera (-Y in Blender terms).
+ * With `drawnFace`, this copy hides its modelled eyes, brows and mouth and wears a painted face instead (where it has one).
+ */
+export function makeCharacter(name: CastName, drawnFace = false): THREE.Object3D {
   const t = templates.get(name);
   if (!t) throw new Error("Call loadCast() first");
   const holder = new THREE.Group();
   const model = t.clone();
   model.scale.setScalar(UNITS_PER_METRE);
-  const face = drawn ? makeDrawnFace(name) : null;
-  if (face) model.add(face);
+  const face = drawnFace ? makeDrawnFace(name) : null;
+  if (face) {
+    model.add(face);
+    model.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const swap = (m: THREE.Material) => (m.name === "cel-ink" || m.name === "cel-inkBrow" ? hidden : m);
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
+    });
+  }
   holder.add(model);
   holder.name = name;
   return holder;

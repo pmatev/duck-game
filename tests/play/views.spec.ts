@@ -32,6 +32,14 @@ test.describe("looks", () => {
     });
   });
 
+  test.describe("face comparison", () => {
+    test.use({ query: "view=faces" });
+    test("shows Dad with a modelled face and a drawn face side by side", async ({ game, page }) => {
+      await game.step(1);
+      await expect(page.locator("canvas")).toHaveScreenshot("faces-compare.png", { mask: [page.locator("#hint")] });
+    });
+  });
+
   test.describe("NPCs in the bathroom", () => {
     test.use({ query: "cast&zoom=4.5" });
     test("the family stands around the tub and the duck still paddles", async ({ game, page }) => {
