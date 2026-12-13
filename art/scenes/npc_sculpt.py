@@ -405,34 +405,37 @@ def grandma(S):
 
 def biscuit(S):
     """Biscuit: a friendly mid-size dog, 60 cm at the shoulder: deep chest, tucked waist, strong hind
-    legs with a bend at the hock, floppy ears, cream muzzle, chest and paws."""
-    # Torso: one continuous shape, deep at the chest, tucked up at the waist, rounding over the hips
-    S.loft("dogCoat", [(-0.38, 0.5, 0.08, 0.09), (-0.33, 0.485, 0.125, 0.145), (-0.22, 0.47, 0.155, 0.175),
-                       (-0.1, 0.48, 0.15, 0.155), (0.02, 0.5, 0.13, 0.12), (0.13, 0.51, 0.125, 0.11),
-                       (0.24, 0.51, 0.135, 0.12), (0.32, 0.52, 0.115, 0.1), (0.37, 0.53, 0.06, 0.06)])
-    S.limb("dogCoat", [(0, -0.28, 0.53), (0, -0.4, 0.63)], [0.1, 0.095])                      # neck
+    legs with a bend at the hock, floppy ears, cream muzzle, chest and socks.
+    Body and limbs are swept shapes (shaped cross-sections along curved spines), not balls."""
+    S.smooth = 20
+    # Torso, back to front: rump, tucked waist, deep chest hanging low, up into the shoulders
+    S.sweep("dogCoat", [(0, 0.4, 0.53), (0, 0.3, 0.515), (0, 0.15, 0.505), (0, 0.0, 0.495), (0, -0.15, 0.49), (0, -0.28, 0.51), (0, -0.36, 0.54)],
+            w=[0.05, 0.12, 0.115, 0.12, 0.145, 0.125, 0.085], h=[0.05, 0.11, 0.095, 0.11, 0.15, 0.14, 0.09],
+            off=[0.0, 0.0, 0.012, 0.0, -0.035, -0.02, 0.0], n=2.5)
+    S.sweep("dogCoat", [(0, -0.3, 0.53), (0, -0.37, 0.59), (0, -0.42, 0.65)], w=[0.1, 0.09, 0.085], h=[0.1, 0.09, 0.085], n=2.3)   # neck
     for s in (-1, 1):
         x = s * 0.095
-        # Front legs: shoulder down to a straight foreleg
-        S.limb("dogCoat", [(x, -0.21, 0.46), (x, -0.22, 0.3), (x, -0.23, 0.16), (x, -0.235, 0.07)], [0.075, 0.058, 0.05, 0.05])
-        S.limb("cream", [(x, -0.233, 0.11), (x, -0.237, 0.05), (x, -0.275, 0.035)], [0.053, 0.054, 0.046])   # cream sock and paw
-        # Hind legs: a big thigh, a bend at the knee and the hock, then the foot
-        # (knee points forward, hock points back, like a real dog's)
-        # One smooth tapering leg: a broad thigh blending out of the hip, slimming to the hock
-        S.limb("dogCoat", [(s * 0.095, 0.24, 0.48), (s * 0.1, 0.215, 0.38), (s * 0.1, 0.2, 0.29), (s * 0.1, 0.27, 0.17), (s * 0.1, 0.29, 0.12), (s * 0.1, 0.285, 0.06)],
-               [0.09, 0.08, 0.06, 0.045, 0.042, 0.044])
-        S.limb("cream", [(s * 0.1, 0.286, 0.1), (s * 0.1, 0.285, 0.045), (s * 0.1, 0.245, 0.035)], [0.046, 0.049, 0.043])
-    S.limb("dogCoat", [(0, 0.34, 0.55), (0, 0.44, 0.63), (0, 0.5, 0.74)], [0.045, 0.035, 0.022])  # tail, up and happy
-    S.blob("cream", (0, -0.33, 0.44), (0.1, 0.075, 0.13), fuse=False)                        # chest
+        # Front leg: shoulder into a straight, slightly squared foreleg, with a cream sock and a flat paw
+        S.sweep("dogCoat", [(x, -0.2, 0.46), (x, -0.22, 0.3), (x, -0.23, 0.16), (x, -0.235, 0.1)], w=[0.065, 0.05, 0.044, 0.043], h=[0.08, 0.055, 0.045, 0.044], n=2.5)
+        S.sweep("cream", [(x, -0.235, 0.125), (x, -0.237, 0.05)], w=[0.046, 0.048], h=[0.047, 0.049], n=2.5, fuse=False)
+        S.sweep("cream", [(x, -0.2, 0.03), (x, -0.25, 0.03), (x, -0.295, 0.026)], w=[0.045, 0.05, 0.034], h=[0.03, 0.03, 0.017], n=2.6, fuse=False)
+        # Hind leg: a broad, flat thigh plate off the rump down to a forward knee, the shin back to the hock, then the foot
+        x = s * 0.105
+        S.sweep("dogCoat", [(s * 0.095, 0.27, 0.5), (x, 0.225, 0.39), (x, 0.2, 0.29)], w=[0.06, 0.065, 0.05], h=[0.1, 0.095, 0.055], n=2.4)
+        S.sweep("dogCoat", [(x, 0.2, 0.3), (x, 0.265, 0.18), (x, 0.29, 0.13), (x, 0.285, 0.09)], w=[0.05, 0.041, 0.04, 0.04], h=[0.055, 0.042, 0.038, 0.04], n=2.5)
+        S.sweep("cream", [(x, 0.285, 0.115), (x, 0.285, 0.05)], w=[0.042, 0.044], h=[0.043, 0.045], n=2.5, fuse=False)
+        S.sweep("cream", [(x, 0.32, 0.03), (x, 0.27, 0.03), (x, 0.23, 0.026)], w=[0.04, 0.046, 0.032], h=[0.028, 0.028, 0.016], n=2.6, fuse=False)
+    S.sweep("dogCoat", [(0, 0.38, 0.55), (0, 0.44, 0.63), (0, 0.5, 0.74)], w=[0.04, 0.032, 0.016], h=[0.04, 0.032, 0.016], n=2.0)  # tail, up and happy
+    S.sweep("cream", [(0, -0.33, 0.52), (0, -0.37, 0.43), (0, -0.33, 0.33)], w=[0.06, 0.08, 0.05], h=[0.03, 0.035, 0.02], n=2.4, fuse=False)  # chest
     head_c, head_r = (0, -0.46, 0.67), (0.16, 0.15, 0.15)
     S.blob("dogCoat", head_c, head_r, fuse=False, seg=64)
-    S.blob("cream", (0, -0.6, 0.615), (0.085, 0.12, 0.07), fuse=False, seg=48)                                    # muzzle, a little longer
+    S.sweep("cream", [(0, -0.52, 0.625), (0, -0.6, 0.615), (0, -0.68, 0.62)], w=[0.085, 0.085, 0.06], h=[0.07, 0.068, 0.05], n=2.6, fuse=False)  # muzzle
     S.blob("eye", (0, -0.715, 0.645), (0.033, 0.024, 0.025), fuse=False)                                          # nose
     S.limb("eye", [(-0.03, -0.69, 0.575), (0, -0.703, 0.567), (0.03, -0.69, 0.575)], [0.005, 0.006, 0.005], fuse=False)  # mouth
     for s in (-1, 1):
         # Floppy ears: a narrow fold at the top of the head widening into a soft lobe that hangs against the cheek
-        S.limb("dogCoat", [(s * 0.12, -0.44, 0.77), (s * 0.155, -0.445, 0.73), (s * 0.17, -0.44, 0.66), (s * 0.165, -0.43, 0.58), (s * 0.155, -0.425, 0.54)],
-               [0.022, 0.04, 0.055, 0.055, 0.035], fuse=False, squash=(0.45, 1.0, 1.0))
+        S.sweep("dogCoat", [(s * 0.12, -0.44, 0.78), (s * 0.155, -0.445, 0.72), (s * 0.17, -0.44, 0.64), (s * 0.165, -0.43, 0.56)],
+                w=[0.012, 0.02, 0.024, 0.016], h=[0.025, 0.045, 0.055, 0.03], n=2.2, fuse=False)
         e = on_front(head_c, head_r, s * 0.075, 0.71)
         S.blob("ink", e + Vector((0, 0.004, 0)), (0.022, 0.012, 0.03), rot=(0, 0, s * 25), fuse=False)
     S.ring("teal", (0, -0.36, 0.56), 0.12, 0.022, rot=(65, 0, 0))                                                 # collar
