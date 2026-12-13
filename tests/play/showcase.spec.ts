@@ -87,6 +87,20 @@ test.describe("showcase", () => {
     ]);
   });
 
+  test("tug the plug chain, get swirled round, then paddle out", async ({ game }) => {
+    const right = await game.keysToward(1, 0), left = await game.keysToward(-1, 0), up = await game.keysToward(0, 1);
+    const b = await game.bounds();
+    await game.teleport(b.maxX - 3.5, -1.5, 0);
+    await game.play([
+      { seconds: 0.4 },
+      { hold: right, seconds: 1.8 }, // paddle into the far end by the chain: the plug comes out
+      { hold: up, seconds: 0.7 }, // out into the middle
+      { seconds: 4.5 }, // let go: the swirl carries the duck round and in, turning it
+      { hold: left, seconds: 2.5 }, // paddle out of it
+      { seconds: 1.5 },
+    ]);
+  });
+
   test("paddle, stop dead, freeze, then turn round", async ({ game }) => {
     await game.play([
       { seconds: 0.5 },

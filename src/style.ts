@@ -36,6 +36,8 @@ export const PALETTE = {
   chrome: "#CFDDE6",
   hotTap: "#E8796B",
   coldTap: "#6FA8DC",
+  /** The bath plug (dark rubber). */
+  plug: "#4B4A57",
   studio: "#F3E6D6",
   spot: "#EADACB",
   // NPCs (art/scenes/export_npcs.py; look sheets in the NPC visual design doc)

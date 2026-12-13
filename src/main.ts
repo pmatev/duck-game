@@ -27,6 +27,8 @@ import { Waves } from "./waves";
 import { FrameTimer } from "./fps";
 import { Tap } from "./tap";
 import { TapView } from "./tapView";
+import { Whirlpool } from "./whirlpool";
+import { WhirlView } from "./whirlView";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "bath";
@@ -78,6 +80,7 @@ function tick(dt: number) {
 }
 let waves: Waves | undefined;
 let tap: Tap | undefined;
+let whirl: Whirlpool | undefined;
 
 if (view === "poses") {
   camera = setupPoseSheet();
@@ -318,10 +321,13 @@ function setupBath(): THREE.Camera {
   // The tap: bump a handle at the tap end to turn it on, and its current carries things down the tub
   const tp = (tap = new Tap(TUB_WATER));
   const tapView = new TapView(scene, b, tp, TUB_WATER.z, (x, y) => shownSwell(wv.heightAt(x, y), x, y));
-  /** All the water's flow at (x, y): the big waves plus the tap's current. */
+  // The plug: bump the far end by its chain to pull it, and the water swirls round the plug hole for a while
+  const wp = (whirl = new Whirlpool(TUB_WATER));
+  const whirlView = new WhirlView(scene, b, wp, TUB_WATER.z, (x, y) => shownSwell(wv.heightAt(x, y), x, y));
+  /** All the water's flow at (x, y): the big waves, the tap's current and the whirlpool. */
   const flowAt = (x: number, y: number) => {
-    const f = wv.flowAt(x, y), c = tp.flowAt(x, y);
-    return { flowX: f.flowX + c.x, flowY: f.flowY + c.y };
+    const f = wv.flowAt(x, y), c = tp.flowAt(x, y), sw = wp.flowAt(x, y);
+    return { flowX: f.flowX + c.x + sw.x, flowY: f.flowY + c.y + sw.y };
   };
   const fm = (foam = new Foam(TUB_WATER, 7, s.pos, undefined, foamOptions(look)));
   const foamView = (foamDraw = makeFoamView(look, { scene, renderer, b, foam: fm, z: TUB_WATER.z, rise: (x, y) => shownSwell(wv.heightAt(x, y), x, y) }));
@@ -338,11 +344,16 @@ function setupBath(): THREE.Camera {
     pad.poll();
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
     s.setStick(stick.x, stick.y);
-    const here = wv.sample(s.pos.x, s.pos.y), current = tp.flowAt(s.pos.x, s.pos.y);
-    s.step(dt, { ...here, flowX: here.flowX + current.x, flowY: here.flowY + current.y, waveFlowX: here.flowX, waveFlowY: here.flowY });
-    if (s.hit) tp.bumped(s.hit.axis, s.hit.away, s.hit.along, s.hit.strength);
+    const here = wv.sample(s.pos.x, s.pos.y), current = tp.flowAt(s.pos.x, s.pos.y), swirl = wp.flowAt(s.pos.x, s.pos.y);
+    s.step(dt, {
+      ...here, flowX: here.flowX + current.x + swirl.x, flowY: here.flowY + current.y + swirl.y,
+      waveFlowX: here.flowX, waveFlowY: here.flowY, swirlX: swirl.x, swirlY: swirl.y, spin: wp.spinAt(s.pos.x, s.pos.y),
+    });
+    if (s.hit) { tp.bumped(s.hit.axis, s.hit.away, s.hit.along, s.hit.strength); wp.bumped(s.hit.axis, s.hit.away, s.hit.along, s.hit.strength); }
     tp.step(dt, flowAt);
+    wp.step(dt, flowAt);
     tapView.update(s.t);
+    whirlView.update(s.t);
     fm.step(dt, { x: s.pos.x, y: s.pos.y, vx: s.vel.x, vy: s.vel.y }, flowAt);
     foamView.update();
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
@@ -461,6 +472,12 @@ if (params.has("test")) {
       if (toggle) { tap.toggle(); update(0); }
       return { on: tap.on, level: tap.level, spoutX: tap.spoutX, bubbles: tap.bubbles.length, bubbleMaxX: Math.max(-Infinity, ...tap.bubbles.map((p) => p.x)) };
     },
+    /** The plug and whirlpool: plug out or in, seconds left, how hard it swirls, where. Pass `tug` to pull the plug (`full`: already swirling hard). */
+    whirl(tug = false, full = false) {
+      if (!whirl) return null;
+      if (tug) { whirl.tug(); if (full) whirl.level = 1; update(0); }
+      return { plugOut: whirl.plugOut, out: whirl.out, level: whirl.level, x: whirl.x, y: whirl.y, motes: whirl.motes.length };
+    },
     /** The tap's current at (x, y) (units/s). */
     currentAt(x: number, y: number) { return tap?.flowAt(x, y) ?? { x: 0, y: 0 }; },
     /** Tallest big wave anywhere in the tub (units; 0 = calm). */
@@ -482,6 +499,7 @@ if (params.has("test")) {
       water?.reset();
       waves?.reset();
       tap?.reset();
+      whirl?.reset();
       update(0);
       return game.step(0);
     },

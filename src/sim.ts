@@ -91,6 +91,12 @@ export const TUNING = {
   surfGrace: 0.2,
   /** Slowest flow (units/s) that still tells which way a wave is rolling. */
   surfFlow: 0.1,
+  /**
+   * Slingshot: when a paddling duck leaves a swirl, the swirl's push along its beak that it loses
+   * stays with it as a glide that dies away at coastDrag per second, so it shoots off rather than slowing
+   * as the water does.
+   */
+  coastDrag: 0.6,
 };
 /** Stick tilts shorter than this (0..1) are ignored. */
 export const STICK_DEAD_ZONE = 0.15;
@@ -136,6 +142,9 @@ export class DuckSim {
   caught = false;
   /** Seconds the surfing duck has spent behind the crest. */
   private onBack = 0;
+  /** The swirl's flow under the duck last step, and the glide it handed over (see TUNING.coastDrag). */
+  private readonly swirl = new THREE.Vector2();
+  readonly coast = new THREE.Vector2();
   /** Seconds before the duck can catch a wave again after a side ended its ride. */
   private surfBlocked = 0;
   /** Seconds since the duck stopped paddling and came to rest on the water (drifting with it still counts). */
@@ -184,10 +193,25 @@ export class DuckSim {
    * `flow` may also carry the big waves' own height, slope and flow (waveFlowX/Y, when currents are added to
    * flowX/Y): surfing rides the waves, not the currents.
    */
-  step(dt: number, flow?: { flowX: number; flowY: number; height?: number; slopeX?: number; slopeY?: number; waveFlowX?: number; waveFlowY?: number }) {
+  step(dt: number, flow?: {
+    flowX: number; flowY: number; height?: number; slopeX?: number; slopeY?: number; waveFlowX?: number; waveFlowY?: number;
+    /** The part of flowX/Y that is a swirl (see TUNING.coastDrag), and how fast the water turns floating things (radians/s, anticlockwise). */
+    swirlX?: number; swirlY?: number; spin?: number;
+  }) {
     dt = Math.min(Math.max(dt, 0), MAX_DT);
     const prevFlow = this.flow.clone();
-    this.flow.set(flow?.flowX ?? 0, flow?.flowY ?? 0);
+    // Slingshot: swirl speed lost while paddling stays with the duck as a glide
+    const swirl = new THREE.Vector2(flow?.swirlX ?? 0, flow?.swirlY ?? 0);
+    if (!this.resting) {
+      // The swirl's push along the beak that the duck loses as it leaves stays with it (the keel stops any sideways slide)
+      const ahead = new THREE.Vector2(Math.cos(this.heading), Math.sin(this.heading));
+      // (only as the swirl weakens under it, so turning round inside the swirl gives no boost)
+      const lost = Math.min(this.swirl.dot(ahead) - Math.max(0, swirl.dot(ahead)), this.swirl.length() - swirl.length());
+      if (lost > 0 && this.swirl.dot(ahead) > 0) this.coast.addScaledVector(ahead, lost);
+    }
+    this.coast.multiplyScalar(Math.exp(-TUNING.coastDrag * dt));
+    this.swirl.copy(swirl);
+    this.flow.set(flow?.flowX ?? 0, flow?.flowY ?? 0).add(this.coast);
     // Drag can only follow changing water so closely: allow for that lag when deciding the duck has come to rest
     const flowLag = dt > 0 ? (1.5 * this.flow.distanceTo(prevFlow)) / dt / TUNING.settle : 0;
     this.t += dt;
@@ -229,7 +253,10 @@ export class DuckSim {
       this.dragTowardsFlow(Math.exp(-TUNING.settle * dt));
       if (this.vel.distanceTo(this.flow) < STOP_SPEED + flowLag) this.resting = true;
       // At rest it moves only as the water does, however the water changes or nudges it against a side
-      if (this.resting) this.vel.copy(this.flow);
+      if (this.resting) {
+        this.vel.copy(this.flow);
+        this.heading += (flow?.spin ?? 0) * dt; // a swirl turns a floating toy round as it carries it
+      }
       this.paddle = Math.max(0, this.paddle - 5 * dt);
       // Resting on the water counts as frozen, even while a wave or current carries the duck: a drifting toy looks innocent
       this.stillFor = this.resting ? this.stillFor + dt : 0;
@@ -349,6 +376,8 @@ export class DuckSim {
     this.stillFor = 0;
     this.resting = false;
     this.flow.set(0, 0);
+    this.swirl.set(0, 0);
+    this.coast.set(0, 0);
     this.runUp = this.release = this.offPace = this.onBack = 0;
     this.surfing = this.caught = false;
     this.surfBlocked = 0;
