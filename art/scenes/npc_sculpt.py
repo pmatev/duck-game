@@ -71,6 +71,29 @@ class Sculpt:
             o.modifiers.new("sub", "SUBSURF").levels = subdiv
         return self._take(o, key, fuse)
 
+    def loft(self, key, stations, fuse=True, segs=32):
+        """A smooth tube along Y through elliptical cross-sections [(y, z, half_width, half_height), ...]
+        (for animal bodies: one continuous torso instead of overlapping balls). Ends are capped."""
+        verts, faces = [], []
+        for y, z, w, h in stations:
+            for i in range(segs):
+                a = 2 * math.pi * i / segs
+                verts.append((w * math.cos(a), y, z + h * math.sin(a)))
+        n = len(stations)
+        for k in range(n - 1):
+            for i in range(segs):
+                j = (i + 1) % segs
+                faces.append((k * segs + i, k * segs + j, (k + 1) * segs + j, (k + 1) * segs + i))
+        for k, rev in ((0, True), (n - 1, False)):
+            ring = [k * segs + i for i in range(segs)]
+            faces.append(tuple(reversed(ring)) if rev else tuple(ring))
+        me = bpy.data.meshes.new("loft")
+        me.from_pydata(verts, [], faces)
+        o = bpy.data.objects.new("loft", me)
+        bpy.context.collection.objects.link(o)
+        o.modifiers.new("sub", "SUBSURF").levels = 2
+        return self._take(o, key, fuse)
+
     def ring(self, key, c, major, minor, rot=(0, 0, 0), squash_y=1.0, fuse=True):
         bpy.ops.mesh.primitive_torus_add(major_segments=48, minor_segments=12, major_radius=major, minor_radius=minor, location=c)
         o = bpy.context.object
@@ -306,21 +329,29 @@ def grandma(S):
 
 
 def biscuit(S):
-    """Biscuit: a big soft loaf of a dog, 60 cm at the shoulder, floppy ears, cream muzzle and chest."""
-    S.blob("dogCoat", (0, 0.02, 0.45), (0.2, 0.4, 0.18))                                                         # body: a soft loaf
-    S.blob("dogCoat", (0, -0.26, 0.49), (0.16, 0.14, 0.15))                                                      # shoulders
-    S.limb("dogCoat", [(0, -0.3, 0.5), (0, -0.4, 0.6)], [0.13, 0.115])                                            # neck
-    for x in (-0.11, 0.11):
-        for y in (-0.22, 0.24):
-            S.limb("dogCoat", [(x, y, 0.4), (x, y, 0.22), (x, y - 0.005, 0.07)], [0.075, 0.062, 0.056])          # legs
-            S.blob("cream", (x, y - 0.03, 0.045), (0.062, 0.08, 0.045))                                            # paws
-    S.limb("dogCoat", [(0, 0.38, 0.5), (0, 0.48, 0.6), (0, 0.53, 0.7)], [0.05, 0.04, 0.028])                      # tail, up and happy
-    S.blob("cream", (0, -0.3, 0.42), (0.12, 0.11, 0.15), fuse=False)                                              # chest
+    """Biscuit: a friendly mid-size dog, 60 cm at the shoulder: deep chest, tucked waist, strong hind
+    legs with a bend at the hock, floppy ears, cream muzzle, chest and paws."""
+    # Torso: one continuous shape, deep at the chest, tucked up at the waist, rounding over the hips
+    S.loft("dogCoat", [(-0.38, 0.5, 0.08, 0.09), (-0.33, 0.485, 0.125, 0.145), (-0.22, 0.47, 0.155, 0.175),
+                       (-0.1, 0.48, 0.15, 0.155), (0.02, 0.5, 0.13, 0.12), (0.13, 0.51, 0.125, 0.11),
+                       (0.24, 0.51, 0.135, 0.12), (0.32, 0.52, 0.115, 0.1), (0.37, 0.53, 0.06, 0.06)])
+    S.limb("dogCoat", [(0, -0.28, 0.53), (0, -0.4, 0.63)], [0.1, 0.095])                      # neck
+    for s in (-1, 1):
+        x = s * 0.095
+        # Front legs: shoulder down to a straight foreleg
+        S.limb("dogCoat", [(x, -0.21, 0.46), (x, -0.22, 0.3), (x, -0.23, 0.16), (x, -0.235, 0.07)], [0.075, 0.058, 0.05, 0.05])
+        S.blob("cream", (x, -0.265, 0.04), (0.052, 0.07, 0.04))
+        # Hind legs: a big thigh, a bend at the knee and the hock, then the foot
+        S.blob("dogCoat", (s * 0.1, 0.25, 0.42), (0.065, 0.12, 0.13), rot=(-15, 0, 0))
+        S.limb("dogCoat", [(s * 0.1, 0.25, 0.4), (s * 0.1, 0.3, 0.27), (s * 0.1, 0.34, 0.15), (s * 0.1, 0.31, 0.07)], [0.07, 0.05, 0.042, 0.044])
+        S.blob("cream", (s * 0.1, 0.28, 0.04), (0.052, 0.07, 0.04))
+    S.limb("dogCoat", [(0, 0.34, 0.55), (0, 0.44, 0.63), (0, 0.5, 0.74)], [0.045, 0.035, 0.022])  # tail, up and happy
+    S.blob("cream", (0, -0.33, 0.44), (0.1, 0.075, 0.13), fuse=False)                        # chest
     head_c, head_r = (0, -0.46, 0.67), (0.16, 0.15, 0.15)
     S.blob("dogCoat", head_c, head_r, fuse=False, seg=64)
-    S.blob("cream", (0, -0.585, 0.615), (0.095, 0.1, 0.07), fuse=False, seg=48)                                   # muzzle
-    S.blob("eye", (0, -0.685, 0.645), (0.035, 0.025, 0.026), fuse=False)                                          # nose
-    S.limb("eye", [(-0.03, -0.668, 0.575), (0, -0.682, 0.567), (0.03, -0.668, 0.575)], [0.005, 0.006, 0.005], fuse=False)  # mouth
+    S.blob("cream", (0, -0.6, 0.615), (0.085, 0.12, 0.07), fuse=False, seg=48)                                    # muzzle, a little longer
+    S.blob("eye", (0, -0.715, 0.645), (0.033, 0.024, 0.025), fuse=False)                                          # nose
+    S.limb("eye", [(-0.03, -0.69, 0.575), (0, -0.703, 0.567), (0.03, -0.69, 0.575)], [0.005, 0.006, 0.005], fuse=False)  # mouth
     for s in (-1, 1):
         S.blob("dogCoat", (s * 0.165, -0.44, 0.6), (0.035, 0.08, 0.14), rot=(0, s * 14, 0), fuse=False)          # floppy ears
         e = on_front(head_c, head_r, s * 0.075, 0.71)
