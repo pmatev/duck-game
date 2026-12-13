@@ -52,6 +52,20 @@ test.describe("big waves", () => {
     expect(ahead).toBeGreaterThan(0.25);
   });
 
+  test("turn and paddle as the wave comes back to catch it and surf, faster than paddling", async ({ game }) => {
+    const left = await game.keysToward(-1, 0);
+    await dash(game, -6, { seconds: 3.5 }); // let go mid-run: the bow wave rolls on to the right end
+    await game.seconds(4, false); // wait while it bounces back
+    for (const k of left) await game.page.keyboard.down(k);
+    let surfed = 0, fastest = 0;
+    for (let i = 0; i < 40; i++) {
+      const s = await game.step(6, undefined, false);
+      if (s.surfing) { surfed += 0.1; fastest = Math.max(fastest, -s.vx); }
+    }
+    expect(surfed).toBeGreaterThan(1);
+    expect(fastest).toBeGreaterThan(2.4); // the duck paddles at 2 at most
+  });
+
   test("a short dash into a side makes no big wave", async ({ game }) => {
     const b = await game.bounds(), pad = await game.edgePad();
     await dash(game, b.maxX - pad - 1.2, { seconds: 1.2, stopAt: 0 });

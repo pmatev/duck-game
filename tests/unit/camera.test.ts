@@ -45,6 +45,13 @@ describe("FollowCam", () => {
     expect(Math.abs(cam.focus.x - 10)).toBeLessThan(FOLLOW.maxLead + FOLLOW.deadZone);
   });
 
+  it("looks further ahead when asked (surfing)", () => {
+    const cam = new FollowCam(v(0, 0));
+    for (let i = 1; i <= 300; i++) cam.update(1 / 60, v((3 * i) / 60, 0), v(3, 0), 1.6);
+    expect(cam.lead.x).toBeGreaterThan(FOLLOW.maxLead * 1.5);
+    expect(cam.lead.x).toBeLessThanOrEqual(FOLLOW.maxLead * 1.6 + 1e-9);
+  });
+
   it("lets the look-ahead fade once the duck stops", () => {
     const cam = new FollowCam(v(0, 0));
     run(cam, 2, (t) => v(2 * t, 0), v(2, 0));
