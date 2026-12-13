@@ -1,0 +1,220 @@
+#!/usr/bin/env node
+/**
+ * Shows that a refactor changed nothing a player could notice.
+ *
+ *   node scripts/same-behaviour.mjs [base-ref]      (default: origin/main)
+ *
+ * Builds the base ref (in a temporary git worktree) and the working tree, plays the same scripted
+ * sessions in both in test mode (fixed 60 Hz timestep, so runs are repeatable), and compares:
+ *   - the game state after every frame (position, speed, heading, squeak, bob, ripples, camera, ...)
+ *   - the picture on screen at every checkpoint, pixel for pixel
+ *   - console errors
+ * Exits 0 and prints "SAME" when everything matches; otherwise prints the first differences, saves the
+ * differing pictures to playtest-output/same-behaviour/, and exits 1.
+ *
+ * Used by the nightly maintainability check (docs/maintainability.md): a refactor may only auto-merge when
+ * this says SAME.
+ */
+import { chromium } from "playwright";
+import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpus, tmpdir } from "node:os";
+import { extname, join, resolve } from "node:path";
+
+const base = process.argv[2] ?? "origin/main";
+const root = resolve(import.meta.dirname, "..");
+const outDir = join(root, "playtest-output/same-behaviour");
+/** Numbers may differ by this much (float noise from reordered arithmetic); anything more is a change. */
+const TOLERANCE = 1e-9;
+/** Record the state every this many frames. Each step renders a frame, which is slow in software WebGL. */
+const SAMPLE_EVERY = 4;
+
+// Seeded random numbers (same generator as tests/play/game.ts), so the wander is the same every run.
+function rng(seed) {
+  return () => {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function wander(seed, steps) {
+  const r = rng(seed);
+  const keys = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+  const moves = [];
+  for (let i = 0; i < steps; i++) {
+    const hold = keys.filter(() => r() < 0.35);
+    moves.push({ hold, seconds: 0.2 + r() * 1.2, tap: r() < 0.2 ? "Space" : undefined, click: r() < 0.1 });
+  }
+  return moves;
+}
+
+/** The sessions played on both builds. Keep these broad: they are the proof that nothing changed. */
+const SESSIONS = [
+  { name: "lap of the tub", moves: [
+    { seconds: 0.5 }, { hold: ["ArrowLeft"], seconds: 4.5 }, { hold: ["ArrowUp"], seconds: 1.4 },
+    { hold: ["ArrowRight"], seconds: 7.0 }, { hold: ["ArrowDown"], seconds: 1.8 }, { hold: ["ArrowLeft"], seconds: 2.5 },
+    { tap: "Space", seconds: 1.5 },
+  ] },
+  { name: "squeaks and bumping the sides", moves: [
+    { tap: "Space", seconds: 0.8 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 3.0 }, { tap: "Space", seconds: 0.6 },
+    { hold: ["ArrowDown", "ArrowLeft"], seconds: 3.5 }, { click: true, seconds: 0.4 }, { click: true, seconds: 0.4 },
+    { tap: "Space", seconds: 1.2 },
+  ] },
+  { name: "paddle, stop dead, turn round", moves: [
+    { seconds: 0.5 }, { hold: ["ArrowLeft"], seconds: 1.2 }, { seconds: 1.5 }, { hold: ["ArrowRight"], seconds: 1.6 },
+    { seconds: 1.5 }, { hold: ["ArrowUp"], seconds: 0.5 }, { hold: ["ArrowDown"], seconds: 0.9 }, { hold: ["ArrowDown"], seconds: 0.15 },
+    { seconds: 1.5 },
+  ] },
+  { name: "push into a corner", moves: [
+    { hold: ["ArrowUp", "ArrowRight"], seconds: 8 }, { hold: ["ArrowDown", "ArrowLeft"], seconds: 9 }, { seconds: 1 },
+  ] },
+  { name: "random wander", moves: wander(7, 40) },
+  { name: "phone portrait", viewport: { width: 390, height: 844 }, moves: [{ hold: ["ArrowUp"], seconds: 1 }, { hold: ["ArrowLeft"], seconds: 1 }] },
+  { name: "ultrawide", viewport: { width: 2560, height: 1080 }, moves: [{ hold: ["ArrowRight", "ArrowUp"], seconds: 1.5 }] },
+  { name: "resize mid-game", moves: [
+    { hold: ["ArrowRight"], seconds: 0.5 }, { resize: { width: 500, height: 900 }, seconds: 0.5 }, { hold: ["ArrowLeft"], seconds: 0.5 },
+  ] },
+  { name: "pose sheet", query: "view=poses", moves: [{ seconds: 0.1 }] },
+];
+
+const sh = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: ["ignore", "pipe", "inherit"] }).toString();
+
+/** Build `src` (a checkout) into `dist`. */
+function build(src, dist) {
+  sh("npx", ["vite", "build", "--logLevel", "error", "--outDir", dist, "--emptyOutDir"], src);
+}
+
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".glb": "model/gltf-binary", ".png": "image/png", ".json": "application/json", ".svg": "image/svg+xml", ".wasm": "application/wasm" };
+function serve(dir) {
+  const server = createServer((req, res) => {
+    let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
+    if (p.endsWith("/")) p += "index.html";
+    const file = join(dir, p);
+    if (!file.startsWith(dir) || !existsSync(file)) { res.writeHead(404).end(); return; }
+    res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
+  });
+  return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
+}
+
+/** Play one session against one build, recording the state through it and a picture per checkpoint. */
+/** Run jobs at most `limit` at a time (software WebGL is CPU-bound). */
+async function pool(jobs, limit) {
+  const results = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: limit }, async () => {
+    while (next < jobs.length) { const i = next++; results[i] = await jobs[i](); }
+  }));
+  return results;
+}
+
+async function play(browser, url, s) {
+  const page = await browser.newPage({ viewport: s.viewport ?? { width: 960, height: 540 }, deviceScaleFactor: 1 });
+  const errors = [];
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(`${url}/?test${s.query ? "&" + s.query : ""}`);
+  await page.waitForFunction(() => window.__ready === true, null, { timeout: 60_000 });
+  const extra = () => page.evaluate(() => {
+    const g = window.__game;
+    const pick = (f) => { try { return f(); } catch { return undefined; } };
+    return { camera: pick(() => g.camera?.()), model: pick(() => g.modelHeading?.()) };
+  });
+  const frames = [await page.evaluate(() => window.__game.step(0))];
+  const shots = [];
+  for (const m of s.moves) {
+    if (m.resize) await page.setViewportSize(m.resize);
+    for (const k of m.hold ?? []) await page.keyboard.down(k);
+    if (m.tap) await page.keyboard.press(m.tap);
+    if (m.click) await page.mouse.click(480, 270);
+    const n = Math.round(m.seconds * 60);
+    // Step and grab the picture in one go: the canvas is only readable right after it is drawn
+    const res = await page.evaluate(([n, every]) => {
+      const out = [];
+      for (let left = n; left > 0; left -= every) out.push(window.__game.step(Math.min(every, left)));
+      if (!n) out.push(window.__game.step(0));
+      return { out, shot: document.querySelector("canvas").toDataURL("image/png") };
+    }, [n, SAMPLE_EVERY]);
+    frames.push(...res.out, await extra());
+    shots.push(Buffer.from(res.shot.slice(res.shot.indexOf(",") + 1), "base64"));
+    for (const k of m.hold ?? []) await page.keyboard.up(k);
+  }
+  await page.close();
+  return { name: s.name, frames, shots, errors };
+}
+
+/** First difference between two JSON-like values, as a path and both values, or null when equal. */
+function diff(a, b, path = "") {
+  if (typeof a === "number" && typeof b === "number") {
+    if (a === b || (Number.isNaN(a) && Number.isNaN(b))) return null;
+    return Math.abs(a - b) <= TOLERANCE * Math.max(1, Math.abs(a), Math.abs(b)) ? null : { path, a, b };
+  }
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      const d = diff(a[k], b[k], `${path}.${k}`);
+      if (d) return d;
+    }
+    return null;
+  }
+  return a === b ? null : { path, a, b };
+}
+
+const tmp = mkdtempSync(join(tmpdir(), "same-behaviour-"));
+const worktree = join(tmp, "base");
+let servers = [];
+let browser;
+try {
+  console.log(`Building ${base} and the working tree...`);
+  sh("git", ["worktree", "add", "--detach", "--quiet", worktree, base], root);
+  const sameDeps = readFileSync(join(worktree, "package-lock.json"), "utf8") === readFileSync(join(root, "package-lock.json"), "utf8");
+  if (sameDeps) symlinkSync(join(root, "node_modules"), join(worktree, "node_modules"), "dir");
+  else sh("npm", ["ci", "--silent"], worktree);
+  build(worktree, join(tmp, "dist-base"));
+  build(root, join(tmp, "dist-head"));
+  servers = [await serve(join(tmp, "dist-base")), await serve(join(tmp, "dist-head"))];
+  const [baseUrl, headUrl] = servers.map((s) => `http://127.0.0.1:${s.address().port}`);
+
+  browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  console.log(`Playing ${SESSIONS.length} sessions on each build...`);
+  const runs = await pool([baseUrl, headUrl].flatMap((url) => SESSIONS.map((s) => () => play(browser, url, s))), Math.max(2, cpus().length));
+  const before = runs.slice(0, SESSIONS.length), after = runs.slice(SESSIONS.length);
+
+  const problems = [];
+  let frameCount = 0, shotCount = 0;
+  for (let i = 0; i < SESSIONS.length; i++) {
+    const a = before[i], b = after[i];
+    frameCount += a.frames.length; shotCount += a.shots.length;
+    if (a.frames.length !== b.frames.length) problems.push(`${a.name}: ${a.frames.length} vs ${b.frames.length} recorded frames`);
+    else for (let f = 0; f < a.frames.length; f++) {
+      const d = diff(a.frames[f], b.frames[f]);
+      if (d) { problems.push(`${a.name}: state differs at sample ${f}: ${d.path} was ${JSON.stringify(d.a)}, now ${JSON.stringify(d.b)}`); break; }
+    }
+    for (let c = 0; c < a.shots.length; c++) {
+      if (!a.shots[c].equals(b.shots[c])) {
+        mkdirSync(outDir, { recursive: true });
+        const stem = join(outDir, `${a.name.replace(/\W+/g, "-")}-${c}`);
+        writeFileSync(`${stem}-before.png`, a.shots[c]);
+        writeFileSync(`${stem}-after.png`, b.shots[c]);
+        problems.push(`${a.name}: picture differs at checkpoint ${c} (saved ${stem}-{before,after}.png)`);
+        break;
+      }
+    }
+    const fresh = b.errors.filter((e) => !a.errors.includes(e));
+    if (fresh.length || b.errors.length !== a.errors.length) problems.push(`${a.name}: console errors changed: ${(fresh.length ? fresh : b.errors).join(" | ")}`);
+  }
+
+  if (problems.length) {
+    console.log(`DIFFERENT from ${base}:`);
+    for (const p of problems) console.log(`  - ${p}`);
+    process.exitCode = 1;
+  } else {
+    console.log(`SAME as ${base}: ${SESSIONS.length} sessions, ${frameCount} state samples and ${shotCount} pictures match.`);
+  }
+} finally {
+  await browser?.close();
+  for (const s of servers) s.close();
+  try { sh("git", ["worktree", "remove", "--force", worktree], root); } catch {}
+  rmSync(tmp, { recursive: true, force: true });
+}
