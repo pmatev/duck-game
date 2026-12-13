@@ -126,12 +126,21 @@ class Sculpt:
                 lerp = lambda a: a[seg] + (a[seg + 1] - a[seg]) * t
                 samples.append((at(seg, t), lerp(w), lerp(h), lerp(off)))
         samples.append((P[-1], w[-1], h[-1], off[-1]))
-        side = Vector((1, 0, 0))
+        # Frames: "w" starts out sideways (X), falling back to front-back for paths that run sideways,
+        # then is carried along the curve without twisting (parallel transport).
+        tangents = []
+        for i in range(len(samples)):
+            a, b = samples[max(i - 1, 0)][0], samples[min(i + 1, len(samples) - 1)][0]
+            tangents.append((b - a).normalized())
+        side = Vector((1, 0, 0)) if abs(tangents[0].x) < 0.8 else Vector((0, -1, 0))
+        Xs = [(side - tangents[0] * side.dot(tangents[0])).normalized()]
+        for i in range(1, len(samples)):
+            q = tangents[i - 1].rotation_difference(tangents[i])
+            X = q @ Xs[-1]
+            Xs.append((X - tangents[i] * X.dot(tangents[i])).normalized())
         verts, faces = [], []
         for i, (c, sw, sh, so) in enumerate(samples):
-            a, b = samples[max(i - 1, 0)][0], samples[min(i + 1, len(samples) - 1)][0]
-            T = (b - a).normalized()
-            X = (side - T * side.dot(T)).normalized()
+            T, X = tangents[i], Xs[i]
             D = T.cross(X).normalized()
             for j in range(segs):
                 ang = 2 * math.pi * j / segs
@@ -147,8 +156,7 @@ class Sculpt:
         for i, rev in ((0, True), (m - 1, False)):
             ctr = len(verts)
             c, sw, sh, so = samples[i]
-            T = (samples[min(i + 1, m - 1)][0] - samples[max(i - 1, 0)][0]).normalized()
-            X = (side - T * side.dot(T)).normalized()
+            T, X = tangents[i], Xs[i]
             verts.append(tuple(c + T.cross(X).normalized() * so + T * (-0.35 if rev else 0.35) * min(sw, sh)))
             for j in range(segs):
                 jj = (j + 1) % segs
@@ -167,6 +175,11 @@ class Sculpt:
         if subdiv:
             o.modifiers.new("sub", "SUBSURF").levels = subdiv
         return self._take(o, key, fuse)
+
+    def tube(self, key, points, radii, n=2.4, flat=1.0, fuse=True):
+        """A swept limb: like `limb`, but a firm rounded-square section (n) that can be flattened
+        sideways (flat < 1), e.g. for hands and lapels."""
+        return self.sweep(key, points, w=[r * flat for r in radii], h=list(radii), n=n, fuse=fuse)
 
     def ring(self, key, c, major, minor, rot=(0, 0, 0), squash_y=1.0, fuse=True):
         bpy.ops.mesh.primitive_torus_add(major_segments=48, minor_segments=12, major_radius=major, minor_radius=minor, location=c)
@@ -256,50 +269,50 @@ def dad(S):
     # Shawl collar: a rolled band from behind the neck down to the belt, on each side
     for s in (-1, 1):
         # Shawl collar: a separate smooth roll lying on the gown, so its edge reads crisply
-        S.limb("gown", [(s * 0.075, 0.06, 1.43), (s * 0.12, -0.06, 1.4), (s * 0.1, -0.15, 1.27), (s * 0.06, -0.175, 1.12), (s * 0.02, -0.18, 0.96)],
-               [0.03, 0.038, 0.036, 0.032, 0.026], fuse=False)
+        S.sweep("gown", [(s * 0.075, 0.06, 1.43), (s * 0.12, -0.06, 1.4), (s * 0.1, -0.15, 1.27), (s * 0.06, -0.175, 1.12), (s * 0.02, -0.18, 0.96)],
+                w=[0.034, 0.042, 0.04, 0.036, 0.028], h=[0.026, 0.03, 0.026, 0.022, 0.018], n=2.4, fuse=False)
         # Sleeves: shoulder, elbow (slightly bent forward), wide cuff
-        S.limb("gown", [(s * 0.2, 0, 1.3), (s * 0.29, 0.0, 1.12), (s * 0.3, -0.05, 0.95), (s * 0.29, -0.1, 0.84), (s * 0.29, -0.105, 0.8)], [0.075, 0.068, 0.07, 0.08, 0.085])
+        S.tube("gown", [(s * 0.2, 0, 1.3), (s * 0.29, 0.0, 1.12), (s * 0.3, -0.05, 0.95), (s * 0.29, -0.1, 0.84), (s * 0.29, -0.105, 0.8)], [0.075, 0.068, 0.07, 0.08, 0.085])
     # Belt and its hanging knot
     S.ring("gownBelt", (0, 0, 0.9), 0.22, 0.022, squash_y=0.74)
-    S.limb("gownBelt", [(0.07, -0.17, 0.9), (0.1, -0.19, 0.8), (0.11, -0.19, 0.72)], [0.022, 0.02, 0.018])
-    S.limb("gownBelt", [(0.07, -0.17, 0.9), (0.04, -0.19, 0.81), (0.04, -0.19, 0.74)], [0.022, 0.02, 0.018])
+    S.tube("gownBelt", [(0.07, -0.17, 0.9), (0.1, -0.19, 0.8), (0.11, -0.19, 0.72)], [0.022, 0.02, 0.018])
+    S.tube("gownBelt", [(0.07, -0.17, 0.9), (0.04, -0.19, 0.81), (0.04, -0.19, 0.74)], [0.022, 0.02, 0.018])
     S.blob("gownBelt", (0.07, -0.17, 0.9), (0.035, 0.025, 0.03))
 
     # Skin: head with a softly squared jaw, nose and ears, the V of the chest, hands, ankles
     head_c, head_r = (0, -0.01, 1.62), (0.175, 0.17, 0.2)
     S.blob("skin", head_c, head_r, fuse=False, seg=64)                         # one clean shape: no lumps on the face
-    S.limb("skin", [(0, 0.0, 1.36), (0, -0.01, 1.5)], [0.07, 0.072], fuse=False)  # neck, hidden under the jaw
+    S.tube("skin", [(0, 0.0, 1.36), (0, -0.01, 1.5)], [0.07, 0.072], fuse=False)  # neck, hidden under the jaw
     nose = on_front(head_c, head_r, 0, 1.595)
-    S.limb("skin", [nose + Vector((0, 0.02, 0.03)), nose + Vector((0, -0.015, -0.005))], [0.018, 0.026], fuse=False)
+    S.tube("skin", [nose + Vector((0, 0.02, 0.03)), nose + Vector((0, -0.015, -0.005))], [0.018, 0.026], fuse=False)
     for s in (-1, 1):
         S.blob("skin", (s * 0.17, 0.0, 1.61), (0.03, 0.04, 0.05), rot=(0, 0, s * 20), fuse=False)  # ears
         # Mitten hand: palm and a thumb, coming out of the cuff
-        S.limb("skin", [(s * 0.29, -0.105, 0.84), (s * 0.29, -0.11, 0.77), (s * 0.285, -0.12, 0.71)], [0.04, 0.05, 0.042])
-        S.limb("skin", [(s * 0.28, -0.12, 0.78), (s * 0.262, -0.15, 0.75)], [0.02, 0.018])
-        S.limb("skin", [(s * 0.1, 0.0, 0.07), (s * 0.1, 0.0, 0.16)], [0.04, 0.042])  # ankles
-        S.limb("slipper", [(s * 0.1, 0.06, 0.04), (s * 0.1, -0.05, 0.04), (s * 0.105, -0.13, 0.035)], [0.05, 0.06, 0.05])
+        S.tube("skin", [(s * 0.29, -0.105, 0.84), (s * 0.29, -0.11, 0.77), (s * 0.285, -0.12, 0.71)], [0.04, 0.05, 0.042], flat=0.7)
+        S.tube("skin", [(s * 0.28, -0.12, 0.78), (s * 0.262, -0.15, 0.75)], [0.02, 0.018])
+        S.tube("skin", [(s * 0.1, 0.0, 0.07), (s * 0.1, 0.0, 0.16)], [0.04, 0.042])  # ankles
+        S.tube("slipper", [(s * 0.1, 0.06, 0.04), (s * 0.1, -0.05, 0.04), (s * 0.105, -0.13, 0.035)], [0.05, 0.06, 0.05])
 
     # Bed-head hair: a cap plus tufts sticking out at angles, fused into one soft mass
     S.blob("hairDad", (0, 0.02, 1.69), (0.185, 0.18, 0.14))
     for x, y, z, dx, dy, dz in ((-0.12, -0.02, 1.76, -0.08, -0.02, 0.06), (-0.04, -0.05, 1.8, -0.02, -0.07, 0.06),
                                  (0.06, -0.03, 1.8, 0.04, -0.06, 0.07), (0.13, 0.0, 1.75, 0.09, 0.0, 0.05),
                                  (0.02, 0.08, 1.79, 0.0, 0.07, 0.06), (-0.1, 0.08, 1.75, -0.05, 0.08, 0.03)):
-        S.limb("hairDad", [(x, y, z), (x + 0.6 * dx, y + 0.6 * dy, z + 0.6 * dz)], [0.06, 0.022])
+        S.tube("hairDad", [(x, y, z), (x + 0.6 * dx, y + 0.6 * dy, z + 0.6 * dz)], [0.06, 0.022])
 
     # Crisp details: eyes, brows, mouth
     for s in (-1, 1):
         e = on_front(head_c, head_r, s * 0.068, 1.63)
         # Modelled features use the "ink" keys so the game can hide them and draw the face instead (?face=drawn)
         S.blob("ink", e, (0.02, 0.012, 0.03), fuse=False)
-        S.limb("inkBrow", [e + Vector((-s * 0.03, -0.012, 0.055)), e + Vector((s * 0.03, -0.012, 0.06))], [0.009, 0.007], fuse=False)
+        S.tube("inkBrow", [e + Vector((-s * 0.03, -0.012, 0.055)), e + Vector((s * 0.03, -0.012, 0.06))], [0.009, 0.007], fuse=False)
     # Moustache: a full, soft, slightly droopy bar under the nose, in his hair colour (stays modelled in both face styles)
     for s in (-1, 1):
         pts = [on_front(head_c, head_r, x, z) + Vector((0, -dy, 0)) for x, z, dy in
                ((s * 0.004, 1.568, 0.012), (s * 0.03, 1.564, 0.011), (s * 0.055, 1.552, 0.008), (s * 0.068, 1.536, 0.005))]
-        S.limb("hairDad", pts, [0.024, 0.023, 0.018, 0.009], fuse=False)
+        S.tube("hairDad", pts, [0.024, 0.023, 0.018, 0.009], fuse=False)
     m = on_front(head_c, head_r, 0, 1.535)
-    S.limb("ink", [m + Vector((-0.03, 0.006, 0.006)), m + Vector((0, -0.002, -0.002)), m + Vector((0.03, 0.006, 0.006))], [0.007, 0.008, 0.007], fuse=False)
+    S.tube("ink", [m + Vector((-0.03, 0.006, 0.006)), m + Vector((0, -0.002, -0.002)), m + Vector((0.03, 0.006, 0.006))], [0.007, 0.008, 0.007], fuse=False)
 
 
 def face(S, head_c, head_r, eye_z, eye_dx, eye_r=(0.02, 0.012, 0.03), mouth_z=None, smile=0.03, brow=True):
@@ -330,14 +343,14 @@ def pip(S):
     for s in (-1, 1):
         x = s * 0.075
         # Wellies: a leg tube and a rounded toe, fused into one boot
-        S.limb("welly", [(x, 0.0, 0.03), (x, 0.0, 0.21)], [0.064, 0.066])
-        S.limb("welly", [(x, 0.02, 0.045), (x, -0.06, 0.045), (x, -0.085, 0.05)], [0.06, 0.06, 0.05])
-        S.limb("denim", [(x, 0.0, 0.17), (x, 0.0, 0.32), (s * 0.08, 0.0, 0.46)], [0.056, 0.058, 0.07])  # trouser legs
+        S.tube("welly", [(x, 0.0, 0.03), (x, 0.0, 0.21)], [0.064, 0.066])
+        S.tube("welly", [(x, 0.02, 0.045), (x, -0.06, 0.045), (x, -0.085, 0.05)], [0.06, 0.06, 0.05])
+        S.tube("denim", [(x, 0.0, 0.17), (x, 0.0, 0.32), (s * 0.08, 0.0, 0.46)], [0.056, 0.058, 0.07])  # trouser legs
         # Arms: short sleeve, then a bare arm ending in a mitten hand with a thumb
-        S.limb("pipShirt", [(s * 0.1, 0.0, 0.76), (s * 0.165, 0.0, 0.72), (s * 0.2, -0.01, 0.63)], [0.065, 0.06, 0.058])
-        S.limb("skin", [(s * 0.2, -0.01, 0.64), (s * 0.22, -0.035, 0.52), (s * 0.23, -0.055, 0.46), (s * 0.232, -0.06, 0.42)],
-               [0.04, 0.037, 0.046, 0.04])
-        S.limb("skin", [(s * 0.215, -0.07, 0.48), (s * 0.205, -0.09, 0.455)], [0.017, 0.015])
+        S.tube("pipShirt", [(s * 0.1, 0.0, 0.76), (s * 0.165, 0.0, 0.72), (s * 0.2, -0.01, 0.63)], [0.065, 0.06, 0.058])
+        S.tube("skin", [(s * 0.2, -0.01, 0.64), (s * 0.22, -0.035, 0.52), (s * 0.23, -0.055, 0.46), (s * 0.232, -0.06, 0.42)],
+               [0.04, 0.037, 0.046, 0.04], flat=0.85)
+        S.tube("skin", [(s * 0.215, -0.07, 0.48), (s * 0.205, -0.09, 0.455)], [0.017, 0.015])
     # Body: a T-shirt torso, with the dungarees' seat and a bib over it
     S.lathe("pipShirt", [(0.0, 0.42), (0.15, 0.43), (0.158, 0.52), (0.155, 0.64), (0.135, 0.74), (0.08, 0.8), (0.0, 0.815)],
             squash_y=0.8, fuse=False, subdiv=2)
@@ -346,17 +359,17 @@ def pip(S):
     S.blob("denim", (0, -0.1, 0.6), (0.095, 0.03, 0.085), fuse=False)                    # bib
     S.blob("gownBelt", (0, -0.128, 0.6), (0.045, 0.008, 0.035), fuse=False)              # bib pocket
     for s in (-1, 1):                                                                     # straps over the shoulders
-        S.limb("denim", [(s * 0.075, -0.115, 0.66), (s * 0.085, -0.1, 0.74), (s * 0.08, -0.03, 0.8), (s * 0.08, 0.07, 0.78), (s * 0.07, 0.12, 0.62)],
+        S.tube("denim", [(s * 0.075, -0.115, 0.66), (s * 0.085, -0.1, 0.74), (s * 0.08, -0.03, 0.8), (s * 0.08, 0.07, 0.78), (s * 0.07, 0.12, 0.62)],
                [0.016, 0.016, 0.016, 0.016, 0.016], fuse=False)
         S.blob("bell", (s * 0.075, -0.13, 0.66), (0.012, 0.006, 0.012), fuse=False)       # buttons
     # Head: big and round, with a tufty mop of hair
     head_c, head_r = (0, 0, 0.95), (0.18, 0.17, 0.185)
-    S.limb("skin", [(0, 0.0, 0.76), (0, 0.0, 0.84)], [0.05, 0.05], fuse=False)
+    S.tube("skin", [(0, 0.0, 0.76), (0, 0.0, 0.84)], [0.05, 0.05], fuse=False)
     head_basics(S, "skin", head_c, head_r, nose_z=0.915, ear_z=0.93, nose_r=0.02)
     S.blob("hairPip", (0, 0.03, 1.01), (0.19, 0.18, 0.14))
     for x, y, z, dx, dy, dz in ((0.05, -0.04, 1.11, 0.02, -0.06, 0.08), (0.12, -0.02, 1.07, 0.08, -0.04, 0.05),
                                  (-0.06, -0.03, 1.1, -0.06, -0.05, 0.05), (-0.01, 0.08, 1.11, -0.02, 0.06, 0.06)):
-        S.limb("hairPip", [(x, y, z), (x + dx, y + dy, z + dz)], [0.06, 0.02])
+        S.tube("hairPip", [(x, y, z), (x + dx, y + dy, z + dz)], [0.06, 0.02])
     face(S, head_c, head_r, eye_z=0.955, eye_dx=0.066, eye_r=(0.022, 0.012, 0.032), mouth_z=0.87, smile=0.032)
 
 
@@ -364,42 +377,43 @@ def grandma(S):
     """Grandma Rosa: 1.55 m, short and round, silver bun, plum cardigan, green apron, round glasses, watering can."""
     for s in (-1, 1):
         x = s * 0.1
-        S.limb("mat", [(x, 0.03, 0.04), (x, -0.06, 0.04), (x, -0.12, 0.035)], [0.05, 0.06, 0.05])   # pink slippers
-        S.limb("skinGran", [(x, 0.0, 0.06), (x, 0.0, 0.3)], [0.045, 0.05])                           # legs
+        S.tube("mat", [(x, 0.03, 0.04), (x, -0.06, 0.04), (x, -0.12, 0.035)], [0.05, 0.06, 0.05])   # pink slippers
+        S.tube("skinGran", [(x, 0.0, 0.06), (x, 0.0, 0.3)], [0.045, 0.05])                           # legs
         # Arms: plump cardigan sleeves with a cuff, then a hand
-        S.limb("cardigan", [(s * 0.2, 0.0, 1.0), (s * 0.3, -0.01, 0.88), (s * 0.34, -0.04, 0.76), (s * 0.35, -0.07, 0.7)],
+        S.tube("cardigan", [(s * 0.2, 0.0, 1.0), (s * 0.3, -0.01, 0.88), (s * 0.34, -0.04, 0.76), (s * 0.35, -0.07, 0.7)],
                [0.075, 0.07, 0.065, 0.068])
-        S.limb("skinGran", [(s * 0.35, -0.075, 0.71), (s * 0.355, -0.085, 0.65), (s * 0.355, -0.09, 0.62)], [0.042, 0.052, 0.045])
-        S.limb("skinGran", [(s * 0.335, -0.115, 0.67), (s * 0.325, -0.14, 0.645)], [0.02, 0.018])
-    # Body: one round, soft lathed shape (cardigan over a skirt), apron on the front
-    S.lathe("cardigan", [(0.0, 0.24), (0.2, 0.25), (0.28, 0.36), (0.31, 0.55), (0.3, 0.78), (0.26, 0.95), (0.18, 1.04), (0.08, 1.08), (0.0, 1.09)],
-            squash_y=0.8, fuse=False, subdiv=2)
-    S.blob("apron", (0, -0.17, 0.52), (0.23, 0.085, 0.27), fuse=False)
-    S.blob("apron", (0, -0.248, 0.46), (0.075, 0.01, 0.055), fuse=False)                 # pocket
-    for z in (0.78, 0.9):
-        S.blob("cream", on_front((0, 0, 0.66), (0.3, 0.24, 0.44), 0, z) + Vector((0, 0.004, 0)), (0.018, 0.01, 0.018), fuse=False)
+        S.tube("skinGran", [(s * 0.35, -0.075, 0.71), (s * 0.355, -0.085, 0.65), (s * 0.355, -0.09, 0.62)], [0.042, 0.052, 0.045], flat=0.7)
+        S.tube("skinGran", [(s * 0.335, -0.115, 0.67), (s * 0.325, -0.14, 0.645)], [0.02, 0.018])
+    # Body: cardigan over a skirt, a soft rounded-square section (not a ball): hem, hips, waist, bust, shoulders
+    S.sweep("cardigan", [(0, 0, 0.25), (0, 0, 0.3), (0, 0, 0.5), (0, 0, 0.66), (0, 0, 0.82), (0, 0, 0.96), (0, 0, 1.04), (0, 0, 1.08)],
+            w=[0.22, 0.26, 0.27, 0.25, 0.26, 0.24, 0.16, 0.06], h=[0.17, 0.2, 0.21, 0.195, 0.2, 0.17, 0.12, 0.05], n=2.6, fuse=False, subdiv=2)
+    # Apron: a plate lying on the front, with a pocket
+    S.sweep("apron", [(0, -0.2, 0.8), (0, -0.218, 0.55), (0, -0.207, 0.29)], w=[0.13, 0.22, 0.17], h=[0.018, 0.02, 0.016], n=2.4, fuse=False)
+    S.sweep("apron", [(0, -0.236, 0.5), (0, -0.238, 0.42)], w=[0.075, 0.075], h=[0.008, 0.008], n=3, fuse=False)
+    for z in (0.86, 0.96):
+        S.blob("cream", (0, -0.2 if z < 0.9 else -0.18, z), (0.018, 0.01, 0.018), fuse=False)   # buttons
     # Head, hair and bun, glasses
     head_c, head_r = (0, 0, 1.25), (0.17, 0.16, 0.175)
-    S.limb("skinGran", [(0, 0.0, 1.06), (0, 0.0, 1.14)], [0.06, 0.06], fuse=False)
+    S.tube("skinGran", [(0, 0.0, 1.06), (0, 0.0, 1.14)], [0.06, 0.06], fuse=False)
     head_basics(S, "skinGran", head_c, head_r, nose_z=1.22, ear_z=1.23, nose_r=0.022)
     S.blob("hairGran", (0, 0.035, 1.31), (0.18, 0.17, 0.13))
     S.blob("hairGran", (0, 0.06, 1.46), (0.09, 0.085, 0.08))
-    S.limb("hairGran", [(0, 0.04, 1.4), (0, 0.06, 1.44)], [0.06, 0.06])
+    S.tube("hairGran", [(0, 0.04, 1.4), (0, 0.06, 1.44)], [0.06, 0.06])
     for s in (-1, 1):  # soft side waves
         S.blob("hairGran", (s * 0.14, 0.02, 1.3), (0.05, 0.08, 0.07))
     face(S, head_c, head_r, eye_z=1.255, eye_dx=0.062, eye_r=(0.017, 0.011, 0.024), mouth_z=1.165, smile=0.026)
     for s in (-1, 1):
         e = on_front(head_c, head_r, s * 0.062, 1.255)
         S.ring("eye", e + Vector((0, -0.02, 0)), 0.045, 0.0065, rot=(90, 0, 0), fuse=False)
-        S.limb("eye", [e + Vector((s * 0.045, -0.018, 0.005)), Vector((s * 0.165, -0.01, 1.26))], [0.005, 0.005], fuse=False)
-    S.limb("eye", [on_front(head_c, head_r, -0.018, 1.26) + Vector((0, -0.025, 0)), on_front(head_c, head_r, 0.018, 1.26) + Vector((0, -0.025, 0))],
+        S.tube("eye", [e + Vector((s * 0.045, -0.018, 0.005)), Vector((s * 0.165, -0.01, 1.26))], [0.005, 0.005], fuse=False)
+    S.tube("eye", [on_front(head_c, head_r, -0.018, 1.26) + Vector((0, -0.025, 0)), on_front(head_c, head_r, 0.018, 1.26) + Vector((0, -0.025, 0))],
            [0.006, 0.006], fuse=False)
     # Watering can in her right hand (her right is -X when she faces -Y)
     can = Vector((-0.42, -0.12, 0.42))
     S.lathe("teal", [(0.0, 0.0), (0.09, 0.0), (0.1, 0.02), (0.095, 0.16), (0.085, 0.18), (0.05, 0.19), (0.0, 0.19)], c=tuple(can), fuse=False, subdiv=2)
-    S.limb("teal", [can + Vector((0.06, -0.04, 0.05)), can + Vector((0.09, -0.16, 0.16)), can + Vector((0.1, -0.24, 0.26))], [0.022, 0.016, 0.013], fuse=False)
+    S.tube("teal", [can + Vector((0.06, -0.04, 0.05)), can + Vector((0.09, -0.16, 0.16)), can + Vector((0.1, -0.24, 0.26))], [0.022, 0.016, 0.013], fuse=False)
     S.blob("teal", can + Vector((0.1, -0.255, 0.275)), (0.032, 0.022, 0.032), rot=(30, 0, 0), fuse=False)   # rose
-    S.limb("teal", [can + Vector((0.0, 0.06, 0.17)), can + Vector((0.02, 0.04, 0.3)), Vector((-0.355, -0.09, 0.64)) + Vector((0, 0, 0.0)),
+    S.tube("teal", [can + Vector((0.0, 0.06, 0.17)), can + Vector((0.02, 0.04, 0.3)), Vector((-0.355, -0.09, 0.64)) + Vector((0, 0, 0.0)),
                     can + Vector((0.03, -0.06, 0.17))], [0.014, 0.014, 0.014, 0.014], fuse=False)  # handle up into her hand
 
 
