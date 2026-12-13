@@ -2,20 +2,25 @@
  * First playable: the rubber duck floating in the bathroom tub.
  *   index.html               the bathroom, playable
  *   index.html?view=poses    model sheet, for comparing against the Blender render
+ *   index.html?foam=mix      soap foam look: mix (default: puffs + popping bubbles), suds, puffs, bubbles, balls (the old look) or none
  *   index.html?zoom=3        camera pulled back (3x as far) to see the whole room
  *   index.html?view=cast     the NPC line-up beside the duck (src/cast.ts); add &focus=dad for a close-up
  *   index.html?cast&zoom=3   the bathroom with the NPCs standing around the tub
+ *   index.html?water=flat    water without the ripple simulation (slow GPUs, long play tests)
  */
 import * as THREE from "three";
 import { Duck, loadDuckModel } from "./duck";
 import { buildBathroom, ROOM, TUB_WATER } from "./bathroom";
-import { celMaterial, flatMaterial, makeSun } from "./style";
+import { flatMaterial, makeSun } from "./style";
 import { DuckSim, EDGE_PAD } from "./sim";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
-import { FLOAT, Float } from "./float";
+import { Float } from "./float";
+import { Water } from "./water";
 import { GamepadInput, TouchStick } from "./input";
 import { loadCast, makeCharacter, type CastName } from "./cast";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { Foam } from "./foam";
+import { FOAM_LOOKS, foamOptions, makeFoamView, type FoamLook, type FoamView } from "./foamView";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "bath";
@@ -45,6 +50,15 @@ let sim: DuckSim | undefined;
 let follow: FollowCam | undefined;
 let duckModel: Duck | undefined;
 let float: Float | undefined;
+let foam: Foam | undefined;
+let foamDraw: FoamView | undefined;
+
+/** Draw a frame (the foam may need to prepare its textures first, once per drawn frame rather than per update). */
+function draw() {
+  foamDraw?.beforeRender?.();
+  renderer.render(scene, camera);
+}
+let water: Water | undefined;
 
 if (view === "poses") {
   camera = setupPoseSheet();
@@ -205,6 +219,8 @@ function setupBath(): THREE.Camera {
   }
   // Shadows over the whole floor; the sun sits well back so the tall walls and props all fall inside
   scene.add(makeSun(22, b((ROOM.left + ROOM.right) / 2, (ROOM.front + ROOM.back) / 2, 0), 60));
+  const w = (water = new Water(renderer, b, TUB_WATER.z, params.get("water") !== "flat"));
+  scene.add(w.mesh);
 
   const duck = (duckModel = new Duck(0.5));
   scene.add(duck.object);
@@ -235,37 +251,24 @@ function setupBath(): THREE.Camera {
     if (hint) hint.textContent = "Drag to paddle · Tap to squeak";
   }
 
-  // Bubbles
-  const bubbleMat = celMaterial("bubble");
-  const rng = mulberry32(7);
-  const bw = TUB_WATER.maxX - TUB_WATER.minX - 0.6, bd = TUB_WATER.maxY - TUB_WATER.minY - 0.6;
-  for (let i = 0; i < 48; i++) {
-    const r = 0.07 + rng() * 0.1;
-    const bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), bubbleMat);
-    bubble.scale.set(r, r * 0.75, r);
-    bubble.position.copy(b(TUB_WATER.minX + 0.3 + rng() * bw, TUB_WATER.minY + 0.3 + rng() * bd, TUB_WATER.z + 0.03));
-    bubble.castShadow = true;
-    scene.add(bubble);
-  }
+  // Soap foam: drifts, clumps and merges, and gets pushed out of the duck's way. ?foam= picks the look.
+  const look = (FOAM_LOOKS as readonly string[]).includes(params.get("foam") ?? "") ? params.get("foam") as FoamLook : "mix";
+  const fm = (foam = new Foam(TUB_WATER, 7, s.pos, undefined, foamOptions(look)));
+  const foamView = (foamDraw = makeFoamView(look, { scene, renderer, b, foam: fm, z: TUB_WATER.z }));
+  foamView.update();
 
-  // Ripple rings on the water, reused from a small pool
   const fl = (float = new Float());
-  const rippleGeo = new THREE.RingGeometry(0.8, 1, 48).rotateX(-Math.PI / 2);
-  const ripplePool = Array.from({ length: FLOAT.maxRipples }, () => {
-    const m = new THREE.Mesh(rippleGeo, new THREE.MeshBasicMaterial({ color: "#FFFFFF", transparent: true, depthWrite: false }));
-    m.visible = false;
-    m.renderOrder = 1;
-    scene.add(m);
-    return m;
-  });
 
   const rollAxis = new THREE.Vector3();
   const rollQ = new THREE.Quaternion();
+  let lastBump = 0, lastSqueak = 0;
   update = (dt) => {
     pad.poll();
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
     s.setStick(stick.x, stick.y);
     s.step(dt);
+    fm.step(dt, { x: s.pos.x, y: s.pos.y, vx: s.vel.x, vy: s.vel.y });
+    foamView.update();
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
     const speed = s.vel.length();
     const sq = squeak > 0 ? Math.sin(squeak * Math.PI) : 0;
@@ -273,7 +276,12 @@ function setupBath(): THREE.Camera {
     const alive = 1 - 0.85 * THREE.MathUtils.smoothstep(stillFor, 0.1, 0.4);
     // Bumping a side: a quick squash-and-wobble
     const wobble = bump * Math.sin((1 - bump) * Math.PI * 3);
-    fl.update(dt, s.pos, s.vel, heading, bump, squeak, s.isStill);
+    fl.update(dt, s.vel, heading, bump, squeak, s.isStill);
+    w.update(t, dt, {
+      pos: s.pos, vel: s.vel, heading, heaveVel: fl.heaveVel,
+      bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6,
+    });
+    if (dt > 0) { lastBump = bump; lastSqueak = squeak; } // like Float, only real frames count
     duck.object.rotation.set(0, 0, 0); // clear last frame's roll; setPose sets the turn
     duck.setPose({
       turn: THREE.MathUtils.radToDeg(heading),
@@ -286,15 +294,6 @@ function setupBath(): THREE.Camera {
       wing_flap: 22 * sq,
     });
     duck.object.position.copy(b(s.pos.x, s.pos.y, TUB_WATER.z - 0.06 + fl.height));
-    ripplePool.forEach((m, i) => {
-      const r = fl.ripples[i];
-      m.visible = !!r;
-      if (!r) return;
-      const k = r.age / FLOAT.rippleLife;
-      m.position.copy(b(r.x, r.y, TUB_WATER.z + 0.004));
-      m.scale.setScalar(0.25 + FLOAT.rippleSize * k);
-      (m.material as THREE.MeshBasicMaterial).opacity = 0.7 * r.strength * (1 - k) * (1 - k);
-    });
     // Lean into turns (more at speed), plus a gentle rock while alive
     const roll = -THREE.MathUtils.clamp(turnRate * speed * 0.05, -0.18, 0.18) + Math.sin(t * 1.7) * 0.04 * alive;
     rollAxis.copy(b(Math.cos(heading), Math.sin(heading), 0));
@@ -309,15 +308,6 @@ function setupBath(): THREE.Camera {
 function blenderFov(lens: number, aspect = innerWidth / innerHeight): number {
   const half = 18 / lens;
   return THREE.MathUtils.radToDeg(2 * Math.atan(aspect >= 1 ? half / aspect : half));
-}
-
-function mulberry32(seed: number) {
-  return () => {
-    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 function resize() {
@@ -343,10 +333,17 @@ if (params.has("test")) {
   const game = {
     view,
     get frame() { return frame; },
-    /** Advance n fixed frames (or one frame of a given length) and render the last one. */
-    step(n = 1, dt = FIXED_DT) {
+    /**
+     * Advance n fixed frames (or one frame of a given length) and render the last one (unless `drawFrame` is false).
+     * Waits for the GPU to finish the frame: otherwise a test can queue frames faster than software
+     * WebGL draws them, and the backlog (minutes on a CI runner) stalls the browser for the next test.
+     */
+    step(n = 1, dt = FIXED_DT, drawFrame = true) {
       for (let i = 0; i < n; i++) { update(dt); frame++; }
-      renderer.render(scene, camera);
+      if (drawFrame) {
+        draw();
+        renderer.getContext().finish();
+      }
       return game.state();
     },
     /** Advance n frames, grabbing the picture every `every` frames as a JPEG data URL (for play test videos). */
@@ -355,23 +352,30 @@ if (params.has("test")) {
       for (let i = 1; i <= n; i++) {
         update(FIXED_DT); frame++;
         if (i % every === 0) {
-          renderer.render(scene, camera);
+          draw();
           shots.push(renderer.domElement.toDataURL("image/jpeg", 0.85));
         }
       }
-      renderer.render(scene, camera);
+      draw();
       return { state: game.state(), shots };
     },
     state() {
       if (!sim) return { frame };
-      return { ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0, ripples: float?.ripples.length ?? 0 };
+      return { ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0 };
     },
+    /** Largest wave height anywhere in the tub (simulation units; 0 = flat calm). */
+    waterPeak() { return water?.peak() ?? 0; },
     teleport(x: number, y: number, headingDeg?: number) {
       sim?.teleport(x, y, headingDeg);
       if (sim) follow?.snap(sim.pos);
       float?.reset();
+      water?.reset();
       update(0);
       return game.step(0);
+    },
+    /** The soap foam: counts, total area, clumps and how close it is to the duck (see FoamState). */
+    foam() {
+      return foam ? { ...foam.state(sim?.pos), drawn: foamDraw?.drawn() ?? 0, puffs: foam.puffs.map((p) => ({ x: p.x, y: p.y, r: p.r, bubbly: p.bubbly })) } : null;
     },
     /** Which way the drawn duck's beak points, in degrees (Blender xy), to check it matches the sim. */
     modelHeading() {
@@ -399,7 +403,7 @@ if (params.has("test")) {
   renderer.setAnimationLoop((now) => {
     timer.update(now);
     update(timer.getDelta());
-    renderer.render(scene, camera);
+    draw();
   });
 }
 (window as unknown as { __ready: boolean }).__ready = true;

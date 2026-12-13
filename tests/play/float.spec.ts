@@ -1,14 +1,6 @@
 import { test, expect } from "./game";
 
 test.describe("floating", () => {
-  test("ripples trail the moving duck and fade once it stops", async ({ game }) => {
-    await game.teleport(1.6, 0, 180);
-    const moving = await game.play([{ hold: ["ArrowLeft"], seconds: 1.2 }]);
-    expect(moving.ripples).toBeGreaterThanOrEqual(2);
-    const later = await game.seconds(2.5);
-    expect(later.ripples).toBe(0);
-  });
-
   test("the nose dips when paddling starts and settles at cruising speed", async ({ game }) => {
     await game.teleport(1.6, 0, 180);
     const start = await game.play([{ hold: ["ArrowLeft"], seconds: 0.15 }]);

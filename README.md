@@ -11,20 +11,20 @@ npm install
 npm run dev
 ```
 
-Open the URL Vite prints. Use the arrow keys or WASD to paddle and Space (or a tap) to squeak. Add `?view=poses` to the URL to see the duck's model sheet, which should match `art/renders/duck_pose_sheet.png`.
+Open the URL Vite prints. Use the arrow keys or WASD to paddle and Space (or a tap) to squeak. Touch and gamepads work too; see [docs/gameplay.md](docs/gameplay.md) for all the controls. Add `?view=poses` to the URL to see the duck's model sheet, which should match `art/renders/duck_pose_sheet.png`.
 
 `npm run build` type-checks the code and writes a static site to `dist/`, ready for any static host.
 
 ## Play tests
 
-The game is play-tested in a headless browser with [Playwright](https://playwright.dev/). Each test presses real keys, then steps the game on a fixed 60 Hz clock (`?test` mode, `window.__game`), so results and videos are identical on every run, however slow the machine.
+The game is play-tested in a headless browser with [Playwright](https://playwright.dev/). Each test presses real keys, then steps the game on a fixed 60 Hz clock (`?test` mode, `window.__game`), so results and videos are identical on every run, however slow the machine. Tests run on flat water (`?water=flat`) unless they look at the water, because the ripple simulation is slow in software WebGL.
 
 ```sh
 npm run test:play   # all checks, about 2 minutes
 npm run playtest    # the same, plus an MP4 of every test in playtest-output/videos/
 ```
 
-Open `playtest-output/index.html` to watch the clips. The tests cover paddling in every direction, the tub sides and corners, stuck keys, long frame gaps, five minutes of random input, squeaks, touch, window sizes and two approved screenshots (`tests/play/__screenshots__/`).
+Open `playtest-output/index.html` to watch the clips. The tests cover paddling in every direction, the tub sides and corners, stuck keys, long frame gaps, five minutes of random input, squeaks, touch, the water's wake and settling, window sizes and two approved screenshots (`tests/play/__screenshots__/`).
 
 GitHub Actions runs `npm run test:play` (no video) on every pull request and push to `main`. Recording videos is slow on GitHub's machines, so the showcase clips are recorded nightly on `main`, on demand from the Actions tab, and on any pull request labelled `videos`. The clips are attached to the run as the `playtest-videos` artifact.
 
@@ -43,7 +43,10 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `art/renders/` | Reference renders and `.blend` files (stored with Git LFS) |
 | `scripts/screenshot.mjs` | Takes a headless screenshot of the game |
 | `src/sim.ts` | The duck's floating and paddling, separate from rendering so tests can inspect it |
+| `src/water.ts` | The bath water: a live ripple simulation on the GPU, with the duck's wake and foam |
 | `tests/play/` | Playwright play tests and the approved screenshots |
+| `docs/` | How the game plays ([gameplay.md](docs/gameplay.md)), screenshots, and the rules for the scheduled runs |
+| `scripts/docs-sync.mjs` | Regenerates the tuning tables, asset inventory and screenshots in `docs/` and `art/` |
 
 ## Art pipeline
 

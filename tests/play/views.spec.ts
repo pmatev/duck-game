@@ -3,6 +3,8 @@
 import { test, expect } from "./game";
 
 test.describe("looks", () => {
+  test.use({ ripples: true });
+
   test("the bathroom matches the approved picture", async ({ game, page }) => {
     await game.step(1);
     await expect(page.locator("canvas")).toHaveScreenshot("bathroom.png", { mask: [page.locator("#hint")] });
