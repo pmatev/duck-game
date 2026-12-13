@@ -46,12 +46,45 @@ describe("pipes: water", () => {
   });
 });
 
+describe("pipes: the flush", () => {
+  it("drops the duck straight down the plughole, still spinning, into the waste pipe's flow", () => {
+    const l = new PipesLevel(FORWARD);
+    const start = l.state();
+    expect(start.mode).toBe("fall");
+    const headings: number[] = [];
+    let landed: ReturnType<PipesLevel["state"]> | null = null;
+    run(l, 1.5, (x) => {
+      const s = x.state();
+      if (s.mode === "fall") {
+        headings.push(s.heading);
+        expect(Math.hypot(s.x - start.x, s.y - start.y)).toBeLessThan(1e-6); // straight down
+      } else landed ??= s;
+    });
+    expect(new Set(headings.map((h) => Math.round(h / 30))).size).toBeGreaterThan(3); // turning as it falls
+    expect(landed!.mode).toBe("pipe");
+    expect(landed!.pipe).toBe("bath");
+    expect(landed!.s).toBeCloseTo(l.landAt, 0);
+    expect(landed!.speed).toBeGreaterThan(1); // straight into the flowing water
+    expect(start.z - landed!.z).toBeGreaterThan(PIPES.fallFrom - 0.5);
+  });
+
+  it("the spin dies away in the water and the duck ends up facing downstream", () => {
+    const l = new PipesLevel(FORWARD);
+    const s = run(l, 2.8);
+    expect(s.mode).toBe("pipe");
+    expect(s.spinRate).toBe(0);
+    const p = l.current.at(s.s).tangent;
+    const want = THREE.MathUtils.radToDeg(Math.atan2(p.y, p.x));
+    expect(Math.abs(((s.heading - want + 540) % 360) - 180)).toBeLessThan(10);
+  });
+});
+
 describe("pipes: the U-bend", () => {
   it("holds the duck until the bath's next glug, which sweeps it through", () => {
     const l = new PipesLevel(FORWARD);
     const trap = PIPE_SPECS[0].trapAt!;
     let waited = 0;
-    const s = run(l, PIPES.glugFirst - 0.2, (x) => { if (x.waiting) waited += DT; });
+    const s = run(l, PIPES.glugFirst + 0.6, (x) => { if (x.waiting) waited += DT; });
     expect(s.waiting).toBe(true);
     expect(s.s).toBeLessThan(trap);
     expect(waited).toBeGreaterThan(0.5);
@@ -62,7 +95,7 @@ describe("pipes: the U-bend", () => {
   it("stays shut between glugs however hard the duck paddles", () => {
     const l = new PipesLevel(FORWARD);
     l.keyDown("ArrowUp");
-    const s = run(l, PIPES.glugFirst - 0.1);
+    const s = run(l, PIPES.glugFirst + 0.6);
     expect(s.waiting).toBe(true);
     expect(s.s).toBeLessThan(PIPE_SPECS[0].trapAt!);
   });

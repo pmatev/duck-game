@@ -2,9 +2,9 @@
 import { expect, test, type Game } from "./game";
 
 interface PipesState {
-  mode: "pipe" | "air" | "chamber" | "daylight"; pipe: string; s: number; speed: number; water: number; angle: number;
+  mode: "fall" | "pipe" | "air" | "chamber" | "daylight"; pipe: string; s: number; speed: number; water: number; angle: number;
   surfing: boolean; waiting: boolean; level: number; x: number; y: number; z: number; chamberPeak: number;
-  dams: { name: string; popped: boolean }[]; landings: number; exits: number; t: number;
+  dams: { name: string; popped: boolean }[]; landings: number; exits: number; t: number; spinRate: number; fallHeight: number;
 }
 
 const state = (game: Game) => game.page.evaluate(() => (window as any).__game.state()) as Promise<PipesState>;
@@ -37,6 +37,25 @@ test.describe("pipes", () => {
     expect(flew, "flew out of the spout").toBe(true);
     expect(s.mode).toBe("chamber");
     expect(await camera(game)).toEqual({ kind: "fixed", blend: 1 });
+  });
+
+  test("the flush: the duck drops spinning down the plughole and the camera follows it into the pipe", async ({ game }) => {
+    const start = await state(game);
+    expect(start.mode).toBe("fall");
+    expect(start.spinRate).toBeGreaterThan(5);
+    expect(await camera(game)).toEqual({ kind: "drop", blend: 1 });
+    let blended = false;
+    for (let i = 0; i < 40; i++) {
+      await game.step(3, undefined, false);
+      const c = await camera(game);
+      if (c.kind === "chase" && c.blend > 0 && c.blend < 1) blended = true;
+    }
+    const s = await state(game);
+    expect(s.mode).toBe("pipe");
+    expect(s.pipe).toBe("bath");
+    expect(Math.abs(s.x - start.x)).toBeLessThan(3.5); // landed under the plughole, carried a little way since
+    expect(blended, "the camera blended from the drop into the chase").toBe(true);
+    expect(await camera(game)).toEqual({ kind: "chase", blend: 1 });
   });
 
   test("the camera chases in the pipes and blends to the fixed view over the chamber", async ({ game }) => {
@@ -72,6 +91,10 @@ test.describe("pipes", () => {
 
 test.describe("pipes showcase", () => {
   test.use({ viewport: { width: 1280, height: 720 } });
+
+  test("flushed down the plughole, spinning", async ({ game }) => {
+    await game.play([{ seconds: 3.5 }]);
+  });
 
   test("ride from the plughole down the big drop into the chamber", async ({ game }) => {
     await game.play([{ hold: ["ArrowUp"], seconds: 15 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 1.5 }, { seconds: 2.5 }]);
