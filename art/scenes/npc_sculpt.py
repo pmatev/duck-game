@@ -375,7 +375,9 @@ def duchess(S):
     S.limb("catCoat", [(0, 0.04, 0.1), (0, -0.02, 0.2), (0, -0.05, 0.31)], [0.115, 0.09, 0.065])                 # body
     S.limb("catCoat", [(0, -0.03, 0.3), (0, -0.045, 0.37), (0, -0.045, 0.4)], [0.062, 0.055, 0.05])             # neck, up into the head
     for s in (-1, 1):
-        S.blob("catCoat", (s * 0.075, 0.03, 0.1), (0.06, 0.11, 0.09))                                               # haunches
+        # Folded hind leg: a teardrop thigh running from the hip down to a forward knee, then the shin tucked back underneath
+        S.limb("catCoat", [(s * 0.075, 0.075, 0.17), (s * 0.085, 0.03, 0.115), (s * 0.09, -0.035, 0.075)], [0.065, 0.075, 0.042], squash=(0.6, 1.0, 1.0))
+        S.limb("catCoat", [(s * 0.092, -0.035, 0.07), (s * 0.097, 0.04, 0.042), (s * 0.1, 0.075, 0.032)], [0.034, 0.03, 0.027])
         S.limb("catCoat", [(s * 0.045, -0.08, 0.22), (s * 0.045, -0.1, 0.12), (s * 0.045, -0.105, 0.07)], [0.03, 0.026, 0.024])  # front legs
         # White socks: wrap the bottom of each leg and run on into the paw, so they read as part of the leg
         S.limb("catBib", [(s * 0.045, -0.104, 0.085), (s * 0.045, -0.11, 0.035), (s * 0.045, -0.14, 0.02)], [0.026, 0.027, 0.025])
