@@ -44,7 +44,7 @@ export const PIPE_CAM = {
   fixedFov: 30,
 };
 
-const COLOURS = { plastic: "#D9D6CF", iron: "#5C5F66", clay: "#C9805E", brick: "#B5654A", sock: "#E8796B", fog: "#1F3B44", daylight: "#FFF6D8" };
+const COLOURS = { plastic: "#D9D6CF", iron: "#5C5F66", clay: "#C9805E", brick: "#B5654A", sock: "#E8796B", machine: "#EEF2F3", fog: "#1F3B44", daylight: "#FFF6D8" };
 
 type CamKind = "drop" | "chase" | "fixed";
 
@@ -128,12 +128,14 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   );
   whirl.position.copy(b(PLUGHOLE.x, PLUGHOLE.y, whirlZ));
   scene.add(whirl);
-  // The waste pipe's capped upstream end
-  const first = level.pipes[0].samples[0];
-  const cap = new THREE.Mesh(new THREE.CircleGeometry(PIPES.radius, 24), new THREE.MeshLambertMaterial({ color: COLOURS.plastic }));
-  cap.position.copy(b(first.pos.x, first.pos.y, first.pos.z));
-  cap.lookAt(cap.position.clone().add(dir(first.tangent)));
-  scene.add(cap);
+  // Capped upstream ends: the waste pipe's, and the washing machine's outlet (a pale drum door for now)
+  for (const [name, colour] of [["bath", COLOURS.plastic], ["washer", COLOURS.machine]] as const) {
+    const first = level.pipes[level.pipeIndex(name)].samples[0];
+    const cap = new THREE.Mesh(new THREE.CircleGeometry(PIPES.radius, 24), new THREE.MeshLambertMaterial({ color: colour }));
+    cap.position.copy(b(first.pos.x, first.pos.y, first.pos.z));
+    cap.lookAt(cap.position.clone().add(dir(first.tangent)));
+    scene.add(cap);
+  }
 
   /** Lay each pipe's water sheet, lifted where surges are. */
   const layWater = (dt: number) => {
@@ -172,6 +174,9 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   const spoutEnd = level.pipes[level.pipeIndex("spout")].samples.at(-1)!;
   hole(c.minX, spoutEnd.pos.y, spoutEnd.pos.z - 0.6, new THREE.Vector3(1, 0, 0));
   hole(c.maxX, OUTFALL.y, c.z + 0.6, new THREE.Vector3(-1, 0, 0));
+  // The loose sock: floats on the chamber water until it's pushed into the outfall's mouth
+  const looseSock = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 0.8, 4, 12), new THREE.MeshLambertMaterial({ color: COLOURS.sock }));
+  scene.add(looseSock);
   const socks = DAMS.map((d) => {
     const into = d.away > 0 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 0, 1); // Blender +y is three -z
     hole(d.x, d.y, c.z + 0.6, into);
@@ -247,14 +252,16 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     let pipe = level.pipes[index], at = s - back;
     while (at < 0) {
       const feeder = level.pipes.find((p) => p.spec.next === pipe.spec.name);
-      if (!feeder) {
-        const p0 = pipe.samples[0];
-        return { ...p0, pos: p0.pos.clone().addScaledVector(p0.tangent, at) };
-      }
+      if (!feeder) return pipe.samples[0]; // a capped top end: the camera stops at the cap
       pipe = feeder;
       at += feeder.length;
     }
     return pipe.at(at);
+  };
+  /** A point on a pipe's centre line `ahead` units downstream of `s`, carrying straight on out of its end. */
+  const aheadOnLine = (index: number, s: number, ahead: number) => {
+    const pipe = level.pipes[index];
+    return pipe.at(Math.min(pipe.length - 0.2, s + ahead)); // never out of the mouth, where it would see the pipe from outside
   };
   const dropCam = { z: 0 };
 
@@ -276,9 +283,10 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
       const wantLag = PIPE_CAM.behind + PIPE_CAM.stretch * Math.abs(level.state().speed);
       chase.lag = chase.ready ? THREE.MathUtils.lerp(chase.lag, wantLag, ease(dt, PIPE_CAM.ease)) : wantLag;
       chase.lag = Math.min(PIPE_CAM.maxLag, chase.lag);
-      const back = behindOnLine(level.pipe, level.s, chase.lag);
+      // Facing upstream (up the washing machine pipe), the camera hangs back downstream of the duck instead
+      const back = level.facing > 0 ? behindOnLine(level.pipe, level.s, chase.lag) : aheadOnLine(level.pipe, level.s, chase.lag);
       const pipe = level.current;
-      const ahead = pipe.at(Math.min(pipe.length, level.s + PIPE_CAM.ahead));
+      const ahead = pipe.at(clamp(level.s + PIPE_CAM.ahead * level.facing, 0, pipe.length));
       const lookWant = ahead.pos.clone().addScaledVector(ahead.up, -0.6).lerp(level.pose().pos, PIPE_CAM.watch);
       if (chase.ready) {
         chase.look.lerp(lookWant, ease(dt, PIPE_CAM.lookEase));
@@ -298,7 +306,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     const s = level.chamberSim;
     if (level.mode === "chamber") follow.update(dt, s.pos, s.vel);
     else follow.snap(new THREE.Vector2(level.air.pos.x, level.air.pos.y).add(new THREE.Vector2(level.air.vel.x, level.air.vel.y).multiplyScalar(0.3)));
-    const target = b(follow.focus.x, follow.focus.y, c.z);
+    const target = b(follow.focus.x, follow.focus.y, c.z + level.flood);
     aim.position.copy(target).add(offset);
     aim.up.set(0, 1, 0);
     aim.lookAt(target);
@@ -341,6 +349,11 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     layPool();
     whirl.rotation.y -= 2.5 * dt; // the whirlpool keeps turning overhead
     DAMS.forEach((_, i) => { socks[i].visible = !level.dams[i].popped; });
+    pool.position.y = c.z + level.flood;
+    const sk = level.sock;
+    looseSock.position.copy(b(sk.pos.x, sk.pos.y, level.chamberWaterZ(sk.pos.x, sk.pos.y) + 0.05));
+    // Lies across its way of travel; plugged, it's wedged upright-ish in the mouth
+    looseSock.rotation.set(sk.plugged ? 0.4 : 0, sk.plugged ? Math.PI / 2 : Math.atan2(sk.vel.x, -sk.vel.y) || 0.6, Math.PI / 2);
     // The duck: sat on the water, upright to it, beak along the flow
     const { pos, forward, up } = level.pose();
     const t = level.t;
@@ -371,6 +384,8 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   placeCamera(0);
   return { camera: cam, update, hooks: { level, camera: () => ({ kind, blend }) } };
 }
+
+function clamp(x: number, lo: number, hi: number) { return Math.min(Math.max(x, lo), hi); }
 
 /** Points across a pipe's water sheet, and how far up each wall it reaches (degrees from the bottom). */
 const ACROSS = 9;

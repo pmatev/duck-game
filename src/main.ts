@@ -543,6 +543,7 @@ if (params.has("test")) {
       place(pipe: string, s: number, angle = 0, speed?: number) { pipes?.level.place(pipe, s, angle, speed); update(0); return game.step(0); },
       surge(pipe: string, height?: number, at = 0) { pipes?.level.surge(pipe, height, at); },
       popDam(name: string) { pipes?.level.popDam(name); },
+      plugOutfall() { pipes?.level.plugOutfall(); },
       camera() { return pipes?.camera() ?? null; },
     },
     bounds: TUB_WATER,

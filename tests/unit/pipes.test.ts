@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { CHAMBER, DAMS, OUTFALL, PIPES, PIPE_SPECS, PipesLevel, surgeShape } from "../../src/pipes";
+import { CHAMBER, DAMS, OUTFALL, PIPES, PIPE_SPECS, PipesLevel, SOCK_START, WASHER, surgeShape } from "../../src/pipes";
 import { EDGE_PAD } from "../../src/sim";
 
 const FORWARD = new THREE.Vector2(-7.2, 8.7);
@@ -262,5 +262,89 @@ describe("pipes: the whole ride", () => {
     run(l, 25, (x) => { if (at < 0 && x.mode === "chamber") at = x.t; });
     expect(at).toBeGreaterThan(5);
     expect(at).toBeLessThan(25);
+  });
+});
+
+describe("pipes: rising water", () => {
+  /** Paddle round behind the sock and shove it towards the outfall's mouth. */
+  function pushSockIn(l: PipesLevel, seconds: number) {
+    const mouth = new THREE.Vector2(CHAMBER.maxX, OUTFALL.y);
+    return run(l, seconds, (x) => {
+      if (x.sock.plugged) { x.setStick(0, 0); return; }
+      const behind = x.sock.pos.clone().sub(mouth).normalize().multiplyScalar(0.7).add(x.sock.pos).sub(x.chamberSim.pos);
+      const d = behind.length() > 0.4 ? behind.normalize() : x.sock.pos.clone().sub(x.chamberSim.pos).normalize();
+      stickToward(x, d.x, d.y);
+    });
+  }
+
+  it("pushing the sock into the outfall plugs it, and the chamber fills, lifting the duck", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", SOCK_START.x - 1.5, SOCK_START.y - 1.5);
+    const before = l.state().z;
+    const s = pushSockIn(l, 5 + PIPES.floodTop / PIPES.fillRate);
+    expect(s.sock.plugged).toBe(true);
+    expect(s.flood).toBeCloseTo(PIPES.floodTop);
+    expect(s.mode).toBe("chamber");
+    expect(s.z - before).toBeGreaterThan(PIPES.floodTop - 0.2);
+  });
+
+  it("the plugged outfall can't be ridden out of, and leaning on the plug doesn't knock it out", () => {
+    const l = new PipesLevel(FORWARD);
+    l.plugOutfall();
+    l.place("chamber", CHAMBER.maxX - 1.5, OUTFALL.y);
+    const s = run(l, 4, (x) => stickToward(x, 0.4, 0));
+    expect(s.mode).toBe("chamber");
+    expect(s.sock.plugged).toBe(true);
+  });
+
+  it("the washing machine pipe is out of reach until the chamber floods", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", WASHER.x, CHAMBER.maxY - 2);
+    const s = run(l, 2, (x) => stickToward(x, 0, 1));
+    expect(s.mode).toBe("chamber");
+  });
+
+  it("flooded, the duck floats into the washing machine pipe, paddles up to the machine, and rides back down", () => {
+    const l = new PipesLevel(FORWARD);
+    l.plugOutfall();
+    run(l, PIPES.floodTop / PIPES.fillRate + 0.5);
+    l.place("chamber", WASHER.x, CHAMBER.maxY - 2);
+    let inPipe = false, upstream = false, backOut = false;
+    run(l, 14, (x) => {
+      if (x.mode === "chamber" && !x.washerReached) stickToward(x, 0, 1);
+      else { x.setStick(0, 0); x.keys.add("ArrowUp"); }
+      inPipe ||= x.mode === "pipe" && x.current.spec.name === "washer";
+      upstream ||= x.facing === -1 && x.v < 0;
+      backOut ||= x.washerReached && x.mode === "chamber";
+    });
+    expect(inPipe).toBe(true);
+    expect(upstream, "Up paddles up the pipe when facing upstream").toBe(true);
+    expect(l.washerReached).toBe(true);
+    expect(backOut, "rode back down and out of the mouth into the chamber").toBe(true);
+  });
+
+  it("the plug gives way after a while (or to a hard bump) and the chamber drains", () => {
+    const l = new PipesLevel(FORWARD);
+    l.plugOutfall();
+    let s = run(l, PIPES.plugHold + 0.1);
+    expect(s.sock.plugged).toBe(false);
+    s = run(l, PIPES.floodTop / PIPES.drainRate + 0.5);
+    expect(s.flood).toBe(0);
+    // A hard bump knocks it out early
+    l.plugOutfall();
+    run(l, PIPES.unplugAfter + 0.5);
+    l.place("chamber", CHAMBER.maxX - 4, OUTFALL.y);
+    s = run(l, 3, (x) => stickToward(x, 1, 0));
+    expect(s.sock.plugged).toBe(false);
+  });
+
+  it("a new ride starts with a drained chamber and the sock back where it lay", () => {
+    const l = new PipesLevel(FORWARD);
+    l.plugOutfall();
+    run(l, 3);
+    l.restart();
+    const s = l.state();
+    expect(s.flood).toBe(0);
+    expect(s.sock).toEqual({ x: SOCK_START.x, y: SOCK_START.y, plugged: false });
   });
 });
