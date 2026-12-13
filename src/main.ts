@@ -225,13 +225,13 @@ if (params.has("test")) {
     view,
     get frame() { return frame; },
     /**
-     * Advance n fixed frames (or one frame of a given length) and render the last one (unless `draw` is false).
+     * Advance n fixed frames (or one frame of a given length) and render the last one (unless `drawFrame` is false).
      * Waits for the GPU to finish the frame: otherwise a test can queue frames faster than software
      * WebGL draws them, and the backlog (minutes on a CI runner) stalls the browser for the next test.
      */
-    step(n = 1, dt = FIXED_DT, draw = true) {
+    step(n = 1, dt = FIXED_DT, drawFrame = true) {
       for (let i = 0; i < n; i++) { update(dt); frame++; }
-      if (draw) {
+      if (drawFrame) {
         renderer.render(scene, camera);
         renderer.getContext().finish();
       }
