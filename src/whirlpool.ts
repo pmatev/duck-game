@@ -1,6 +1,7 @@
 /**
  * The plug and its whirlpool: the duck bumps the far end next to the plug chain to tug the plug out,
- * and the water swirls round the plug hole for a while (it doesn't drain) until the plug pops back.
+ * and the water swirls round the plug hole for a while until the plug pops back. A duck that stays in the
+ * swirl's calm eye for WHIRL.gulpAfter seconds is gulped down the plughole: the flush into the pipes level.
  * Floating things circle the plug, drawn slowly inwards; a duck that paddles round with the swirl
  * and then heads off straight shoots out (see TUNING.coastDrag in sim.ts).
  * Plain logic in Blender's ground plane, so tests can inspect it; src/whirlView.ts draws it.
@@ -32,6 +33,14 @@ export const WHIRL = {
   moteR: 0.07,
   maxMotes: 70,
   moteLife: 7,
+  /**
+   * The flush (Peter's pick): with the swirl at least gulpLevel strong, a duck within gulpR of the plug for
+   * gulpAfter seconds is gulped, then squashes down the hole over gulpTime seconds before the pipes load.
+   */
+  gulpLevel: 0.8,
+  gulpR: 0.9,
+  gulpAfter: 2,
+  gulpTime: 0.9,
 };
 
 export interface Mote { x: number; y: number; r: number; age: number }
@@ -65,6 +74,20 @@ export class Whirlpool {
     if (axis !== "x" || away !== -1 || hit < WHIRL.tugHit) return false;
     if (Math.abs(along - WHIRL.chainY) > WHIRL.chainReach) return false;
     return this.tug();
+  }
+
+  /** Seconds the duck has sat in the swirl's eye, and seconds since it was gulped (-1 = not gulped). */
+  eyeFor = 0;
+  gulped = -1;
+
+  /** Track the duck at (x, y): sitting in the strong swirl's eye long enough gets it gulped. Returns true on the gulp. */
+  watchDuck(dt: number, x: number, y: number) {
+    if (this.gulped >= 0) { this.gulped += dt; return false; }
+    const inEye = this.level >= WHIRL.gulpLevel && Math.hypot(x - this.x, y - this.y) <= WHIRL.gulpR;
+    this.eyeFor = inEye ? this.eyeFor + dt : 0;
+    if (this.eyeFor < WHIRL.gulpAfter) return false;
+    this.gulped = 0;
+    return true;
   }
 
   /** Swirl speed (units/s) at distance r from the plug, before the inward pull. */
@@ -123,7 +146,8 @@ export class Whirlpool {
   }
 
   reset() {
-    this.out = this.level = this.spawn = 0;
+    this.out = this.level = this.spawn = this.eyeFor = 0;
+    this.gulped = -1;
     this.motes.length = 0;
   }
 

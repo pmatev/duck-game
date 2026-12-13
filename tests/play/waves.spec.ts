@@ -23,10 +23,10 @@ test.describe("big waves", () => {
   });
 
   /** Paddle flat out towards +x from `from` until the duck is within `stopAt` of the right end, or for `seconds`. */
-  const dash = async (game: import("./game").Game, from: number, { seconds = 8, stopAt = 1 } = {}) => {
+  const dash = async (game: import("./game").Game, from: number, { seconds = 8, stopAt = 1, y = 0 } = {}) => {
     const b = await game.bounds();
     const right = await game.keysToward(1, 0);
-    await game.teleport(from, 0, 0);
+    await game.teleport(from, y, 0);
     for (const k of right) await game.page.keyboard.down(k);
     let s = await game.state();
     for (let i = 0; i < seconds * 10 && s.x < b.maxX - stopAt; i++) s = await game.step(6, undefined, false);
@@ -37,7 +37,8 @@ test.describe("big waves", () => {
 
   test("a long run-up into an end lets the bow wave go, and it rolls back down the tub", async ({ game }) => {
     const b = await game.bounds();
-    const s = await dash(game, b.maxX - 11, { stopAt: 0.8 });
+    // (north of the centre line, clear of the plug chain: a tugged plug's whirlpool would gulp the duck waiting by the end)
+    const s = await dash(game, b.maxX - 11, { stopAt: 0.8, y: 1.2 });
     expect(s.runUp).toBe(1); // a full run-up by the time it reached the end
     let mid = 0;
     for (let i = 0; i < 50; i++) { await game.step(6, undefined, false); mid = Math.max(mid, await waveAt(game, 0)); }

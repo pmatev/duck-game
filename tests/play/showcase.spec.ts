@@ -95,7 +95,7 @@ test.describe("showcase", () => {
       { seconds: 0.4 },
       { hold: right, seconds: 1.8 }, // paddle into the far end by the chain: the plug comes out
       { hold: up, seconds: 0.7 }, // out into the middle
-      { seconds: 4.5 }, // let go: the swirl carries the duck round and in, turning it
+      { seconds: 1.8 }, // let go: the swirl carries the duck round and in, turning it (any longer and its eye gulps it)
       { hold: left, seconds: 2.5 }, // paddle out of it
       { seconds: 1.5 },
     ]);
