@@ -345,13 +345,13 @@ def biscuit(S):
         x = s * 0.095
         # Front legs: shoulder down to a straight foreleg
         S.limb("dogCoat", [(x, -0.21, 0.46), (x, -0.22, 0.3), (x, -0.23, 0.16), (x, -0.235, 0.07)], [0.075, 0.058, 0.05, 0.05])
-        S.blob("cream", (x, -0.265, 0.04), (0.052, 0.07, 0.04))
+        S.limb("cream", [(x, -0.233, 0.11), (x, -0.237, 0.05), (x, -0.275, 0.035)], [0.053, 0.054, 0.046])   # cream sock and paw
         # Hind legs: a big thigh, a bend at the knee and the hock, then the foot
         # (knee points forward, hock points back, like a real dog's)
         # One smooth tapering leg: a broad thigh blending out of the hip, slimming to the hock
         S.limb("dogCoat", [(s * 0.095, 0.24, 0.48), (s * 0.1, 0.215, 0.38), (s * 0.1, 0.2, 0.29), (s * 0.1, 0.27, 0.17), (s * 0.1, 0.29, 0.12), (s * 0.1, 0.285, 0.06)],
                [0.09, 0.08, 0.06, 0.045, 0.042, 0.044])
-        S.blob("cream", (s * 0.1, 0.265, 0.04), (0.05, 0.07, 0.04))
+        S.limb("cream", [(s * 0.1, 0.286, 0.1), (s * 0.1, 0.285, 0.045), (s * 0.1, 0.245, 0.035)], [0.046, 0.049, 0.043])
     S.limb("dogCoat", [(0, 0.34, 0.55), (0, 0.44, 0.63), (0, 0.5, 0.74)], [0.045, 0.035, 0.022])  # tail, up and happy
     S.blob("cream", (0, -0.33, 0.44), (0.1, 0.075, 0.13), fuse=False)                        # chest
     head_c, head_r = (0, -0.46, 0.67), (0.16, 0.15, 0.15)
@@ -373,21 +373,28 @@ def duchess(S):
     """Duchess: a slim, upright, sitting cat, 45 cm to the ear tips, tail curling up, bell collar."""
     S.voxel = 0.0025
     S.limb("catCoat", [(0, 0.04, 0.1), (0, -0.02, 0.2), (0, -0.05, 0.31)], [0.115, 0.09, 0.065])                 # body
+    S.limb("catCoat", [(0, -0.03, 0.3), (0, -0.045, 0.37), (0, -0.045, 0.4)], [0.062, 0.055, 0.05])             # neck, up into the head
     for s in (-1, 1):
         S.blob("catCoat", (s * 0.075, 0.03, 0.1), (0.06, 0.11, 0.09))                                               # haunches
-        S.limb("catCoat", [(s * 0.045, -0.08, 0.22), (s * 0.045, -0.1, 0.1), (s * 0.045, -0.11, 0.04)], [0.03, 0.026, 0.024])  # front legs
-        S.limb("catBib", [(s * 0.045, -0.1, 0.022), (s * 0.045, -0.145, 0.022)], [0.026, 0.026])                    # front paws
-        S.limb("catBib", [(s * 0.11, 0.03, 0.022), (s * 0.11, -0.05, 0.022)], [0.026, 0.028])                      # back paws
-    S.limb("catCoat", [(0, 0.15, 0.06), (0.03, 0.2, 0.2), (0.0, 0.2, 0.36), (-0.04, 0.17, 0.44), (-0.07, 0.14, 0.43)],
-           [0.024, 0.022, 0.02, 0.019, 0.016])                                                                       # tail
+        S.limb("catCoat", [(s * 0.045, -0.08, 0.22), (s * 0.045, -0.1, 0.12), (s * 0.045, -0.105, 0.07)], [0.03, 0.026, 0.024])  # front legs
+        # White socks: wrap the bottom of each leg and run on into the paw, so they read as part of the leg
+        S.limb("catBib", [(s * 0.045, -0.104, 0.085), (s * 0.045, -0.11, 0.035), (s * 0.045, -0.14, 0.02)], [0.026, 0.027, 0.025])
+        # Hind feet: tucked under the haunch, grey, with white toes peeking out at the front
+        S.limb("catCoat", [(s * 0.1, 0.07, 0.035), (s * 0.1, -0.01, 0.024)], [0.03, 0.026])
+        S.limb("catBib", [(s * 0.1, -0.005, 0.024), (s * 0.1, -0.055, 0.02)], [0.027, 0.025])
+    # Tail: grows out of the base of the back, sweeps along the floor, then rises in a soft S with a curl at the tip
+    S.limb("catCoat", [(0, 0.12, 0.07), (0.03, 0.19, 0.045), (0.07, 0.235, 0.09), (0.085, 0.245, 0.2),
+                       (0.065, 0.235, 0.31), (0.025, 0.21, 0.39), (-0.015, 0.185, 0.415), (-0.035, 0.17, 0.4)],
+           [0.032, 0.03, 0.028, 0.026, 0.024, 0.022, 0.02, 0.017])
     S.blob("catBib", (0, -0.085, 0.24), (0.055, 0.04, 0.1), fuse=False)                                            # white bib
     head_c, head_r = (0, -0.06, 0.42), (0.085, 0.074, 0.072)
     S.blob("catCoat", head_c, head_r, fuse=False, seg=64)
     S.blob("catBib", (0, -0.118, 0.4), (0.042, 0.026, 0.026), fuse=False)                                          # muzzle
     S.blob("mat", (0, -0.142, 0.414), (0.01, 0.007, 0.008), fuse=False)                                            # pink nose
     for s in (-1, 1):
-        S.limb("catCoat", [(s * 0.045, -0.055, 0.47), (s * 0.058, -0.05, 0.52)], [0.03, 0.003], fuse=False)        # ears
-        S.limb("mat", [(s * 0.046, -0.072, 0.475), (s * 0.055, -0.068, 0.508)], [0.014, 0.002], fuse=False)        # pink inner ear
+        # Ears: flattened front-to-back triangles, leaning out a little, with a pink inside
+        S.limb("catCoat", [(s * 0.045, -0.055, 0.465), (s * 0.06, -0.055, 0.53)], [0.034, 0.003], fuse=False, squash=(1.0, 0.5, 1.0))
+        S.limb("mat", [(s * 0.047, -0.067, 0.475), (s * 0.057, -0.066, 0.515)], [0.018, 0.002], fuse=False, squash=(1.0, 0.35, 1.0))
         e = on_front(head_c, head_r, s * 0.03, 0.432)
         S.blob("ink", e, (0.016, 0.008, 0.006), fuse=False)                                                        # half-closed lids
     S.ring("collarRed", (0, -0.06, 0.36), 0.05, 0.01, rot=(75, 0, 0), fuse=False)
