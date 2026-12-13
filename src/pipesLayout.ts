@@ -21,6 +21,16 @@ export interface PipesLayout {
 
 const round = (v: number) => Math.round(v * 1000) / 1000;
 
+/** How high a socked stub's centre sits above the chamber's water (its collar's top tucks just under the high ledge). */
+export const STUB_Z = 0.45;
+
+/** A short fingerprint of the layout's JSON (FNV-1a), stamped into the exported model so a test can tell it's current. */
+export function layoutStamp(json: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < json.length; i++) h = Math.imul(h ^ json.charCodeAt(i), 0x01000193) >>> 0;
+  return "layout-" + h.toString(16).padStart(8, "0");
+}
+
 export function pipesLayout(): PipesLayout {
   const c = CHAMBER;
   const pipe = (name: string) => new Pipe(PIPE_SPECS.find((p) => p.name === name)!);
@@ -36,7 +46,9 @@ export function pipesLayout(): PipesLayout {
   // Socked stubs that don't lead anywhere yet (the gutter's downpipe: narrower, tucked under the high ledge)
   for (const d of DAMS) {
     if (PIPE_SPECS.some((p) => p.name === d.name)) continue;
-    mouths.push({ name: d.name, wall: d.y > 0 ? "N" : "S", x: d.x, y: d.y, z: c.z + 0.5, r: 0.85, kind: "iron", stub: true });
+    // The wall it's on: `away` points into the water, along `axis`
+    const wall = d.axis === "y" ? (d.away > 0 ? "S" : "N") : d.away > 0 ? "W" : "E";
+    mouths.push({ name: d.name, wall, x: round(d.x), y: round(d.y), z: c.z + STUB_Z, r: 0.85, kind: "iron", stub: true });
   }
   return {
     chamber: { minX: c.minX, maxX: c.maxX, minY: c.minY, maxY: c.maxY, z: c.z },

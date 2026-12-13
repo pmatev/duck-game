@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { pipesLayout } from "../../src/pipesLayout";
+import { layoutStamp, pipesLayout } from "../../src/pipesLayout";
 import saved from "../../art/layouts/pipes.json?raw";
+import model from "../../public/models/pipes.glb?raw";
 
 describe("pipes art layout", () => {
   it("art/layouts/pipes.json matches the gameplay numbers (refresh: UPDATE_LAYOUT=1, then npm run export:pipes)", async () => {
@@ -11,6 +12,10 @@ describe("pipes art layout", () => {
       return;
     }
     expect(saved).toBe(now);
+  });
+
+  it("public/models/pipes.glb was exported from that layout (refresh: npm run export:pipes)", () => {
+    expect(model.includes(layoutStamp(saved)), `the model has no stamp "${layoutStamp(saved)}"`).toBe(true);
   });
 
   it("every pipe that meets the chamber has a mouth on a wall", () => {

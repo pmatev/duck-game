@@ -8,6 +8,7 @@
 import * as THREE from "three";
 import { Duck } from "./duck";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
+import { STUB_Z } from "./pipesLayout";
 import { CHAMBER, DAMS, LEDGE, LOST, PIPES, PLUGHOLE, PipesLevel, type Pipe } from "./pipes";
 import { GamepadInput, TouchStick } from "./input";
 import { glowingPaint, piece, placedPiece } from "./pipesArt";
@@ -45,7 +46,8 @@ export const PIPE_CAM = {
   fixedFov: 30,
 };
 
-const COLOURS = { plastic: "#E4DED2", iron: "#8A8C93", clay: "#D08A66", brick: "#C26E52", sock: "#E8796B", machine: "#EEF2F3", daylight: "#FFF6D8" };
+/** The pipes' inside colours, and the daylight (everything else is painted in art/scenes/pipes_art.py). */
+const COLOURS = { plastic: "#E4DED2", iron: "#8A8C93", clay: "#D08A66", daylight: "#FFF6D8" };
 
 type CamKind = "drop" | "chase" | "fixed";
 
@@ -193,16 +195,16 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   // Push-fit joints down the shaft, so the fall has something to rush past
   {
     const n = Math.floor((whirlZ - shaftBottom - 1) / 1.6);
-    const joints = new THREE.InstancedMesh(piece("joint_plastic"), new THREE.MeshBasicMaterial({ vertexColors: true }), n);
+    const shaftJoints = new THREE.InstancedMesh(piece("joint_plastic"), new THREE.MeshBasicMaterial({ vertexColors: true }), n);
     const m = new THREE.Matrix4(), lit = new THREE.Color(), s = (shaftR) / PIPES.radius;
     for (let i = 0; i < n; i++) {
       const at = b(PLUGHOLE.x, PLUGHOLE.y, whirlZ - 1 - i * 1.6);
       // The joint's axis (its local z) straight up the shaft, sized to the shaft
       m.makeBasis(new THREE.Vector3(s, 0, 0), new THREE.Vector3(0, 0, -s), new THREE.Vector3(0, s, 0)).setPosition(at);
-      joints.setMatrixAt(i, m);
-      joints.setColorAt(i, lightAt(at, null, 0, lights, lit));
+      shaftJoints.setMatrixAt(i, m);
+      shaftJoints.setColorAt(i, lightAt(at, null, 0, lights, lit));
     }
-    scene.add(joints);
+    scene.add(shaftJoints);
   }
   const whirl = new THREE.Mesh(
     new THREE.RingGeometry(shaftR * 0.55, shaftR * 2.6, 40, 3).rotateX(-Math.PI / 2),
@@ -247,8 +249,10 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   const echoRings = (["kitchen", "washer", "outfall"] as const).map((name) => {
     const p = level.pipes[level.pipeIndex(name)];
     const m = name === "outfall" ? p.samples[0] : p.samples[p.samples.length - 1];
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(PIPES.radius + 0.1, 0.16, 8, 32), new THREE.MeshBasicMaterial({ color: "#FFE7A0", transparent: true, opacity: 0, fog: false }));
-    ring.position.copy(b(m.pos.x, m.pos.y, m.pos.z));
+    // Just out from the wall and wider than the mouth's brick arch, so the collar and arch never hide the glow
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(PIPES.radius + 0.6, 0.16, 8, 32), new THREE.MeshBasicMaterial({ color: "#FFE7A0", transparent: true, opacity: 0, fog: false }));
+    const intoChamber = name === "outfall" ? -0.35 : 0.35; // the outfall flows out of the chamber, the others into it
+    ring.position.copy(b(m.pos.x, m.pos.y, m.pos.z)).addScaledVector(dir(m.tangent).normalize(), intoChamber);
     ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir(m.tangent));
     scene.add(ring);
     return { name, ring };
@@ -298,7 +302,8 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   };
   for (const name of ["spout", "outfall", "kitchen", "washer", "gutter"]) bakedPiece(`mouth_${name}`);
   const hole = (x: number, y: number, z: number, normal: THREE.Vector3, r = PIPES.radius * 0.9) => {
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ color: GLOW.mouth }));
+    // Both sides: with its wall cut away, the camera sees a stub's mouth from behind, a dark pipe end in its collar
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ color: GLOW.mouth, side: THREE.DoubleSide }));
     disc.position.copy(b(x, y, z)).add(normal.clone().multiplyScalar(0.02));
     disc.lookAt(disc.position.clone().add(normal));
     scene.add(disc);
@@ -344,7 +349,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   const socks = DAMS.map((d) => {
     const into = d.away > 0 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 0, 1); // Blender +y is three -z
     // A stub, until it leads somewhere (the gutter's downpipe is narrower, tucked under the high ledge)
-    if (!level.pipes.some((p) => p.spec.name === d.name)) hole(d.x, d.y, c.z + 0.5, into, d.name === "gutter" ? 0.85 : PIPES.radius * 0.9);
+    if (!level.pipes.some((p) => p.spec.name === d.name)) hole(d.x, d.y, c.z + STUB_Z, into, d.name === "gutter" ? 0.85 : PIPES.radius * 0.9);
     const sock = new THREE.Mesh(piece("sock"), sockMaterial);
     sock.rotation.z = Math.PI / 2;
     sock.position.copy(b(d.x, d.y, c.z + 0.5)).add(into.clone().multiplyScalar(0.25));
@@ -583,7 +588,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     duck.object.position.copy(b(pos.x, pos.y, pos.z - 0.06));
     placeCamera(dt);
     cutWalls();
-    for (const j of joints) j.visible = kind !== "fixed";
+    for (const j of joints) j.visible = kind !== "fixed" || blend < 1; // hidden once the camera has settled over the chamber
   };
 
   placeCamera(0);

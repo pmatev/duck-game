@@ -20,7 +20,16 @@ from mathutils import Vector, Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import style
 
-LAYOUT = json.load(open(sys.argv[1] if len(sys.argv) > 1 else "layouts/pipes.json"))
+LAYOUT_TEXT = open(sys.argv[1] if len(sys.argv) > 1 else "layouts/pipes.json").read()
+LAYOUT = json.loads(LAYOUT_TEXT)
+
+
+def layout_stamp(text):
+    """FNV-1a of the layout's JSON, as src/pipesLayout.ts layoutStamp(): a test checks the model was exported from the current layout."""
+    h = 0x811C9DC5
+    for ch in text:
+        h = ((h ^ ord(ch)) * 0x01000193) & 0xFFFFFFFF
+    return f"layout-{h:08x}"
 OUT = sys.argv[2] if len(sys.argv) > 2 else "../public/models/pipes.glb"
 
 PAINT = {
@@ -107,7 +116,7 @@ class Builder:
 
 
 def tube_bm(spine, radii, colours, seg=16, cap_start=True, cap_end=True):
-    """A soft tube along a spine of points, with a radius and colour at each ring. Returns (bmesh, colour layer)."""
+    """A soft tube along a spine of points, with a radius and colour at each ring. Returns the bmesh."""
     bm = bmesh.new()
     col = bm.loops.layers.float_color.new("Col")
     rings = []
@@ -333,7 +342,7 @@ def mouth_collars():
         kind = m["kind"]
         width, r_in, r_out = {"iron": (0.34, r - 0.02, r + 0.16), "plastic": (0.22, r - 0.02, r + 0.1), "clay": (0.5, r - 0.02, r + 0.24)}[kind]
         if m["stub"]:
-            width, r_in, r_out = 0.3, r - 0.02, r + 0.14
+            width, r_in, r_out = 0.3, r - 0.02, r + 0.08
         bm = ring_bm(r_in, r_out, width, seg=40)
         colour = {"iron": PAINT["iron"], "plastic": PAINT["plastic"], "clay": PAINT["clay"]}[kind]
         # Orient: the band's axis (local y) along the wall's normal; centre just proud of the wall
@@ -593,6 +602,7 @@ caps()
 garden()
 lost_things()
 
+bpy.context.scene["layout"] = layout_stamp(LAYOUT_TEXT)
 # One plain material, so the exporter writes the vertex colours (the game uses its own materials)
 paint = bpy.data.materials.new("paint")
 for ob in bpy.context.scene.objects:
@@ -602,7 +612,7 @@ for ob in bpy.context.scene.objects:
 os.makedirs(os.path.dirname(os.path.abspath(OUT)), exist_ok=True)
 bpy.ops.export_scene.gltf(
     filepath=OUT, export_format="GLB", use_selection=True, export_yup=True, export_apply=True,
-    export_normals=True, export_texcoords=False, export_materials="EXPORT", export_vertex_color="ACTIVE", export_active_vertex_color_when_no_material=True,
+    export_normals=True, export_texcoords=False, export_materials="EXPORT", export_extras=True, export_vertex_color="ACTIVE", export_active_vertex_color_when_no_material=True,
     export_all_vertex_colors=False,
     export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7,
     export_draco_position_quantization=14, export_draco_normal_quantization=10, export_draco_color_quantization=10,
