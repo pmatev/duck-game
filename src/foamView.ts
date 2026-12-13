@@ -1,8 +1,8 @@
 /**
  * Draws the soap foam from src/foam.ts in one of a few looks, picked with ?foam=:
- *   mix      cloud puffs mixed with clusters of loose bubbles that pop when the duck touches them
+ *   mix      (default) cloud puffs mixed with clusters of loose bubbles that pop when the duck touches them
  *            (the foam is made with { bubbles } for this look: see foamOptions)
- *   suds     (default) suds blanket: the puffs melt into one soft foam surface (2D metaballs) that thins
+ *   suds     suds blanket: the puffs melt into one soft foam surface (2D metaballs) that thins
  *            into lacy bubbles at its edges
  *   puffs    cloud puffs: lumpy little meringue domes with soft shading and pale see-through edges
  *   bubbles  airy bubbles: each puff is a cluster of see-through soap bubbles with rainbow rims

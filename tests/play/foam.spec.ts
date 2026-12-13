@@ -19,6 +19,8 @@ async function lineUpOnClump(game: Game, bubbles = false) {
 }
 
 test.describe("foam", () => {
+  // Pure foam (no bubbles), so nothing pops and the foam's area is kept; popping is tested under "foam mixed with bubbles"
+  test.use({ query: "foam=suds" });
   test("paddling into a clump shoves the foam aside softly", async ({ game }) => {
     await game.seconds(1);
     const c = await lineUpOnClump(game);

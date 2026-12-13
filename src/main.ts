@@ -2,7 +2,7 @@
  * First playable: the rubber duck floating in the bathroom tub.
  *   index.html               the bathroom, playable
  *   index.html?view=poses    model sheet, for comparing against the Blender render
- *   index.html?foam=suds     soap foam look: suds (default), mix (puffs + popping bubbles), puffs, bubbles, balls (the old look) or none
+ *   index.html?foam=mix      soap foam look: mix (default: puffs + popping bubbles), suds, puffs, bubbles, balls (the old look) or none
  *   index.html?zoom=3        camera pulled back (3x as far) to see the whole room
  *   index.html?water=flat    water without the ripple simulation (slow GPUs, long play tests)
  */
@@ -140,7 +140,7 @@ function setupBath(): THREE.Camera {
   }
 
   // Soap foam: drifts, clumps and merges, and gets pushed out of the duck's way. ?foam= picks the look.
-  const look = (FOAM_LOOKS as readonly string[]).includes(params.get("foam") ?? "") ? params.get("foam") as FoamLook : "suds";
+  const look = (FOAM_LOOKS as readonly string[]).includes(params.get("foam") ?? "") ? params.get("foam") as FoamLook : "mix";
   const fm = (foam = new Foam(TUB_WATER, 7, s.pos, undefined, foamOptions(look)));
   const foamView = (foamDraw = makeFoamView(look, { scene, renderer, b, foam: fm, z: TUB_WATER.z }));
   foamView.update();
