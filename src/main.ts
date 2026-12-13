@@ -3,6 +3,7 @@
  *   index.html               the bathroom, playable
  *   index.html?view=poses    model sheet, for comparing against the Blender render
  *   index.html?zoom=3        camera pulled back (3x as far) to see the whole room
+ *   index.html?water=flat    water without the ripple simulation (slow GPUs, long play tests)
  */
 import * as THREE from "three";
 import { Duck, loadDuckModel } from "./duck";
@@ -95,7 +96,7 @@ function setupBath(): THREE.Camera {
   buildBathroom(scene, b);
   // Shadows over the whole floor; the sun sits well back so the tall walls and props all fall inside
   scene.add(makeSun(22, b((ROOM.left + ROOM.right) / 2, (ROOM.front + ROOM.back) / 2, 0), 60));
-  const w = (water = new Water(renderer, b, TUB_WATER.z));
+  const w = (water = new Water(renderer, b, TUB_WATER.z, params.get("water") !== "flat"));
   scene.add(w.mesh);
 
   const duck = (duckModel = new Duck(0.5));

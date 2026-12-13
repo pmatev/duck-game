@@ -322,13 +322,15 @@ export class Water {
   /** Pushes gathered since the last simulation step (a frame can be shorter than a step). */
   private readonly pending = new Map<DropKind, Drop>();
 
-  constructor(renderer: THREE.WebGLRenderer, b: (x: number, y: number, z: number) => THREE.Vector3, z: number) {
+  /** `ripples: false` keeps the water flat (with its foam): for slow GPUs, and long play tests that don't look at the water. */
+  constructor(renderer: THREE.WebGLRenderer, b: (x: number, y: number, z: number) => THREE.Vector3, z: number, ripples = true) {
     const shared = {
       uBox: { value: new THREE.Vector4(WATER_BOX.cx, WATER_BOX.cy, WATER_BOX.hx, WATER_BOX.hy) },
       uOpening: { value: new THREE.Vector3(OPENING.hx, OPENING.hy, OPENING.r) },
       uTexel: { value: new THREE.Vector2(1 / WATER.resX, 1 / WATER.resY) },
     };
-    if (canRenderHalfFloat(renderer)) this.sim = new RippleSim(renderer, shared);
+    if (!ripples) { /* flat water */ }
+    else if (canRenderHalfFloat(renderer)) this.sim = new RippleSim(renderer, shared);
     else console.warn("Water ripples are off: this browser can't render to half-float textures.");
     this.flat.needsUpdate = true;
     const sun = sunDirection(); // three.js world: Blender xy is (x, -z)
@@ -349,7 +351,10 @@ export class Water {
       uDuck: { value: new THREE.Vector3() },
       uFoamCrest: { value: WATER.foamCrest },
     };
-    const geo = new THREE.PlaneGeometry(WATER_BOX.hx * 2, WATER_BOX.hy * 2, WATER.resX, WATER.resY);
+    // The surface moves only millimetres and its shading reads the simulation per pixel, so a mesh at
+    // a quarter of the grid looks the same and draws faster. Flat water needs no vertices to move.
+    const segs = this.sim ? [WATER.resX / 4, WATER.resY / 4] : [1, 1];
+    const geo = new THREE.PlaneGeometry(WATER_BOX.hx * 2, WATER_BOX.hy * 2, segs[0], segs[1]);
     this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
       name: "water",
       vertexShader: surfaceVertex,
