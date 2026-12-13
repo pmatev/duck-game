@@ -337,7 +337,7 @@ const POOL_FRAGMENT = /* glsl */ `
   #include <fog_pars_fragment>
   ${COMMON}
   uniform vec4 uBounds; // minX, maxX, minY, maxY
-  uniform vec4 uFalls[3]; // x, y, churn radius, on
+  uniform vec4 uFalls[MAX_FALLS]; // x, y, churn radius, on
   uniform vec3 uCrest;
   uniform vec3 uTrough;
   varying vec3 vColor;
@@ -368,7 +368,7 @@ const POOL_FRAGMENT = /* glsl */ `
   #endif
     // Churn where each fall lands: boiling blotches in a ring that spreads out
     float white = 0.0;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < MAX_FALLS; i++) {
       vec4 fl = uFalls[i];
       float d = length(vXY - fl.xy);
       float r = fl.z;
@@ -524,11 +524,12 @@ export class PipesWater {
       uDrain: { value: 1 },
       uOffset: { value: new THREE.Vector2(cx, cy) },
       uBounds: { value: new THREE.Vector4(c.minX, c.maxX, c.minY, c.maxY) },
-      uFalls: { value: [0, 1, 2].map(() => new THREE.Vector4()) },
+      uFalls: { value: this.falls.map(() => new THREE.Vector4()).concat(this.falls.length ? [] : [new THREE.Vector4()]) },
       // Tints relative to the calm water's colour: crests go white, troughs a deeper teal
       uCrest: { value: ratio(new THREE.Color("#FFFFFF"), water) },
       uTrough: { value: ratio(new THREE.Color("#4E9FB0"), water) },
     }, { side: THREE.FrontSide });
+    this.poolMat.defines.MAX_FALLS = Math.max(1, this.falls.length); // one churn per fall, however many pipes pour in
     this.materials.push(this.poolMat);
     this.pool = new THREE.Mesh(geo, this.poolMat);
     this.pool.position.copy(b(cx, cy, c.z));
