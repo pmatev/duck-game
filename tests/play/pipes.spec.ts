@@ -40,10 +40,10 @@ test.describe("pipes", () => {
   });
 
   test("the camera chases in the pipes and blends to the fixed view over the chamber", async ({ game }) => {
-    await place(game, "spout", 12);
+    await place(game, "spout", 3);
     expect((await camera(game)).kind).toBe("chase");
     let mid = false;
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 60; i++) {
       await game.step(4, undefined, false);
       const c = await camera(game);
       if (c.kind === "fixed" && c.blend > 0 && c.blend < 1) mid = true;
