@@ -13,6 +13,7 @@
  */
 import * as THREE from "three";
 import { Duck, loadDuckModel } from "./duck";
+import { loadPipesArt } from "./pipesArt";
 import { buildBathroom, ROOM, TUB_WATER } from "./bathroom";
 import { flatMaterial, makeSun } from "./style";
 import { DuckSim, EDGE_PAD } from "./sim";
@@ -52,6 +53,7 @@ const b = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
 await loadDuckModel(import.meta.env.BASE_URL + "models/duck.glb");
 const showCast = view === "cast" || view === "faces" || view === "walks" || params.has("cast");
 if (showCast) await loadCast(import.meta.env.BASE_URL + "models/npcs/", import.meta.env.BASE_URL + "draco/");
+if (view === "pipes") await loadPipesArt(import.meta.env.BASE_URL + "models/pipes.glb", import.meta.env.BASE_URL + "draco/");
 const drawnFaces = params.get("face") !== "modelled"; // drawn-on faces by default; ?face=modelled shows the modelled ones
 
 let camera: THREE.Camera;
