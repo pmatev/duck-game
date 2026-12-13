@@ -7,7 +7,7 @@ How a character is made:
     spun round, for gowns and skirts), and soft ellipsoids.
   - The forms of one material (all the skin, all of the gown...) are fused into ONE surface
     with a voxel remesh, then smoothed, so joins become soft fillets instead of seams.
-  - Small details that must stay crisp (eyes, glasses) are added as they are.
+  - Small details that must stay crisp (eyes, moustache) are added as they are.
 Each fused region keeps its own material, so the game's cel shader still swaps in by name.
 """
 import math, bpy
@@ -148,7 +148,7 @@ def on_front(c, r, x, z):
 
 
 def dad(S):
-    """Dad, 1.8 m: tall, long flared dressing gown with a shawl collar, bed-head hair, round glasses."""
+    """Dad, 1.8 m: tall, long flared dressing gown with a shawl collar, bed-head hair, a big moustache."""
     # Gown: a lathed outline, flaring to the hem and nipped at the belt, flattened front to back
     S.lathe("gown", [(0.0, 0.13), (0.29, 0.13), (0.3, 0.16), (0.27, 0.45), (0.235, 0.8), (0.215, 0.9),
                      (0.235, 1.05), (0.25, 1.2), (0.235, 1.3), (0.17, 1.37), (0.09, 1.41), (0.0, 1.42)], squash_y=0.72,
@@ -187,15 +187,17 @@ def dad(S):
                                  (0.02, 0.08, 1.79, 0.0, 0.07, 0.06), (-0.1, 0.08, 1.75, -0.05, 0.08, 0.03)):
         S.limb("hairDad", [(x, y, z), (x + 0.6 * dx, y + 0.6 * dy, z + 0.6 * dz)], [0.06, 0.022])
 
-    # Crisp details: eyes, brows, mouth, round glasses
+    # Crisp details: eyes, brows, mouth
     for s in (-1, 1):
         e = on_front(head_c, head_r, s * 0.068, 1.63)
         # Modelled features use the "ink" keys so the game can hide them and draw the face instead (?face=drawn)
         S.blob("ink", e, (0.02, 0.012, 0.03), fuse=False)
         S.limb("inkBrow", [e + Vector((-s * 0.03, -0.012, 0.055)), e + Vector((s * 0.03, -0.012, 0.06))], [0.009, 0.007], fuse=False)
-        S.ring("eye", e + Vector((0, -0.022, 0)), 0.045, 0.006, rot=(90, 0, 0), fuse=False)
-        S.limb("eye", [e + Vector((s * 0.045, -0.02, 0.005)), Vector((s * 0.172, -0.02, 1.63))], [0.005, 0.005], fuse=False)  # arms
-    S.limb("eye", [on_front(head_c, head_r, -0.023, 1.635) + Vector((0, -0.03, 0)), on_front(head_c, head_r, 0.023, 1.635) + Vector((0, -0.03, 0))], [0.006, 0.006], fuse=False)
+    # Moustache: a full, soft, slightly droopy bar under the nose, in his hair colour (stays modelled in both face styles)
+    for s in (-1, 1):
+        pts = [on_front(head_c, head_r, x, z) + Vector((0, -dy, 0)) for x, z, dy in
+               ((s * 0.004, 1.568, 0.012), (s * 0.03, 1.564, 0.011), (s * 0.055, 1.552, 0.008), (s * 0.068, 1.536, 0.005))]
+        S.limb("hairDad", pts, [0.024, 0.023, 0.018, 0.009], fuse=False)
     m = on_front(head_c, head_r, 0, 1.535)
     S.limb("ink", [m + Vector((-0.03, 0.006, 0.006)), m + Vector((0, -0.002, -0.002)), m + Vector((0.03, 0.006, 0.006))], [0.007, 0.008, 0.007], fuse=False)
 

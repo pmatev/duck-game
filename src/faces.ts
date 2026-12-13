@@ -24,7 +24,7 @@ export const HEADS: Partial<Record<string, HeadSpec>> = {
     radii: [0.175, 0.17, 0.2],
     draw(ctx, at, px) {
       for (const s of [-1, 1]) {
-        // Cheeks: soft blush under the glasses
+        // Cheeks: soft blush on the cheeks
         const [cx, cy] = at(s * 0.085, 1.565);
         const blush = ctx.createRadialGradient(cx, cy, 0, cx, cy, px(0.03));
         blush.addColorStop(0, "rgba(217, 112, 98, 0.45)");
