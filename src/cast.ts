@@ -11,6 +11,7 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import { celMaterial, type PaletteKey } from "./style";
 import { makeDrawnFace } from "./faces";
@@ -33,8 +34,10 @@ const templates = new Map<CastName, Template>();
 const hidden = new THREE.MeshBasicMaterial({ visible: false });
 
 /** Load every NPC model once, swapping in the cel shader by material name. */
-export async function loadCast(base = "models/npcs/"): Promise<void> {
-  const loader = new GLTFLoader();
+export async function loadCast(base = "models/npcs/", dracoPath = "draco/"): Promise<void> {
+  // The models are Draco-compressed (about 1.3 MB for all six instead of 10 MB), decoded by the files in public/draco/
+  const draco = new DRACOLoader().setDecoderPath(dracoPath);
+  const loader = new GLTFLoader().setDRACOLoader(draco);
   const shared = new Map<string, THREE.Material>();
   await Promise.all(CAST_NAMES.map(async (name) => {
     const gltf = await loader.loadAsync(`${base}${name}.glb`);
@@ -53,6 +56,7 @@ export async function loadCast(base = "models/npcs/"): Promise<void> {
     });
     templates.set(name, { scene: gltf.scene, clips: gltf.animations, walkSpeed });
   }));
+  draco.dispose();
 }
 
 /** How long the head takes to swing round to something new, seconds. */

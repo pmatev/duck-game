@@ -104,3 +104,19 @@ test.describe("walk cycles", () => {
     }
   });
 });
+
+test.describe("loading the family", () => {
+  test.use({ query: "cast&zoom=3" });
+  test("the models download compressed and the loading message gives way to the controls", async ({ game, page }) => {
+    // Phones on mobile data showed a blank screen while 10 MB of models loaded; compressed they are about 1.3 MB
+    await game.step(1);
+    const files = await page.evaluate(() => performance.getEntriesByType("resource")
+      .filter((e) => e.name.includes("/models/npcs/"))
+      .map((e) => (e as PerformanceResourceTiming).decodedBodySize));
+    expect(files).toHaveLength(6);
+    const bytes = files.reduce((a, b) => a + b, 0);
+    expect(bytes).toBeGreaterThan(500_000);
+    expect(bytes).toBeLessThan(2_500_000);
+    await expect(page.locator("#hint")).not.toHaveText("Loading…");
+  });
+});

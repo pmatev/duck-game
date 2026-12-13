@@ -72,6 +72,8 @@ for name, build in npc_sculpt.SCULPTED.items():
         export_apply=True, export_normals=True, export_texcoords=False, export_materials="EXPORT",
         export_skins=True, export_animations=True, export_animation_mode="NLA_TRACKS", export_extras=True,
         export_force_sampling=True, export_frame_step=1, export_optimize_animation_size=True,
+        export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7,
+        export_draco_position_quantization=14, export_draco_normal_quantization=10,
     )
     print(f"{name}: {len(obj.data.polygons)} faces, height {max(v.co.z for v in obj.data.vertices):.2f} m, "
           f"clips {sorted(clips)}, walk {speed and round(speed, 3)} m/s -> {out}")

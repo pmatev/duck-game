@@ -42,7 +42,7 @@ const b = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
 
 await loadDuckModel(import.meta.env.BASE_URL + "models/duck.glb");
 const showCast = view === "cast" || view === "faces" || view === "walks" || params.has("cast");
-if (showCast) await loadCast(import.meta.env.BASE_URL + "models/npcs/");
+if (showCast) await loadCast(import.meta.env.BASE_URL + "models/npcs/", import.meta.env.BASE_URL + "draco/");
 const drawnFaces = params.get("face") !== "modelled"; // drawn-on faces by default; ?face=modelled shows the modelled ones
 
 let camera: THREE.Camera;
@@ -466,4 +466,6 @@ if (params.has("test")) {
     draw();
   });
 }
+const startHint = document.getElementById("hint");
+if (startHint?.textContent === "Loading…") startHint.textContent = "Arrow keys or WASD to paddle · Space to squeak";
 (window as unknown as { __ready: boolean }).__ready = true;
