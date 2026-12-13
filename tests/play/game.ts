@@ -120,9 +120,16 @@ export class Game {
   }
 }
 
-export const test = base.extend<{ game: Game; query: string }>({
+export const test = base.extend<{ game: Game; query: string; ripples: boolean }>({
   query: ["", { option: true }],
-  game: async ({ page, query }, use, info) => {
+  /**
+   * Run the water's ripple simulation? Off by default: in software WebGL it costs seconds per test,
+   * and most tests only check the duck. Tests that look at the water (water, showcase clips,
+   * approved pictures) turn it on.
+   */
+  ripples: [false, { option: true }],
+  game: async ({ page, query, ripples }, use, info) => {
+    if (!ripples) query = [query, "water=flat"].filter(Boolean).join("&");
     const errors: string[] = [];
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     page.on("pageerror", (e) => errors.push(e.message));

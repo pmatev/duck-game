@@ -2,6 +2,8 @@
 import { expect, test } from "./game";
 
 test.describe("water", () => {
+  test.use({ ripples: true });
+
   test("returns to flat calm a while after the duck stops", async ({ game }) => {
     await game.teleport(4, 0, 180);
     await game.play([{ hold: ["ArrowLeft"], seconds: 1.0 }]);

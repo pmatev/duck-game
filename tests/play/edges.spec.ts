@@ -60,24 +60,20 @@ test.describe("awkward input", () => {
     }
   });
 
-  test.describe(() => {
-    // Five minutes of ripple simulation in software WebGL takes minutes of CI time, and this test only checks the duck
-    test.use({ query: "water=flat" });
-    test("five minutes of random button mashing stays sane", async ({ game }) => {
-      test.slow();
-      const b = await game.bounds();
-      const pad = await game.edgePad();
-      const r = rng(42);
-      const keys = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD"];
-      for (let elapsed = 0; elapsed < 300; ) {
-        const hold = keys.filter(() => r() < 0.25);
-        const seconds = 0.1 + r() * 1.5;
-        const s = await game.play([{ hold, seconds, tap: r() < 0.3 ? "Space" : undefined }]);
-        elapsed += seconds;
-        expectInsideTub(s, b, pad);
-        expect(Number.isFinite(s.speed) && Number.isFinite(s.heading)).toBe(true);
-        expect(s.speed).toBeLessThan(5);
-      }
-    });
+  test("five minutes of random button mashing stays sane", async ({ game }) => {
+    test.slow();
+    const b = await game.bounds();
+    const pad = await game.edgePad();
+    const r = rng(42);
+    const keys = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD"];
+    for (let elapsed = 0; elapsed < 300; ) {
+      const hold = keys.filter(() => r() < 0.25);
+      const seconds = 0.1 + r() * 1.5;
+      const s = await game.play([{ hold, seconds, tap: r() < 0.3 ? "Space" : undefined }]);
+      elapsed += seconds;
+      expectInsideTub(s, b, pad);
+      expect(Number.isFinite(s.speed) && Number.isFinite(s.heading)).toBe(true);
+      expect(s.speed).toBeLessThan(5);
+    }
   });
 });
