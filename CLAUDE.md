@@ -21,3 +21,4 @@ Machines own correctness; Peter owns decisions, taste and art direction. Peter d
 - **`main` is always deployable.** If `main` breaks, fixing it comes first.
 - **Docs sync:** a nightly run keeps `docs/` and `art/` matching `main` (rules in `docs/docs-sync.md`). When you change controls, mechanics, tuning or art, you may update `docs/gameplay.md` or `art/README.md` in your PR. Otherwise the sync catches up overnight. Never hand-edit the `<!-- sync:... -->` blocks; run `node scripts/docs-sync.mjs`.
 - **CI speed check:** a scheduled run keeps the gate fast. Its rules, including when a speed PR may drop or merge tests without Peter, are in `docs/ci-speed.md`. `node scripts/ci-speed.mjs` reports the gate times.
+- **Maintainability check:** a nightly scheduled run makes small refactors that merge without Peter when `node scripts/same-behaviour.mjs` shows nothing changed. Its rules (scope, size limits, the proof, when to ask Peter) are in `docs/maintainability.md`.
