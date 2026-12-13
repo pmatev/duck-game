@@ -32,6 +32,8 @@ export interface FoamView {
   update(): void;
   /** Work that only matters for a drawn frame, done just before it is drawn. */
   beforeRender?(): void;
+  /** How many foam shapes it is drawing (instances, or blobs in the suds), for tests. */
+  drawn(): number;
 }
 
 /** Settings for the foam simulation that a look needs. */
@@ -46,12 +48,12 @@ export function makeFoamView(look: FoamLook, ctx: Ctx): FoamView {
   switch (look) {
     case "mix": {
       const views = [puffsView(ctx, (p) => !p.bubbly), bubblesView(ctx, (p) => p.bubbly), popsView(ctx)];
-      return { update() { for (const v of views) v.update(); } };
+      return { update() { for (const v of views) v.update(); }, drawn: () => views.reduce((n, v) => n + v.drawn(), 0) };
     }
     case "puffs": return puffsView(ctx);
     case "bubbles": return bubblesView(ctx);
     case "balls": return ballsView(ctx);
-    case "none": return { update() {} };
+    case "none": return { update() {}, drawn: () => 0 };
     default:
       // The suds blanket draws into a half-float texture; where the GPU can't, fall back to cloud puffs
       if (ctx.renderer.extensions.has("EXT_color_buffer_half_float") || ctx.renderer.extensions.has("EXT_color_buffer_float")) return sudsView(ctx);
@@ -166,6 +168,7 @@ function puffsView(ctx: Ctx, show: Filter = all): FoamView {
       }
       variants.forEach((m, k) => { m.count = counts[k]; m.instanceMatrix.needsUpdate = true; });
     },
+    drawn: () => variants.reduce((n, m) => n + m.count, 0),
   };
 }
 
@@ -296,7 +299,9 @@ function sudsView(ctx: Ctx): FoamView {
   ctx.scene.add(surface);
 
   const clear = new THREE.Color();
+  let drawn = 0;
   return {
+    drawn: () => drawn,
     update() {
       const P = ctx.foam.puffs;
       P.forEach((p, i) => {
@@ -306,6 +311,7 @@ function sudsView(ctx: Ctx): FoamView {
         splatSize[i] = (2 * 1.65 * r / W) * texW; // the blob's reach; the surface edge lands near r
       });
       splatGeo.setDrawRange(0, P.length);
+      drawn = P.length;
       splatGeo.attributes.position.needsUpdate = true;
       splatGeo.attributes.size.needsUpdate = true;
     },
@@ -394,6 +400,7 @@ function bubblesView(ctx: Ctx, show: Filter = all): FoamView {
       mesh.count = n;
       mesh.instanceMatrix.needsUpdate = true;
     },
+    drawn: () => mesh.count,
   };
 }
 
@@ -442,6 +449,7 @@ function popsView(ctx: Ctx): FoamView {
       drops.count = n;
       drops.instanceMatrix.needsUpdate = true;
     },
+    drawn: () => 0, // a passing effect, not foam
   };
 }
 
@@ -458,5 +466,6 @@ function ballsView(ctx: Ctx): FoamView {
       mesh.count = ctx.foam.puffs.length;
       mesh.instanceMatrix.needsUpdate = true;
     },
+    drawn: () => mesh.count,
   };
 }

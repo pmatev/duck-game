@@ -256,7 +256,7 @@ if (params.has("test")) {
     },
     /** The soap foam: counts, total area, clumps and how close it is to the duck (see FoamState). */
     foam() {
-      return foam ? { ...foam.state(sim?.pos), puffs: foam.puffs.map((p) => ({ x: p.x, y: p.y, r: p.r, bubbly: p.bubbly })) } : null;
+      return foam ? { ...foam.state(sim?.pos), drawn: foamDraw?.drawn() ?? 0, puffs: foam.puffs.map((p) => ({ x: p.x, y: p.y, r: p.r, bubbly: p.bubbly })) } : null;
     },
     /** Which way the drawn duck's beak points, in degrees (Blender xy), to check it matches the sim. */
     modelHeading() {
