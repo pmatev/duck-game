@@ -84,6 +84,23 @@ describe("pipes: surfing a surge", () => {
     expect(water).toBeGreaterThan(0);
   });
 
+  it("a surfed surge carries the duck on into the next pipe without dropping it", () => {
+    const l = new PipesLevel(FORWARD);
+    const bath = l.pipes[l.pipeIndex("bath")];
+    l.place("bath", bath.length - 6);
+    l.surge("bath", 1, bath.length - 5.5);
+    l.keyDown("ArrowUp");
+    let surfedInDrop = false, dropped = false, caught = false;
+    run(l, 2.5, (x) => {
+      caught ||= !!x.surfing;
+      if (caught && !x.surfing && x.current.spec.name === "bath") dropped = true;
+      if (x.surfing && x.current.spec.name === "drop") surfedInDrop = true;
+    });
+    expect(caught).toBe(true);
+    expect(dropped).toBe(false);
+    expect(surfedInDrop).toBe(true);
+  });
+
   it("a duck that isn't paddling lets it pass underneath", () => {
     const l = new PipesLevel(FORWARD);
     l.place("drop", 10);

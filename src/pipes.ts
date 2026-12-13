@@ -317,7 +317,13 @@ export class PipesLevel {
 
   private ridePipe(dt: number, input: { x: number; y: number }) {
     const P = PIPES;
-    const pipe = this.current;
+    let pipe = this.current;
+    // A surfed surge that has already crossed into the next pipe takes the duck with it
+    if (this.surfing && this.surfing.pipe !== this.pipe && this.surfing.pipe === this.pipeIndex(pipe.spec.next)) {
+      this.s -= pipe.length;
+      this.pipe = this.surfing.pipe;
+      pipe = this.current;
+    }
     const water = this.waterAt(this.pipe, this.s);
     // Surfing: carried at the surge's speed, seated just behind its front, until it runs out or the duck brakes
     if (this.surfing && (!this.surges.includes(this.surfing) || input.y < -0.5)) this.surfing = null;
