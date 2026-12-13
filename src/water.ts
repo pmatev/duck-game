@@ -486,7 +486,7 @@ export class Water {
     if (!this.sim || !(dt > 0)) return;
     for (const d of waterDrops(w, dt)) {
       const p = this.pending.get(d.kind);
-      if (p) { p.x = d.x; p.y = d.y; p.amount += d.amount; } else this.pending.set(d.kind, d);
+      if (p) { p.x = d.x; p.y = d.y; p.radius = d.radius; p.amount += d.amount; } else this.pending.set(d.kind, d);
     }
     const before = Math.floor(this.time * WATER.stepsPerSecond);
     this.time += dt;

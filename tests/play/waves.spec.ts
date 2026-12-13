@@ -47,11 +47,11 @@ test.describe("big waves", () => {
     const ram = async (from: number) => {
       await game.teleport(b.maxX - pad - from, 0, 0);
       for (const k of right) await game.page.keyboard.down(k);
-      let s = await game.state(), runUp = 0;
-      for (let i = 0; i < 600 && s.bump === 0; i++) { runUp = s.runUp; s = await game.step(1, undefined, false); }
+      let s = await game.state();
+      for (let i = 0; i < 600 && s.bump === 0; i++) s = await game.step(1, undefined, false);
       for (const k of right) await game.page.keyboard.up(k);
       await game.step(6, undefined, false);
-      return { runUp, wave: await game.wavePeak() };
+      return { runUp: s.hitRunUp, wave: await game.wavePeak() };
     };
     const short = await ram(1.5), long = await ram(9);
     expect(short.runUp).toBeLessThan(0.4);

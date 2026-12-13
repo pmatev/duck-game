@@ -265,4 +265,24 @@ describe("DuckSim feel", () => {
     expect(hit).toBeGreaterThan(0.9);
     expect(sim.runUp).toBe(0);
   });
+
+  it("keeps its run-up when it only grazes a side", () => {
+    const sim = new DuckSim({ minX: -50, maxX: 50, minY: -2, maxY: 2 }, new THREE.Vector2(0, 1), new THREE.Vector2(-40, 2 - EDGE_PAD), 0);
+    sim.keyDown("ArrowRight");
+    for (let i = 0; i < 240; i++) { sim.step(1 / 60); sim.vel.y += 0.02; } // drifting into the long side as it goes
+    expect(sim.runUp).toBe(1);
+  });
+
+  it("spends a full run-up on a hard hit into a corner", () => {
+    const sim = new DuckSim({ minX: -2, maxX: 12, minY: -2, maxY: 2 }, new THREE.Vector2(0, 1), new THREE.Vector2(-1, 0), 0);
+    sim.keyDown("ArrowRight");
+    for (let i = 0; i < 300; i++) sim.step(1 / 60);
+    // Teleporting would reset the run-up, so place it by hand: just short of the corner, heading into both sides
+    sim.pos.set(12 - EDGE_PAD - 0.01, 2 - EDGE_PAD - 0.01);
+    sim.vel.set(1.9, 1.0);
+    sim.runUp = 1;
+    sim.step(1 / 60);
+    expect(sim.hitRunUp).toBe(1);
+    expect(sim.hitAxis).toBe("x"); // the harder hit
+  });
 });

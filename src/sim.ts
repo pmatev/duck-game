@@ -20,6 +20,7 @@ export interface DuckState {
   still: boolean;
   /** 0..1 run-up charge (see TUNING.runUpTime). */
   runUp: number;
+  hitRunUp: number;
   /** The water's flow under the duck (units/s): big waves and currents carry it along. */
   flowX: number;
   flowY: number;
@@ -56,6 +57,8 @@ export const TUNING = {
   runUpTurn: 60,
   runUpTime: 2.5,
   runUpFade: 0.5,
+  /** Softest hit (0..1 of top speed into the side) that spends the run-up; grazes keep it. Matches the softest bump that makes a wave. */
+  runUpHit: 0.25,
 };
 /** Stick tilts shorter than this (0..1) are ignored. */
 export const STICK_DEAD_ZONE = 0.15;
@@ -84,8 +87,11 @@ export class DuckSim {
   hitAxis: "x" | "y" = "x";
   /** 0..1, how long the duck has been paddling flat out in a straight line: a bigger run-up makes a bigger wave. */
   runUp = 0;
-  /** The run-up it had when it last hit a side (0..1). */
+  /** The run-up it had when it last hit a side hard enough to make a wave (0..1). */
   hitRunUp = 0;
+  /** Hardest hit on a side during the current step (0..1), and the run-up going into it, so a corner's two sides don't undo each other. */
+  private hardestHit = 0;
+  private runUpBeforeHit = 0;
   /** Turning speed in radians per second (positive = anticlockwise), for leaning into turns. */
   turnRate = 0;
   /** The water's flow under the duck (units/s), from big waves and currents; set each step. */
@@ -211,6 +217,8 @@ export class DuckSim {
   /** Stay inside the tub, bouncing softly off the sides. */
   private keepInside() {
     const b = this.bounds;
+    this.hardestHit = 0;
+    this.runUpBeforeHit = this.runUp;
     for (const [axis, lo, hi] of [["x", b.minX + EDGE_PAD, b.maxX - EDGE_PAD], ["y", b.minY + EDGE_PAD, b.maxY - EDGE_PAD]] as const) {
       if (!(this.pos[axis] >= lo)) { this.pos[axis] = lo; this.hitSide(axis, 1); }
       if (this.pos[axis] > hi) { this.pos[axis] = hi; this.hitSide(axis, -1); }
@@ -220,11 +228,16 @@ export class DuckSim {
   /** Bounce softly off a side, remembering how hard it was for the squash animation. */
   private hitSide(axis: "x" | "y", away: 1 | -1) {
     const into = -away * this.vel[axis];
-    if (into > 0) {
-      this.bump = Math.max(this.bump, Math.min(1, into / TUNING.topSpeed));
+    const hit = Math.min(1, into / TUNING.topSpeed);
+    if (hit > 0) this.bump = Math.max(this.bump, hit);
+    // The hardest hit this step names the side; a hard one spends the run-up on the wave
+    if (hit > this.hardestHit) {
+      this.hardestHit = hit;
       this.hitAxis = axis;
-      this.hitRunUp = this.runUp;
-      this.runUp = 0;
+      if (hit >= TUNING.runUpHit) {
+        this.hitRunUp = this.runUpBeforeHit;
+        this.runUp = 0;
+      }
     }
     this.vel[axis] = away * Math.abs(this.vel[axis]) * 0.4;
   }
@@ -248,7 +261,7 @@ export class DuckSim {
     return {
       x: this.pos.x, y: this.pos.y, vx: this.vel.x, vy: this.vel.y, speed: this.vel.length(),
       heading: THREE.MathUtils.radToDeg(this.heading), squeak: this.squeak, paddle: this.paddle,
-      bump: this.bump, turnRate: this.turnRate, still: this.isStill, runUp: this.runUp, flowX: this.flow.x, flowY: this.flow.y, t: this.t, keys: [...this.keys], stickX: this.stick.x, stickY: this.stick.y,
+      bump: this.bump, turnRate: this.turnRate, still: this.isStill, runUp: this.runUp, hitRunUp: this.hitRunUp, flowX: this.flow.x, flowY: this.flow.y, t: this.t, keys: [...this.keys], stickX: this.stick.x, stickY: this.stick.y,
     };
   }
 }
