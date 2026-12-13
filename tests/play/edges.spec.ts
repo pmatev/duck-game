@@ -66,10 +66,12 @@ test.describe("awkward input", () => {
     const pad = await game.edgePad();
     const r = rng(42);
     const keys = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD"];
-    for (let elapsed = 0; elapsed < 300; ) {
+    // Draws every 10th move only: this checks the duck's state, and drawing all ~350 moves costs
+    // minutes of software WebGL on a CI runner
+    for (let elapsed = 0, move = 0; elapsed < 300; move++) {
       const hold = keys.filter(() => r() < 0.25);
       const seconds = 0.1 + r() * 1.5;
-      const s = await game.play([{ hold, seconds, tap: r() < 0.3 ? "Space" : undefined }]);
+      const s = await game.play([{ hold, seconds, tap: r() < 0.3 ? "Space" : undefined }], { draw: move % 10 === 0 });
       elapsed += seconds;
       expectInsideTub(s, b, pad);
       expect(Number.isFinite(s.speed) && Number.isFinite(s.heading)).toBe(true);
