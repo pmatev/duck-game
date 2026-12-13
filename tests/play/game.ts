@@ -67,8 +67,11 @@ export class Game {
     }, [type, id, x, y] as const);
   }
 
-  /** Advance the game. When recording, keeps a video frame every 1/30 s of game time. */
-  async step(frames: number, dt?: number): Promise<State> {
+  /**
+   * Advance the game. When recording, keeps a video frame every 1/30 s of game time.
+   * `draw: false` skips drawing the last frame, for long runs that only check the duck's state.
+   */
+  async step(frames: number, dt?: number, draw = true): Promise<State> {
     let s: State | undefined;
     // Film in batches inside the page: one round trip per second of game time, not per frame
     while (dt === undefined && this.capturing && frames > 0) {
@@ -80,20 +83,20 @@ export class Game {
       s = res.state;
       frames -= n;
     }
-    if (frames > 0 || !s) s = await this.page.evaluate(([n, d]) => (window as any).__game.step(n, d), [frames, dt] as const);
+    if (frames > 0 || !s) s = await this.page.evaluate(([n, d, w]) => (window as any).__game.step(n, d, w), [frames, dt, draw] as const);
     return s!;
   }
 
-  seconds(s: number) { return this.step(Math.round(s * 60)); }
+  seconds(s: number, draw = true) { return this.step(Math.round(s * 60), undefined, draw); }
 
   /** Run a little script of held keys and taps. */
-  async play(moves: Move[]): Promise<State> {
+  async play(moves: Move[], { draw = true } = {}): Promise<State> {
     let s = await this.state();
     for (const m of moves) {
       for (const k of m.hold ?? []) await this.page.keyboard.down(k);
       if (m.tap) await this.page.keyboard.press(m.tap);
       if (m.click) await this.page.mouse.click(480, 270);
-      s = await this.seconds(m.seconds);
+      s = await this.seconds(m.seconds, draw);
       for (const k of m.hold ?? []) await this.page.keyboard.up(k);
     }
     return s;

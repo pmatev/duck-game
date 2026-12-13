@@ -221,10 +221,17 @@ if (params.has("test")) {
   const game = {
     view,
     get frame() { return frame; },
-    /** Advance n fixed frames (or one frame of a given length) and render the last one. */
-    step(n = 1, dt = FIXED_DT) {
+    /**
+     * Advance n fixed frames (or one frame of a given length) and render the last one (unless `drawFrame` is false).
+     * Waits for the GPU to finish the frame: otherwise a test can queue frames faster than software
+     * WebGL draws them, and the backlog (minutes on a CI runner) stalls the browser for the next test.
+     */
+    step(n = 1, dt = FIXED_DT, drawFrame = true) {
       for (let i = 0; i < n; i++) { update(dt); frame++; }
-      draw();
+      if (drawFrame) {
+        draw();
+        renderer.getContext().finish();
+      }
       return game.state();
     },
     /** Advance n frames, grabbing the picture every `every` frames as a JPEG data URL (for play test videos). */
