@@ -14,7 +14,17 @@
     </style>
   </head>
   <body>
-    <div id="hint">Arrow keys or WASD to paddle · Space to squeak</div>
+    <div id="hint">Loading…</div>
+    <script>
+      // If the game fails to start (e.g. a phone browser it doesn't support), say so instead of a blank screen
+      const showError = (msg) => {
+        if (window.__ready) return;
+        const hint = document.getElementById("hint");
+        if (hint) { hint.textContent = "Couldn't start the game: " + msg; hint.style.color = "#b0413e"; }
+      };
+      addEventListener("error", (e) => showError(e.message || "a file didn't load"), true);
+      addEventListener("unhandledrejection", (e) => showError(String((e.reason && e.reason.message) || e.reason)));
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

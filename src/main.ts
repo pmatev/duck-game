@@ -5,7 +5,8 @@
  *   index.html?foam=mix      soap foam look: mix (default: puffs + popping bubbles), suds, puffs, bubbles, balls (the old look) or none
  *   index.html?zoom=3        camera pulled back (3x as far) to see the whole room
  *   index.html?view=cast     the NPC line-up beside the duck (src/cast.ts); add &focus=dad for a close-up
- *   index.html?cast&zoom=3   the bathroom with the NPCs standing around the tub
+ *   index.html?cast&zoom=3   the bathroom with the NPCs standing around the tub, watching the duck
+ *   index.html?view=walks    the walkers going round in circles (more NPC views in src/cast.ts)
  *   index.html?water=flat    water without the ripple simulation (slow GPUs, long play tests)
  *   index.html?fps           frame timer in the corner (checking speed on a phone or tablet)
  */
@@ -18,7 +19,7 @@ import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { Float } from "./float";
 import { shownSwell, Water } from "./water";
 import { GamepadInput, TouchStick } from "./input";
-import { loadCast, makeCharacter, type CastName } from "./cast";
+import { loadCast, Npc, type CastName } from "./cast";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Foam } from "./foam";
 import { FOAM_LOOKS, foamOptions, makeFoamView, type FoamLook, type FoamView } from "./foamView";
@@ -43,8 +44,8 @@ scene.background = new THREE.Color("#F0E2CF");
 const b = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
 
 await loadDuckModel(import.meta.env.BASE_URL + "models/duck.glb");
-const showCast = view === "cast" || view === "faces" || params.has("cast");
-if (showCast) await loadCast(import.meta.env.BASE_URL + "models/npcs/");
+const showCast = view === "cast" || view === "faces" || view === "walks" || params.has("cast");
+if (showCast) await loadCast(import.meta.env.BASE_URL + "models/npcs/", import.meta.env.BASE_URL + "draco/");
 const drawnFaces = params.get("face") !== "modelled"; // drawn-on faces by default; ?face=modelled shows the modelled ones
 
 let camera: THREE.Camera;
@@ -62,6 +63,14 @@ function draw() {
   renderer.render(scene, camera);
 }
 let water: Water | undefined;
+/** Every NPC in the scene; each is animated once per frame. */
+const npcs: Npc[] = [];
+/** &anim=twos holds each drawing for two frames at 24 fps (12 a second), like stop-motion. */
+const animStep = params.get("anim") === "twos" ? 1 / 12 : 0;
+function tick(dt: number) {
+  update(dt);
+  for (const npc of npcs) npc.update(dt);
+}
 let waves: Waves | undefined;
 
 if (view === "poses") {
@@ -70,6 +79,8 @@ if (view === "poses") {
   camera = setupCastLineup();
 } else if (view === "faces") {
   camera = setupFaceCompare();
+} else if (view === "walks") {
+  camera = setupWalks();
 } else {
   camera = setupBath();
 }
@@ -119,11 +130,13 @@ function setupPoseSheet(): THREE.Camera {
 }
 
 /** Blender-style placement for an NPC: position in metres (Blender axes), turn in degrees (0 faces the front of the room). */
-function placeNpc(name: CastName, x: number, y: number, turn = 0): THREE.Object3D {
-  const npc = makeCharacter(name, drawnFaces);
-  npc.position.copy(b(x * 10, y * 10, 0));
-  npc.rotation.y = THREE.MathUtils.degToRad(turn);
-  scene.add(npc);
+function placeNpc(name: CastName, x: number, y: number, turn = 0, drawn = drawnFaces): Npc {
+  const npc = new Npc(name, drawn);
+  npc.step = animStep;
+  npc.object.position.copy(b(x * 10, y * 10, 0));
+  npc.object.rotation.y = THREE.MathUtils.degToRad(turn);
+  scene.add(npc.object);
+  npcs.push(npc);
   return npc;
 }
 
@@ -148,9 +161,11 @@ function setupCastLineup(): THREE.Camera {
   const shown = focus && params.has("solo") ? [focus] : spots;
   if (shown !== spots) duck.object.visible = false;
   let focusHeight = 0;
+  const clip = params.get("clip");
   for (const [name, x, turn] of shown) {
     const npc = placeNpc(name, x, 0, turn);
-    if (name === focus?.[0]) focusHeight = new THREE.Box3().setFromObject(npc).max.y;
+    if (clip) npc.play(clip, 0);
+    if (name === focus?.[0]) focusHeight = new THREE.Box3().setFromObject(npc.object).max.y;
   }
   for (const x of [0, ...shown.map((s) => s[1])]) {
     const spot = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 0.02, 64), flatMaterial("spot"));
@@ -195,9 +210,7 @@ function setupFaceCompare(): THREE.Camera {
   scene.add(makeSun(20, b(0, 0, 0), 60));
   const who = (params.get("who") ?? "dad") as CastName;
   for (const [x, drawn] of [[-5, false], [5, true]] as const) {
-    const npc = makeCharacter(who, drawn);
-    npc.position.copy(b(x, 0, 0));
-    scene.add(npc);
+    placeNpc(who, x / 10, 0, 0, drawn);
     const spot = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 0.02, 64), flatMaterial("spot"));
     spot.position.copy(b(x, 0, 0.005));
     spot.receiveShadow = true;
@@ -211,10 +224,47 @@ function setupFaceCompare(): THREE.Camera {
   return cam;
 }
 
+/**
+ * The walkers going round in circles at the speed their walk cycle was made for, so feet that slide
+ * show up. ?view=walks (&anim=twos to compare held drawings).
+ */
+function setupWalks(): THREE.Camera {
+  scene.background = new THREE.Color("#F3E6D6");
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(300, 200), flatMaterial("studio"));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+  scene.add(makeSun(40, b(0, 0, 0), 80));
+  // Circle centres and radii in metres; walkers go anticlockwise seen from above
+  const rings: [CastName, number, number, number][] = [["biscuit", -2.4, 0.4, 0.8], ["pip", -0.8, 0.2, 0.7], ["grandma", 0.8, 0.2, 0.7], ["dad", 2.4, 0.4, 0.9]];
+  const walkers = rings.map(([name, cx, cy, r]) => {
+    const npc = placeNpc(name, cx, cy);
+    npc.play("walk", 0);
+    const spot = new THREE.Mesh(new THREE.RingGeometry(r * 10 - 0.05, r * 10 + 0.05, 96).rotateX(-Math.PI / 2), flatMaterial("spot"));
+    spot.position.copy(b(cx * 10, cy * 10, 0.01));
+    scene.add(spot);
+    return { npc, centre: b(cx * 10, cy * 10, 0), r: r * 10, angle: -Math.PI / 2 };
+  });
+  update = (dt) => {
+    for (const w of walkers) {
+      w.angle += (w.npc.walkSpeed / w.r) * dt;
+      // Blender (cos, sin) on the ground -> three (x, -z); facing along the circle
+      w.npc.object.position.copy(w.centre).add(b(Math.cos(w.angle) * w.r, Math.sin(w.angle) * w.r, 0));
+      w.npc.object.rotation.y = w.angle + Math.PI;
+    }
+  };
+  const cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.5, 600);
+  const target = b(0, 0.3, 4);
+  cam.position.copy(target).add(b(0, -95, 42));
+  cam.lookAt(target);
+  return cam;
+}
+
 function setupBath(): THREE.Camera {
   buildBathroom(scene, b);
   if (showCast) {
     // The family around the tub (metres from the tub's centre; the room's front is -y)
+    // They all watch the duck, and look up with a start when it squeaks
     placeNpc("dad", -1.2, -0.55, 114);
     placeNpc("pip", -0.3, -0.75, 158);
     placeNpc("grandma", -1.0, -1.8, 151);
@@ -294,6 +344,7 @@ function setupBath(): THREE.Camera {
       pos: s.pos, vel: through, heading, heaveVel: fl.heaveVel,
       bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6,
     });
+    if (squeak > lastSqueak + 1e-6) for (const npc of npcs) npc.play("notice", 0.15);
     w.showSwell(wv);
     if (dt > 0) { lastBump = bump; lastSqueak = squeak; } // like Float, only real frames count
     duck.object.rotation.set(0, 0, 0); // clear last frame's roll; setPose sets the turn
@@ -308,6 +359,7 @@ function setupBath(): THREE.Camera {
       wing_flap: 22 * sq,
     });
     duck.object.position.copy(b(s.pos.x, s.pos.y, TUB_WATER.z - 0.06 + fl.height));
+    for (const npc of npcs) npc.lookAt(duck.object.position);
     // Lean into turns (more at speed), plus a gentle rock while alive
     const roll = -THREE.MathUtils.clamp(turnRate * speed * 0.05, -0.18, 0.18) + Math.sin(t * 1.7) * 0.04 * alive + THREE.MathUtils.degToRad(fl.waveRoll);
     rollAxis.copy(b(Math.cos(heading), Math.sin(heading), 0));
@@ -353,7 +405,7 @@ if (params.has("test")) {
      * WebGL draws them, and the backlog (minutes on a CI runner) stalls the browser for the next test.
      */
     step(n = 1, dt = FIXED_DT, drawFrame = true) {
-      for (let i = 0; i < n; i++) { update(dt); frame++; }
+      for (let i = 0; i < n; i++) { tick(dt); frame++; }
       if (drawFrame) {
         draw();
         renderer.getContext().finish();
@@ -364,7 +416,7 @@ if (params.has("test")) {
     film(n: number, every = 2) {
       const shots: string[] = [];
       for (let i = 1; i <= n; i++) {
-        update(FIXED_DT); frame++;
+        tick(FIXED_DT); frame++;
         if (i % every === 0) {
           draw();
           shots.push(renderer.domElement.toDataURL("image/jpeg", 0.85));
@@ -420,6 +472,14 @@ if (params.has("test")) {
       const p = b(sim.pos.x, sim.pos.y, TUB_WATER.z).project(camera);
       return { ...follow.state(), duckScreenX: p.x, duckScreenY: p.y };
     },
+    /** The NPCs: which clip each is playing, where its head is turned (degrees) and where it stands (Blender units). */
+    npcs() {
+      return npcs.map((n) => ({
+        name: n.name, clip: n.clip, clips: n.clipNames, walkSpeed: n.walkSpeed,
+        yaw: THREE.MathUtils.radToDeg(n.look.yaw), pitch: THREE.MathUtils.radToDeg(n.look.pitch), headTurn: n.headTurn,
+        x: n.object.position.x, y: -n.object.position.z, turn: THREE.MathUtils.radToDeg(n.object.rotation.y),
+      }));
+    },
     bounds: TUB_WATER,
     /** Screen-up direction in Blender xy, and the gap kept from the tub sides. */
     get forward() { return sim ? { x: sim.forward.x, y: sim.forward.y } : null; },
@@ -433,8 +493,10 @@ if (params.has("test")) {
   renderer.setAnimationLoop((now) => {
     timer.update(now);
     frameTimer?.frame(now);
-    update(timer.getDelta());
+    tick(timer.getDelta());
     draw();
   });
 }
+const startHint = document.getElementById("hint");
+if (startHint?.textContent === "Loading…") startHint.textContent = "Arrow keys or WASD to paddle · Space to squeak";
 (window as unknown as { __ready: boolean }).__ready = true;

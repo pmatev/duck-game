@@ -28,6 +28,9 @@ const MAX_CLIP_SECONDS = 20;
 /** One step of a script: hold these keys for this many seconds of game time. */
 export interface Move { hold?: string[]; seconds: number; tap?: string; click?: boolean }
 
+/** One NPC as the game reports it (see __game.npcs in src/main.ts). Angles in degrees, positions in Blender units. */
+export interface NpcState { name: string; clip?: string; clips: string[]; walkSpeed: number; yaw: number; pitch: number; headTurn: number; x: number; y: number; turn: number }
+
 export class Game {
   private frames = 0;
   private shotDir?: string;
@@ -43,6 +46,8 @@ export class Game {
   camera(): Promise<CameraView> { return this.page.evaluate(() => (window as any).__game.camera()); }
   /** Largest wave height anywhere in the tub (simulation units; 0 = flat calm). */
   waterPeak(): Promise<number> { return this.page.evaluate(() => (window as any).__game.waterPeak()); }
+  npcs(): Promise<NpcState[]> { return this.page.evaluate(() => (window as any).__game.npcs()); }
+  npc(name: string): Promise<NpcState> { return this.npcs().then((all) => all.find((n) => n.name === name)!); }
   /** Tallest big wave anywhere in the tub (units; 0 = calm). */
   wavePeak(): Promise<number> { return this.page.evaluate(() => (window as any).__game.wavePeak()); }
   /** Raise a hump of water at (x, y): `along` units long at `angle` degrees, `across` wide. */
