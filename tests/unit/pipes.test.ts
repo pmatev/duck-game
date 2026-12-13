@@ -348,3 +348,64 @@ describe("pipes: rising water", () => {
     expect(s.sock).toEqual({ x: SOCK_START.x, y: SOCK_START.y, plugged: false });
   });
 });
+
+describe("pipes: the washing machine set", () => {
+  it("reaching the machine starts it emptying: three surges down its pipe, each rolling out into the chamber as a wave", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("washer", 0.6, 0, -0.5);
+    l.facing = -1;
+    l.keys.add("ArrowUp");
+    let surges = 0, launched = 0, lastPeak = 0;
+    const washer = l.pipeIndex("washer");
+    let before = 0;
+    run(l, 8, (x) => {
+      const n = x.surges.filter((g) => g.pipe === washer).length;
+      if (n > before) surges += n - before;
+      before = n;
+      const peak = x.chamberWaves.peak();
+      if (peak > 0.3 && lastPeak <= 0.3) launched++;
+      lastPeak = peak;
+    });
+    expect(l.washerReached).toBe(true);
+    expect(surges).toBe(PIPES.setCount);
+    expect(launched).toBeGreaterThanOrEqual(1);
+  });
+
+  it("runs on its own every so often", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", 33, 0);
+    const washer = l.pipeIndex("washer");
+    let seen = 0;
+    run(l, PIPES.setFirst + 0.5, (x) => { if (x.surges.some((g) => g.pipe === washer)) seen++; });
+    expect(seen).toBeGreaterThan(0);
+    expect(l.washerIn).toBeGreaterThan(PIPES.setEvery - 1);
+  });
+
+  it("riding the first surge out and catching the next two in the chamber surfs the set", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("washer", 1);
+    l.startSet();
+    l.keys.add("ArrowUp");
+    const s = run(l, 10, (x) => {
+      if (x.mode !== "chamber") return;
+      x.keys.delete("ArrowUp");
+      const p = x.chamberSim.pos;
+      // Wait for a crest, paddle with it when it arrives, and swim back north between waves
+      const coming = x.chamberWaves.heightAt(p.x, p.y + 0.6) > 0.15 || x.chamberWaves.heightAt(p.x, p.y) > 0.12;
+      if (p.y < -3.5 && !x.chamberSim.surfing) stickToward(x, 0, 1);
+      else if (x.chamberSim.surfing || coming) stickToward(x, 0, -1);
+      else x.setStick(0, 0);
+    });
+    expect(s.setCatches).toBeGreaterThanOrEqual(3);
+    expect(s.setSurfed).toBe(true);
+  });
+
+  it("a set that's missed doesn't count", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", 33, 0);
+    l.startSet();
+    const s = run(l, 16);
+    expect(s.setSurfed).toBe(false);
+    expect(s.setLive).toBe(false);
+  });
+});

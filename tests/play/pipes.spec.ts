@@ -6,6 +6,7 @@ interface PipesState {
   surfing: boolean; waiting: boolean; level: number; x: number; y: number; z: number; chamberPeak: number;
   dams: { name: string; popped: boolean }[]; landings: number; exits: number; t: number; spinRate: number; fallHeight: number;
   flood: number; sock: { x: number; y: number; plugged: boolean }; washerReached: boolean; facing: number;
+  setCatches: number; setLive: boolean; setSurfed: boolean;
 }
 
 const state = (game: Game) => game.page.evaluate(() => (window as any).__game.state()) as Promise<PipesState>;
@@ -109,6 +110,39 @@ test.describe("pipes: rising water", () => {
   });
 });
 
+/** Surf the washing machine set: ride the first surge out of its pipe, then wait for each wave in the chamber and paddle south with it. */
+async function surfTheSet(game: Game, seconds: number) {
+  await game.page.evaluate(() => (window as any).__game.pipes.startSet());
+  await game.page.keyboard.down("ArrowUp");
+  let held: string[] = ["ArrowUp"];
+  const set = async (keys: string[]) => {
+    for (const k of held) if (!keys.includes(k)) await game.page.keyboard.up(k);
+    for (const k of keys) if (!held.includes(k)) await game.page.keyboard.down(k);
+    held = keys;
+  };
+  let s = await state(game);
+  for (let i = 0; i < seconds * 20; i++) {
+    await game.step(3);
+    s = await state(game);
+    if (s.mode !== "chamber") continue;
+    const wave = (await game.page.evaluate(() => (window as any).__game.pipes.waveAt())) as { here: number; behind: number };
+    if (s.y < -3.5 && !s.surfing) await set(["ArrowUp", "ArrowRight"]); // back north between waves
+    else if (s.surfing || wave.behind > 0.15 || wave.here > 0.12) await set(["ArrowDown", "ArrowLeft"]); // south, with the wave
+    else await set([]);
+  }
+  await set([]);
+  return s;
+}
+
+test.describe("pipes: the washing machine set", () => {
+  test("ride the first surge out of the washing machine pipe and catch the next two in the chamber", async ({ game }) => {
+    await place(game, "washer", 1);
+    const s = await surfTheSet(game, 10);
+    expect(s.setCatches).toBeGreaterThanOrEqual(3);
+    expect(s.setSurfed).toBe(true);
+  });
+});
+
 test.describe("pipes showcase", () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
@@ -126,6 +160,11 @@ test.describe("pipes showcase", () => {
     await place(game, "chamber", 29.5, 2.5);
     await game.page.evaluate(() => (window as any).__game.pipes.plugOutfall());
     await game.play([{ seconds: 5.6 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 1.2 }, { hold: ["ArrowUp"], seconds: 7.5 }, { seconds: 4 }]);
+  });
+
+  test("surf the washing machine set", async ({ game }) => {
+    await place(game, "washer", 1);
+    await surfTheSet(game, 10);
   });
 
   test("ride from the plughole down the big drop into the chamber", async ({ game }) => {

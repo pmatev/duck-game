@@ -544,6 +544,14 @@ if (params.has("test")) {
       surge(pipe: string, height?: number, at = 0) { pipes?.level.surge(pipe, height, at); },
       popDam(name: string) { pipes?.level.popDam(name); },
       plugOutfall() { pipes?.level.plugOutfall(); },
+      startSet() { pipes?.level.startSet(); },
+      /** The chamber's wave height under the duck and just north of it (where the washing machine's waves come from). */
+      waveAt() {
+        const l = pipes?.level;
+        if (!l) return { here: 0, behind: 0 };
+        const p = l.chamberSim.pos;
+        return { here: l.chamberWaves.heightAt(p.x, p.y), behind: l.chamberWaves.heightAt(p.x, p.y + 0.6) };
+      },
       camera() { return pipes?.camera() ?? null; },
     },
     bounds: TUB_WATER,

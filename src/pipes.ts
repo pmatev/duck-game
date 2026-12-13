@@ -94,6 +94,19 @@ export const PIPES = {
   /** Within sockPullReach units of the outfall's mouth, the outflow draws the sock in (units/s per second). */
   sockPullReach: 2.5,
   sockPull: 2.5,
+  /**
+   * The washing machine set: when the machine empties (the duck reaching it starts a cycle, and it runs on its own
+   * every setEvery seconds) it sends setCount surges setGap seconds apart down its pipe. Each one rolls out of the
+   * mouth into the chamber as a wave of size setWave. Three catches in one set is the "surf the set" goal; a set
+   * counts setLinger seconds after its last surge leaves.
+   */
+  setCount: 3,
+  setGap: 1.6,
+  setHeight: 1,
+  setWave: 1,
+  setEvery: 45,
+  setFirst: 20,
+  setLinger: 5,
   /** Seconds out in the daylight before the ride starts again from the plughole. */
   daylight: 2,
 } as const;
@@ -247,6 +260,10 @@ export interface PipesState {
   flood: number;
   sock: { x: number; y: number; plugged: boolean };
   washerReached: boolean;
+  /** The washing machine set: catches so far in the running set, whether one is running, and whether three have been caught in one. */
+  setCatches: number;
+  setLive: boolean;
+  setSurfed: boolean;
   /** Which way the duck faces along its pipe: 1 downstream, -1 upstream. */
   facing: number;
   /** The whirlpool's spin still on the duck (radians/s), and how far it still has to fall (units). */
@@ -278,6 +295,11 @@ export class PipesLevel {
   flood = 0;
   readonly sock = { pos: new THREE.Vector2(SOCK_START.x, SOCK_START.y), vel: new THREE.Vector2(), plugged: false, held: 0, /** seconds before the outflow can draw it back in after it pops out */ cool: 0 };
   washerReached = false;
+  /** The washing machine: seconds to its next cycle, surges still to send in this set and when, and the set's catches. */
+  washerIn: number = PIPES.setFirst;
+  readonly set = { left: 0, nextIn: 0, live: 0, catches: 0, best: 0, /** when its last wave rolled into the chamber */ waveAt: -Infinity };
+  setSurfed = false;
+  private wasSurfing = false;
   angle = 0;
   angleVel = 0;
   surfing: Surge | null = null;
@@ -368,6 +390,7 @@ export class PipesLevel {
     // The bath empties in glugs
     this.glugIn -= dt;
     if (this.glugIn <= 0) { this.surge("bath"); this.glugIn += PIPES.glugEvery; }
+    this.runWasher(dt);
     this.moveSurges(dt);
     const input = this.input();
     this.spinDown(dt);
@@ -411,6 +434,39 @@ export class PipesLevel {
     this.spinAngle += this.spinRate * dt;
   }
 
+  /** Start the washing machine emptying: a set of surges down its pipe. */
+  startSet() {
+    this.set.left = PIPES.setCount;
+    this.set.nextIn = 0;
+    this.set.catches = 0;
+    this.washerIn = PIPES.setEvery;
+  }
+
+  /** The washing machine's cycle, the surges of a set going out one by one, and counting catches while a set is running. */
+  private runWasher(dt: number) {
+    const set = this.set;
+    if (set.left === 0 && (this.washerIn -= dt) <= 0) this.startSet();
+    if (set.left > 0 && (set.nextIn -= dt) <= 0) {
+      this.surge("washer", PIPES.setHeight);
+      set.left--;
+      set.nextIn = PIPES.setGap;
+      // Live until the last surge has crossed the pipe and its wave has rolled across the chamber
+      set.live = (set.left + 1) * PIPES.setGap + this.pipes[this.pipeIndex("washer")].length / 2 + PIPES.setLinger;
+    }
+    // Only the set's own surges count: in its pipe, or one of its waves crossing the chamber (about 4 s from the mouth)
+    const surfing = this.mode === "pipe" ? this.surfing?.pipe === this.pipeIndex("washer")
+      : this.mode === "chamber" && this.chamberSim.surfing && this.t - set.waveAt < 4;
+    if (set.live > 0) {
+      set.live -= dt;
+      if (surfing && !this.wasSurfing) {
+        set.catches++;
+        set.best = Math.max(set.best, set.catches);
+        if (set.catches >= PIPES.setCount && !this.setSurfed) { this.setSurfed = true; this.squeakNow(); }
+      }
+    }
+    this.wasSurfing = surfing;
+  }
+
   private moveSurges(dt: number) {
     for (const g of [...this.surges]) {
       const p = this.pipes[g.pipe];
@@ -422,7 +478,9 @@ export class PipesLevel {
       const next = p.spec.next;
       if (next === "chamber") {
         const end = p.samples[p.samples.length - 1];
-        this.chamberWaves.launch(CHAMBER.minX + 0.2, end.pos.y, Math.atan2(end.tangent.y, end.tangent.x), 0.5 * g.height);
+        const washer = p.spec.name === "washer";
+        this.chamberWaves.launch(end.pos.x, end.pos.y, Math.atan2(end.tangent.y, end.tangent.x), (washer ? PIPES.setWave : 0.5) * g.height);
+        if (washer) this.set.waveAt = this.t;
         this.surges.splice(this.surges.indexOf(g), 1);
       } else if (next === "daylight") this.surges.splice(this.surges.indexOf(g), 1);
       else { g.pipe = this.pipeIndex(next); g.front -= p.length; }
@@ -486,7 +544,10 @@ export class PipesLevel {
       // The pipe's capped top end: at the washing machine the duck has made it, and turns round to ride back down
       this.s = 0;
       this.v = Math.max(0, this.v);
-      if (pipe.spec.name === "washer" && !this.washerReached) { this.washerReached = true; this.squeakNow(); }
+      if (pipe.spec.name === "washer") {
+        if (!this.washerReached) { this.washerReached = true; this.squeakNow(); }
+        if (this.set.left === 0 && this.set.live <= 0) this.startSet(); // the duck's arrival starts the drum draining
+      }
       this.facing = 1;
     }
     if (this.s >= pipe.length) this.leavePipe();
@@ -747,6 +808,7 @@ export class PipesLevel {
       x: pos.x, y: pos.y, z: pos.z, heading: THREE.MathUtils.radToDeg(Math.atan2(forward.y, forward.x)), squeak: this.squeak,
       chamberPeak: this.chamberWaves.peak(), dams: this.dams.map((d) => ({ name: d.name, popped: d.popped })),
       landings: this.landings, exits: this.exits, t: this.t, facing: this.facing,
+      setCatches: this.set.catches, setLive: this.set.live > 0 || this.set.left > 0, setSurfed: this.setSurfed,
       flood: this.flood, sock: { x: this.sock.pos.x, y: this.sock.pos.y, plugged: this.sock.plugged }, washerReached: this.washerReached, spinRate: this.spinRate, fallHeight: this.mode === "fall" ? this.fallHeight : 0,
     };
   }
