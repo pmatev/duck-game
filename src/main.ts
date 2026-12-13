@@ -7,6 +7,7 @@
  *   index.html?view=cast     the NPC line-up beside the duck (src/cast.ts); add &focus=dad for a close-up
  *   index.html?cast&zoom=3   the bathroom with the NPCs standing around the tub
  *   index.html?water=flat    water without the ripple simulation (slow GPUs, long play tests)
+ *   index.html?fps           frame timer in the corner (checking speed on a phone or tablet)
  */
 import * as THREE from "three";
 import { Duck, loadDuckModel } from "./duck";
@@ -15,12 +16,14 @@ import { flatMaterial, makeSun } from "./style";
 import { DuckSim, EDGE_PAD } from "./sim";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { Float } from "./float";
-import { Water } from "./water";
+import { shownSwell, Water } from "./water";
 import { GamepadInput, TouchStick } from "./input";
 import { loadCast, makeCharacter, type CastName } from "./cast";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Foam } from "./foam";
 import { FOAM_LOOKS, foamOptions, makeFoamView, type FoamLook, type FoamView } from "./foamView";
+import { Waves } from "./waves";
+import { FrameTimer } from "./fps";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "bath";
@@ -59,6 +62,7 @@ function draw() {
   renderer.render(scene, camera);
 }
 let water: Water | undefined;
+let waves: Waves | undefined;
 
 if (view === "poses") {
   camera = setupPoseSheet();
@@ -219,7 +223,7 @@ function setupBath(): THREE.Camera {
   }
   // Shadows over the whole floor; the sun sits well back so the tall walls and props all fall inside
   scene.add(makeSun(22, b((ROOM.left + ROOM.right) / 2, (ROOM.front + ROOM.back) / 2, 0), 60));
-  const w = (water = new Water(renderer, b, TUB_WATER.z, params.get("water") !== "flat"));
+  const w = (water = new Water(renderer, b, TUB_WATER.z, params.get("water") !== "flat", params.has("test")));
   scene.add(w.mesh);
 
   const duck = (duckModel = new Duck(0.5));
@@ -253,8 +257,10 @@ function setupBath(): THREE.Camera {
 
   // Soap foam: drifts, clumps and merges, and gets pushed out of the duck's way. ?foam= picks the look.
   const look = (FOAM_LOOKS as readonly string[]).includes(params.get("foam") ?? "") ? params.get("foam") as FoamLook : "mix";
+  // Big waves: the water the duck (and the foam) float and drift on
+  const wv = (waves = new Waves(TUB_WATER));
   const fm = (foam = new Foam(TUB_WATER, 7, s.pos, undefined, foamOptions(look)));
-  const foamView = (foamDraw = makeFoamView(look, { scene, renderer, b, foam: fm, z: TUB_WATER.z }));
+  const foamView = (foamDraw = makeFoamView(look, { scene, renderer, b, foam: fm, z: TUB_WATER.z, rise: (x, y) => shownSwell(wv.heightAt(x, y), x, y) }));
   foamView.update();
 
   const fl = (float = new Float());
@@ -266,21 +272,29 @@ function setupBath(): THREE.Camera {
     pad.poll();
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
     s.setStick(stick.x, stick.y);
-    s.step(dt);
-    fm.step(dt, { x: s.pos.x, y: s.pos.y, vx: s.vel.x, vy: s.vel.y });
+    s.step(dt, wv.sample(s.pos.x, s.pos.y));
+    fm.step(dt, { x: s.pos.x, y: s.pos.y, vx: s.vel.x, vy: s.vel.y }, (x, y) => wv.flowAt(x, y));
     foamView.update();
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
-    const speed = s.vel.length();
+    // A hard bump heaps water against the side, which rolls back across the tub as a big wave
+    if (dt > 0 && bump > lastBump + 1e-6) wv.bump(s.pos.x, s.pos.y, bump, s.hitAxis);
+    wv.update(dt);
+    const under = wv.sample(s.pos.x, s.pos.y);
+    fl.ride({ ...under, height: shownSwell(under.height, s.pos.x, s.pos.y) }, heading, w.underHull);
+    // Leaning, wake and nose-bob follow the duck's own paddling, not the water carrying it
+    const through = s.vel.clone().sub(s.flow);
+    const speed = through.length();
     const sq = squeak > 0 ? Math.sin(squeak * Math.PI) : 0;
     // Frozen: idle fidgets fade out so the duck looks like an ordinary bath toy
     const alive = 1 - 0.85 * THREE.MathUtils.smoothstep(stillFor, 0.1, 0.4);
     // Bumping a side: a quick squash-and-wobble
     const wobble = bump * Math.sin((1 - bump) * Math.PI * 3);
-    fl.update(dt, s.vel, heading, bump, squeak, s.isStill);
+    fl.update(dt, through, heading, bump, squeak, s.isStill);
     w.update(t, dt, {
-      pos: s.pos, vel: s.vel, heading, heaveVel: fl.heaveVel,
+      pos: s.pos, vel: through, heading, heaveVel: fl.heaveVel,
       bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6,
     });
+    w.showSwell(wv);
     if (dt > 0) { lastBump = bump; lastSqueak = squeak; } // like Float, only real frames count
     duck.object.rotation.set(0, 0, 0); // clear last frame's roll; setPose sets the turn
     duck.setPose({
@@ -290,12 +304,12 @@ function setupBath(): THREE.Camera {
       eyes: sq > 0.3 ? "happy" : "open",
       head_pitch: -10 * sq + Math.sin(t * 1.3) * 3 * alive,
       tail_lift: 12 * sq + paddle * 10 * Math.sin(t * 14),
-      lean: Math.min(5, speed * 2.5) + fl.pitch,
+      lean: Math.min(5, speed * 2.5) + fl.pitch + fl.wavePitch,
       wing_flap: 22 * sq,
     });
     duck.object.position.copy(b(s.pos.x, s.pos.y, TUB_WATER.z - 0.06 + fl.height));
     // Lean into turns (more at speed), plus a gentle rock while alive
-    const roll = -THREE.MathUtils.clamp(turnRate * speed * 0.05, -0.18, 0.18) + Math.sin(t * 1.7) * 0.04 * alive;
+    const roll = -THREE.MathUtils.clamp(turnRate * speed * 0.05, -0.18, 0.18) + Math.sin(t * 1.7) * 0.04 * alive + THREE.MathUtils.degToRad(fl.waveRoll);
     rollAxis.copy(b(Math.cos(heading), Math.sin(heading), 0));
     duck.object.quaternion.premultiply(rollQ.setFromAxisAngle(rollAxis, roll)); // after setPose's turn
     f.update(dt, s.pos, s.vel);
@@ -361,7 +375,21 @@ if (params.has("test")) {
     },
     state() {
       if (!sim) return { frame };
-      return { ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0 };
+      return {
+        ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0,
+        wave: float?.waveHeight ?? 0, wavePitch: float?.wavePitch ?? 0, waveRoll: float?.waveRoll ?? 0,
+        ripple: { ...(float?.ripple ?? { height: 0, along: 0, side: 0 }) },
+      };
+    },
+    /** Tallest big wave anywhere in the tub (units; 0 = calm). */
+    wavePeak() { return waves?.peak() ?? 0; },
+    /** Big wave height at (x, y) (units). */
+    waveAt(x: number, y: number) { return waves?.heightAt(x, y) ?? 0; },
+    /** Raise a hump of water `height` units tall at (x, y), stretched `along` units at `angleDeg` (for tests). */
+    splash(x: number, y: number, height: number, along?: number, across?: number, angleDeg = 0) {
+      waves?.splash(x, y, height, along, across, THREE.MathUtils.degToRad(angleDeg));
+      update(0);
+      return game.step(0);
     },
     /** Largest wave height anywhere in the tub (simulation units; 0 = flat calm). */
     waterPeak() { return water?.peak() ?? 0; },
@@ -370,6 +398,7 @@ if (params.has("test")) {
       if (sim) follow?.snap(sim.pos);
       float?.reset();
       water?.reset();
+      waves?.reset();
       update(0);
       return game.step(0);
     },
@@ -400,8 +429,10 @@ if (params.has("test")) {
   game.step(0);
 } else {
   const timer = new THREE.Timer();
+  const frameTimer = params.has("fps") ? new FrameTimer(document.body, !!water?.ripples) : undefined;
   renderer.setAnimationLoop((now) => {
     timer.update(now);
+    frameTimer?.frame(now);
     update(timer.getDelta());
     draw();
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { MAX_DROPS, WATER, waterDrops, type WaterInput } from "../../src/water";
+import { hullFit, MAX_DROPS, WATER, waterDrops, type WaterInput } from "../../src/water";
 
 const DT = 1 / 60;
 
@@ -64,5 +64,32 @@ describe("waterDrops", () => {
   it("makes no bow wave or trail when the duck drifts backwards (bouncing off a side)", () => {
     const drops = waterDrops(input({ vel: new THREE.Vector2(-1, 0), heading: 0 }), DT);
     expect(drops.filter((d) => d.kind === "bow" || d.kind === "stern" || d.foam)).toEqual([]);
+  });
+});
+
+describe("hullFit", () => {
+  // A 41 x 41 patch, 0.05 apart, centred on the origin
+  const patch = (f: (x: number, y: number) => number) => {
+    const a = new Float32Array(41 * 41);
+    for (let j = 0; j < 41; j++) for (let i = 0; i < 41; i++) a[j * 41 + i] = f(-1 + i * 0.05, -1 + j * 0.05);
+    return a;
+  };
+  const fit = (f: (x: number, y: number) => number, heading: number) => hullFit(patch(f), 41, 41, -1, -1, 0.05, 0.05, 0, 0, heading);
+
+  it("finds the rise and the slope along the beak and to the left", () => {
+    const r = fit((x, y) => 0.02 + 0.1 * x - 0.05 * y, 0); // beak along +x, left is +y
+    expect(r.height).toBeCloseTo(0.02, 6);
+    expect(r.along).toBeCloseTo(0.1, 6);
+    expect(r.side).toBeCloseTo(-0.05, 6);
+  });
+
+  it("turns with the duck", () => {
+    const r = fit((x) => 0.1 * x, Math.PI / 2); // beak along +y: the slope is now across, rising to the right
+    expect(r.along).toBeCloseTo(0, 6);
+    expect(r.side).toBeCloseTo(-0.1, 6);
+  });
+
+  it("is flat on calm water", () => {
+    expect(fit(() => 0, 1)).toEqual({ height: 0, along: 0, side: 0 });
   });
 });
