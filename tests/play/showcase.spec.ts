@@ -71,3 +71,23 @@ test.describe("showcase on a phone", () => {
     await game.seconds(0.8);
   });
 });
+
+test.describe("showcase with the family", () => {
+  test.use({ query: "cast&zoom=3" });
+  test("they watch the duck and look up when it squeaks", async ({ game }) => {
+    await game.play([
+      { seconds: 0.8 },
+      { hold: ["ArrowLeft"], seconds: 2.5 },
+      { tap: "Space", seconds: 2.4 },
+      { hold: ["ArrowRight"], seconds: 3.5 },
+      { tap: "Space", seconds: 2.6 },
+    ]);
+  });
+});
+
+test.describe("showcase of the walk cycles", () => {
+  test.use({ query: "view=walks" });
+  test("Biscuit, Pip, Grandma and Dad walking round", async ({ game }) => {
+    await game.seconds(8);
+  });
+});

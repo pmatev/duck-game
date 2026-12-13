@@ -5,7 +5,9 @@ Usage (from the art/ folder):
 
 Each character is sculpted in scenes/npc_sculpt.py (fused, smoothed forms with clean
 single shapes for heads and clothes), at real-world size in metres, facing -Y (towards
-the camera), standing on z = 0. No rigs yet: this pass is for judging shapes, colours and scale.
+the camera), standing on z = 0, then rigged and animated by scenes/npc_rig.py: one skinned mesh
+on an armature, with one glTF animation per clip (idle, walk, notice... see npc_rig.CLIPS).
+The armature's extras carry `walkSpeed` (metres per second at which the walk's feet stay planted).
 
 Materials are named after palette keys; the game swaps in its cel shader by name, so the
 colours below must match PALETTE in src/style.ts (they are only used for Blender previews).
@@ -15,6 +17,7 @@ import sys, os, bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import style
 import npc_sculpt
+import npc_rig
 
 OUT_DIR = sys.argv[1] if len(sys.argv) > 1 else "npcs"
 ONLY = set(sys.argv[2:])
@@ -51,12 +54,24 @@ for name, build in npc_sculpt.SCULPTED.items():
     MATS.clear()
     S = npc_sculpt.Sculpt(name, mat)
     build(S)
+    forms = npc_rig.snapshot(S)
     obj = S.finish()
+    arm = npc_rig.build_armature(name)
+    npc_rig.skin(name, obj, arm, forms)
+    clips = npc_rig.animate(name, arm)
+    speed = npc_rig.walk_speed(name, arm)
+    if speed:
+        arm["walkSpeed"] = round(speed, 4)
+    bpy.context.scene.frame_set(0)
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
+    arm.select_set(True)
     out = os.path.join(OUT_DIR, f"{name}.glb")
     bpy.ops.export_scene.gltf(
         filepath=out, export_format="GLB", use_selection=True, export_yup=True,
         export_apply=True, export_normals=True, export_texcoords=False, export_materials="EXPORT",
+        export_skins=True, export_animations=True, export_animation_mode="NLA_TRACKS", export_extras=True,
+        export_force_sampling=True, export_frame_step=1, export_optimize_animation_size=True,
     )
-    print(f"{name}: {len(obj.data.polygons)} faces, height {max(v.co.z for v in obj.data.vertices):.2f} m -> {out}")
+    print(f"{name}: {len(obj.data.polygons)} faces, height {max(v.co.z for v in obj.data.vertices):.2f} m, "
+          f"clips {sorted(clips)}, walk {speed and round(speed, 3)} m/s -> {out}")
