@@ -351,8 +351,9 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     // A stub, until it leads somewhere (the gutter's downpipe is narrower, tucked under the high ledge)
     if (!level.pipes.some((p) => p.spec.name === d.name)) hole(d.x, d.y, c.z + STUB_Z, into, d.name === "gutter" ? 0.85 : PIPES.radius * 0.9);
     const sock = new THREE.Mesh(piece("sock"), sockMaterial);
+    // Lying flat on the water across the pipe's mouth, its leg along the wall (it rides the water up and down)
     sock.rotation.z = Math.PI / 2;
-    sock.position.copy(b(d.x, d.y, c.z + 0.5)).add(into.clone().multiplyScalar(0.25));
+    sock.position.copy(b(d.x, d.y, c.z)).add(into.clone().multiplyScalar(0.7));
     scene.add(sock);
     return sock;
   });
@@ -535,7 +536,11 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     layWater(dt);
     layPool();
     whirl.rotation.y -= 2.5 * dt; // the whirlpool keeps turning overhead
-    DAMS.forEach((_, i) => { socks[i].visible = !level.dams[i].popped; });
+    DAMS.forEach((_, i) => {
+      socks[i].visible = !level.dams[i].popped;
+      const at = socks[i].position;
+      at.y = level.chamberWaterZ(at.x, -at.z) + 0.06;
+    });
     pool.position.y = c.z + level.flood;
     for (const { name, mesh } of lostMeshes) {
       mesh.visible = !level.found.has(name);

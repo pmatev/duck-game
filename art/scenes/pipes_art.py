@@ -44,7 +44,7 @@ PAINT = {
     "moss": ["#7DB065", "#8FBE6E", "#6CA35B"],
     "iron": "#6F8090", "brass": "#E0B65C", "plastic": "#EFE8DA", "plasticLip": "#DCD3C2", "clay": "#C27A57", "clayLip": "#B06A4A",
     "chrome": "#DCE4EA", "chromeDark": "#A9B6C0",
-    "sock": "#E8796B", "sockStripe": "#FFF1DC", "sockToe": "#F2C14E", "sockInside": "#9C4A45",
+    "sock": "#E8796B", "sockStripe": "#FFF1DC", "sockToe": "#F2C14E",
     "grate": "#56626E", "grateSlot": "#1F2A3A",
     "sink": "#FFF6D8", "glass": "#CFEFF6", "laundryA": "#F49AC1", "laundryB": "#FFD36E", "laundryC": "#8FC8F0",
     "grass": ["#7CC06A", "#93D07A", "#6AAE5C", "#A6DC86"], "petal": "#FFF8E8", "flower": "#FFD86B",
@@ -414,43 +414,53 @@ def joints():
     W.finish("joint_clay")
 
 
-# ---------------------------------------------------------------- socks (long axis along z, centred: the game lays them down)
+# ---------------------------------------------------------------- socks (flat, lying unfolded: Peter's pick)
 def sock(name):
-    spine, radii, cols = [], [], []
-    # From the open cuff (z = -1.2) up the leg, round the heel, along the foot to the toe
-    for i in range(15):
-        t = i / 14
-        z = -1.2 + 2.0 * t
-        bend = max(0.0, (t - 0.68) / 0.32)
-        p = Vector((0.0, 0.55 * bend * bend, z - 0.25 * bend * bend))
-        spine.append(p)
-        r = 0.6
-        if t < 0.16:
-            r = 0.62 + (0.04 if i % 2 == 0 else 0)          # ribbed cuff
-        if 0.62 < t < 0.8:
-            r = 0.64                                         # the heel
-        if t > 0.9:
-            r = 0.6 * math.sqrt(max(0.05, 1 - ((t - 0.9) / 0.1) ** 2)) + 0.04  # rounded toe
-        radii.append(r)
-        colour = PAINT["sock"]
-        if t < 0.16:
-            colour = PAINT["sockToe"]       # the cuff matches the heel and toe
-        elif 0.28 < t < 0.36 or 0.46 < t < 0.54:
-            colour = PAINT["sockStripe"]
-        elif 0.62 < t < 0.8 or t > 0.88:
-            colour = PAINT["sockToe"]
-        cols.append(colour)
-    bm = tube_bm(spine, radii, cols, seg=18, cap_start=True, cap_end=True)
-    # The open cuff is dark inside
+    """A sock lying flat and unfolded, the shape anyone knows: leg, heel, foot, toe. Its outline is in the
+    y-z plane (z along the leg, the foot reaching out along +y), 0.18 thick along x; the game lays it on the water."""
+    T = 0.18
+    def arc(cy, cz, r, a0, a1, n=7):
+        return [(cy + r * math.cos(a0 + (a1 - a0) * k / n), cz + r * math.sin(a0 + (a1 - a0) * k / n)) for k in range(n + 1)]
+    outline = [(-0.5, -1.25), (0.5, -1.25), (0.5, -0.25)]
+    outline += arc(0.65, -0.25, 0.15, math.pi, math.pi / 2, 3)            # the ankle's inside corner
+    outline += [(1.2, -0.1)]
+    outline += arc(1.2, 0.27, 0.37, -math.pi / 2, math.pi / 2, 8)          # the round toe
+    outline += [(0.1, 0.64)]
+    outline += arc(0.1, 0.09, 0.55, math.pi / 2, math.pi, 7)               # the heel
+    outline += [(-0.5, -1.25)]
+    outline = outline[:-1]
+    # Centre it, a touch bigger
+    cy, cz, k = 0.5, -0.3, 1.1
+    pts = [((y - cy) * k, (z - cz) * k) for y, z in outline]
+    bm = bmesh.new()
+    vs = [bm.verts.new((-T / 2, y, z)) for y, z in pts]
+    face = bm.faces.new(vs)
+    ext = bmesh.ops.extrude_face_region(bm, geom=[face])
+    bmesh.ops.translate(bm, vec=(T, 0, 0), verts=[v for v in ext["geom"] if isinstance(v, bmesh.types.BMVert)])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    # Cut it where the paint changes: cuff, two stripes, the heel and the toe
+    Z = lambda z: (z - cz) * k
+    Y = lambda y: (y - cy) * k
+    for z in (-1.0, -0.72, -0.58, -0.42, -0.28, 0.22):
+        bmesh.ops.bisect_plane(bm, geom=list(bm.verts) + list(bm.edges) + list(bm.faces), plane_co=(0, 0, Z(z)), plane_no=(0, 0, 1))
+    for y in (0.15, 1.05):
+        bmesh.ops.bisect_plane(bm, geom=list(bm.verts) + list(bm.edges) + list(bm.faces), plane_co=(0, Y(y), 0), plane_no=(0, 1, 0))
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+    col = bm.loops.layers.float_color.new("Col")
+    for f in bm.faces:
+        c = f.calc_center_median()
+        y, z = c.y / k + cy, c.z / k + cz
+        paint = PAINT["sock"]
+        if z < -1.0 or (y > 1.05) or (y < 0.15 and z > 0.22):
+            paint = PAINT["sockToe"]          # ribbed cuff, toe and heel in mustard
+        elif -0.72 < z < -0.58 or -0.42 < z < -0.28:
+            paint = PAINT["sockStripe"]       # two cream stripes round the leg
+        for l in f.loops:
+            l[col] = lin(paint)
     W = Builder()
     W.add(bm)
     bm.free()
-    bm = bmesh.new()
-    bmesh.ops.create_circle(bm, cap_ends=True, segments=18, radius=0.5)
-    bmesh.ops.translate(bm, vec=(0, 0, -1.215), verts=bm.verts)
-    W.add(bm, PAINT["sockInside"])
-    bm.free()
-    W.finish(name, smooth=True)
+    W.finish(name)
 
 
 # ---------------------------------------------------------------- caps, grates and the garden (facing -y: three's +z)
