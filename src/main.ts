@@ -9,6 +9,7 @@
  *   index.html?view=walks    the walkers going round in circles (more NPC views in src/cast.ts)
  *   index.html?water=flat    water without the ripple simulation (slow GPUs, long play tests)
  *   index.html?fps           frame timer in the corner (checking speed on a phone or tablet)
+ *   index.html?level=pipes   level 2 grey-box: ride the pipes from the plughole to the chamber (src/pipes.ts)
  */
 import * as THREE from "three";
 import { Duck, loadDuckModel } from "./duck";
@@ -27,11 +28,12 @@ import { Waves } from "./waves";
 import { FrameTimer } from "./fps";
 import { Tap } from "./tap";
 import { TapView } from "./tapView";
+import { setupPipes, type PipesHooks } from "./pipesView";
 import { Whirlpool } from "./whirlpool";
 import { WhirlView } from "./whirlView";
 
 const params = new URLSearchParams(location.search);
-const view = params.get("view") ?? "bath";
+const view = params.get("view") ?? (params.get("level") === "pipes" ? "pipes" : "bath");
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: params.has("shot") });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -80,6 +82,7 @@ function tick(dt: number) {
 }
 let waves: Waves | undefined;
 let tap: Tap | undefined;
+let pipes: PipesHooks | undefined;
 let whirl: Whirlpool | undefined;
 
 if (view === "poses") {
@@ -90,6 +93,11 @@ if (view === "poses") {
   camera = setupFaceCompare();
 } else if (view === "walks") {
   camera = setupWalks();
+} else if (view === "pipes") {
+  const p = setupPipes(scene, b, params);
+  pipes = p.hooks;
+  update = p.update;
+  camera = p.camera;
 } else {
   camera = setupBath();
 }
@@ -414,7 +422,7 @@ function resize() {
   const aspect = innerWidth / innerHeight;
   if (camera instanceof THREE.PerspectiveCamera) {
     camera.aspect = aspect;
-    camera.fov = blenderFov(38, aspect);
+    if (!pipes) camera.fov = blenderFov(38, aspect);
     camera.updateProjectionMatrix();
   } else if (camera instanceof THREE.OrthographicCamera) {
     camera.top = camera.right / aspect;
@@ -459,6 +467,7 @@ if (params.has("test")) {
       return { state: game.state(), shots };
     },
     state() {
+      if (pipes) return { ...pipes.level.state(), frame };
       if (!sim) return { frame };
       return {
         ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0,
@@ -528,6 +537,13 @@ if (params.has("test")) {
         yaw: THREE.MathUtils.radToDeg(n.look.yaw), pitch: THREE.MathUtils.radToDeg(n.look.pitch), headTurn: n.headTurn,
         x: n.object.position.x, y: -n.object.position.z, turn: THREE.MathUtils.radToDeg(n.object.rotation.y),
       }));
+    },
+    /** Level 2 (?level=pipes): put the duck in a pipe (or "chamber" with x, y), start a surge, pop a sock, and which camera shows. */
+    pipes: {
+      place(pipe: string, s: number, angle = 0, speed?: number) { pipes?.level.place(pipe, s, angle, speed); update(0); return game.step(0); },
+      surge(pipe: string, height?: number, at = 0) { pipes?.level.surge(pipe, height, at); },
+      popDam(name: string) { pipes?.level.popDam(name); },
+      camera() { return pipes?.camera() ?? null; },
     },
     bounds: TUB_WATER,
     /** Screen-up direction in Blender xy, and the gap kept from the tub sides. */

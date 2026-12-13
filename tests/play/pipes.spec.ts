@@ -1,0 +1,101 @@
+/** Level 2 grey-box (?level=pipes): ride the pipes from the plughole into the chamber. */
+import { expect, test, type Game } from "./game";
+
+interface PipesState {
+  mode: "pipe" | "air" | "chamber" | "daylight"; pipe: string; s: number; speed: number; water: number; angle: number;
+  surfing: boolean; waiting: boolean; level: number; x: number; y: number; z: number; chamberPeak: number;
+  dams: { name: string; popped: boolean }[]; landings: number; exits: number; t: number;
+}
+
+const state = (game: Game) => game.page.evaluate(() => (window as any).__game.state()) as Promise<PipesState>;
+const place = (game: Game, pipe: string, s: number, angle = 0) =>
+  game.page.evaluate(([p, s, a]) => (window as any).__game.pipes.place(p, s, a), [pipe, s, angle] as const) as Promise<PipesState>;
+const camera = (game: Game) => game.page.evaluate(() => (window as any).__game.pipes.camera()) as Promise<{ kind: string; blend: number }>;
+/** Hold keys for a while, checking the state every tenth of a second. */
+async function hold(game: Game, keys: string[], seconds: number, each?: (s: PipesState) => void) {
+  for (const k of keys) await game.page.keyboard.down(k);
+  for (let i = 0; i < Math.round(seconds * 10); i++) { await game.step(6, undefined, i % 10 === 9); each?.(await state(game)); }
+  for (const k of keys) await game.page.keyboard.up(k);
+  return state(game);
+}
+
+test.use({ query: "level=pipes" });
+
+test.describe("pipes", () => {
+  test("the ride: through the U-bend and down the big drop into the chamber", async ({ game }) => {
+    const seen = new Set<string>();
+    let waited = false, surfed = false, flew = false;
+    const s = await hold(game, ["ArrowUp"], 20, (s) => {
+      seen.add(s.pipe);
+      waited ||= s.waiting;
+      surfed ||= s.surfing;
+      flew ||= s.mode === "air";
+    });
+    expect(waited, "waited at the U-bend for a glug").toBe(true);
+    expect(surfed, "caught a surge").toBe(true);
+    expect([...seen]).toEqual(expect.arrayContaining(["bath", "drop", "spout"]));
+    expect(flew, "flew out of the spout").toBe(true);
+    expect(s.mode).toBe("chamber");
+    expect(await camera(game)).toEqual({ kind: "fixed", blend: 1 });
+  });
+
+  test("the camera chases in the pipes and blends to the fixed view over the chamber", async ({ game }) => {
+    await place(game, "spout", 12);
+    expect((await camera(game)).kind).toBe("chase");
+    let mid = false;
+    for (let i = 0; i < 30; i++) {
+      await game.step(4, undefined, false);
+      const c = await camera(game);
+      if (c.kind === "fixed" && c.blend > 0 && c.blend < 1) mid = true;
+    }
+    expect(mid, "blended rather than cut").toBe(true);
+    expect(await camera(game)).toEqual({ kind: "fixed", blend: 1 });
+  });
+
+  test("carving: the big drop throws the duck up its outside wall, and steering in pulls it back down", async ({ game }) => {
+    await place(game, "drop", 3);
+    let right = 0;
+    await hold(game, ["ArrowUp", "ArrowRight"], 1.5, (s) => { right = Math.max(right, s.angle); });
+    const back = await hold(game, ["ArrowUp", "ArrowLeft"], 1.5);
+    expect(right).toBeGreaterThan(45);
+    expect(back.angle).toBeLessThan(right - 30);
+  });
+
+  test("socks: bump one out and its wave rolls across the chamber", async ({ game }) => {
+    await place(game, "chamber", 33, 2);
+    // Up + right paddles north on the chamber's water, into the kitchen sock
+    const s = await hold(game, ["ArrowUp", "ArrowRight"], 2);
+    expect(s.dams.find((d) => d.name === "kitchen")!.popped).toBe(true);
+    expect(s.chamberPeak).toBeGreaterThan(0.3);
+  });
+});
+
+test.describe("pipes showcase", () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  test("ride from the plughole down the big drop into the chamber", async ({ game }) => {
+    await game.play([{ hold: ["ArrowUp"], seconds: 15 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 1.5 }, { seconds: 2.5 }]);
+  });
+
+  test("carving the walls of the big drop", async ({ game }) => {
+    await place(game, "drop", 2);
+    await game.play([
+      { hold: ["ArrowUp"], seconds: 1.5 },
+      { hold: ["ArrowUp", "ArrowRight"], seconds: 2 },
+      { hold: ["ArrowUp", "ArrowLeft"], seconds: 2.5 },
+      { hold: ["ArrowUp"], seconds: 2.5 },
+    ]);
+  });
+
+  test("bump out a sock and surf its wave across the chamber", async ({ game }) => {
+    await place(game, "chamber", 33, 3);
+    await game.play([
+      { seconds: 0.5 },
+      { hold: ["ArrowUp", "ArrowRight"], seconds: 1.4 },
+      { hold: ["ArrowDown", "ArrowLeft"], seconds: 3.2 },
+      { seconds: 1 },
+      { hold: ["ArrowUp", "ArrowRight"], seconds: 3 },
+      { seconds: 2 },
+    ]);
+  });
+});

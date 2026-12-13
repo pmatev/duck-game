@@ -1,0 +1,540 @@
+/**
+ * Level 2 grey-box: the pipes under the house (plan: "Duck game: level 2, the pipes").
+ *
+ * The duck rides one-way water down a run of round pipes, then drops into a brick junction chamber.
+ *   - In a pipe the duck has a place along it (`s`), a speed along it, and an angle round the pipe wall
+ *     (0 = the bottom, positive = up the right-hand wall). Water flows downhill, faster on steep runs, and
+ *     carries the duck; paddling adds a little either way. Bends throw the duck up the outside wall
+ *     (half-pipe carving) and steering pushes it round the wall.
+ *   - Surges are waves running down a pipe. One that reaches a paddling duck is caught and surfed at the
+ *     wave's speed; a duck waiting at the U-bend is swept through by any surge big enough to fill it.
+ *   - A pipe that ends in the chamber throws the duck out in an arc; it lands with a splash and paddles
+ *     about as in the bath (DuckSim and Waves on the chamber's water).
+ *   - Socks jam two side pipes. Bump one and the water behind it bursts out as a wave; two waves meeting
+ *     stack up. Paddle into the outfall pipe to ride out to daylight, which starts the ride again.
+ *
+ * Plain code on a fixed step (no drawing), so play tests and unit tests can inspect it.
+ * Positions are Blender axes (x, y ground, z up), in units of 10 cm.
+ */
+import * as THREE from "three";
+import { DuckSim, EDGE_PAD, type Bounds } from "./sim";
+import { Waves } from "./waves";
+
+export const PIPES = {
+  /** Pipe radius (units): storybook pipes 35 cm across (Peter's pick). */
+  radius: 1.75,
+  /** Resting water depth at the bottom of a pipe (units). */
+  depth: 0.45,
+  /** How quickly the duck's speed follows the water's (per second). */
+  carry: 2.2,
+  /** Paddling push along the pipe (units/s²), and the most it adds to or takes from the water's speed. */
+  paddle: 4,
+  paddleTop: 1.6,
+  /** Extra water speed per unit of slope (steep runs are fast), and the fastest water anywhere (units/s). */
+  slopeBoost: 7,
+  maxWater: 7,
+  /** Round the wall: what pulls the duck back to the bottom (units/s²), the steering push, damping, and the highest it rides (degrees). */
+  wallGravity: 9,
+  steer: 6,
+  wallDamp: 3,
+  maxAngle: 80,
+  /** Surges: how much faster than the pipe's water they run (units/s), length (units), and the front part (units) where a duck catches and rides it. */
+  surgeBoost: 2.5,
+  surgeLength: 3,
+  surgeFace: 0.9,
+  /** Where a surfing duck sits behind the surge's front (units). */
+  surfSeat: 0.45,
+  /** The bath empties in glugs: one every glugEvery seconds (the first after glugFirst), glugHeight tall. */
+  glugEvery: 5,
+  glugFirst: 2,
+  glugHeight: 1,
+  /** A U-bend lets the duck through only when the water there is at least trapFill above resting. */
+  trapFill: 0.7,
+  /** How far before the U-bend's bottom the duck waits (units). */
+  trapWait: 1.2,
+  /** Gravity in the air (units/s²): floatier than real (98) so the jump reads. The water shoots the duck out at least jumpSpeed, with a little hop. */
+  jumpGravity: 30,
+  jumpSpeed: 5,
+  jumpHop: 1.5,
+  /** Landing: share of the flight speed the duck keeps on the water, and the splash height per unit/s of fall. */
+  landKeep: 0.5,
+  splashPerSpeed: 0.05,
+  /** A popped sock's wave (0..1 of a full run-up's bow wave), and seconds before the pipe jams again. */
+  damWave: 1,
+  damRefill: 8,
+  /** A duck within damShove units of a popped sock is turned to face the burst and pushed off at damKick units/s. */
+  damShove: 2.5,
+  damKick: 2.6,
+  /** How close to a dam (units along the wall) a bump has to be to pop it. */
+  damReach: 1.2,
+  /** Seconds out in the daylight before the ride starts again from the plughole. */
+  daylight: 2,
+} as const;
+
+type V3 = [number, number, number];
+
+export interface PipeSpec {
+  name: string;
+  points: V3[];
+  /** Water speed on the level (units/s). */
+  flow: number;
+  /** What the pipe runs into: another pipe, the chamber (the duck flies out) or the open air. */
+  next: string | "chamber" | "daylight";
+  /** Distance along the pipe of a U-bend's bottom, if it has one. */
+  trapAt?: number;
+  /** "plastic", "iron" or "clay": only the look. */
+  kind: "plastic" | "iron" | "clay";
+}
+
+/** The chamber's water (Blender xy), its surface height, and its wall tops. */
+export const CHAMBER: Bounds & { z: number; wall: number } = { minX: 27, maxX: 39, minY: -5, maxY: 5, z: 0, wall: 4 };
+
+export interface DamSpec { name: string; x: number; y: number; /** which wall: the side's axis and which way is into the water */ axis: "x" | "y"; away: 1 | -1 }
+export const DAMS: DamSpec[] = [
+  // Facing each other across the chamber, so their waves meet head-on in the middle and stack
+  { name: "kitchen", x: 33, y: CHAMBER.maxY, axis: "y", away: -1 },
+  { name: "gutter", x: 33, y: CHAMBER.minY, axis: "y", away: 1 },
+];
+/** Where the outfall leaves the chamber (east wall), and how wide its mouth is (units). */
+export const OUTFALL = { y: 2, halfWidth: 1.1 };
+
+/** The helix of the big drop: centre, radius, start and end height, turns (whole turns, so it ends heading east towards the chamber). */
+const HELIX = { cx: 18, cy: 6, r: 4, top: 22.5, bottom: 4, turns: 2 };
+
+function helixPoints(): V3[] {
+  const pts: V3[] = [];
+  const n = 24;
+  for (let i = 0; i <= n; i++) {
+    const f = i / n;
+    const a = -Math.PI / 2 + f * HELIX.turns * 2 * Math.PI; // starts south of the centre, heading east, turning anticlockwise
+    pts.push([HELIX.cx + HELIX.r * Math.cos(a), HELIX.cy + HELIX.r * Math.sin(a), HELIX.top + (HELIX.bottom - HELIX.top) * f]);
+  }
+  return pts;
+}
+
+const helix = helixPoints();
+const helixEnd = helix[helix.length - 1];
+
+/** The grey-box route: plughole -> under the bath (U-bend) -> the big drop -> the chamber; outfall -> daylight. */
+export const PIPE_SPECS: PipeSpec[] = [
+  {
+    name: "bath", kind: "plastic", flow: 1.6, next: "drop",
+    points: [[0, 0, 30], [0.4, 0, 28], [1.4, 0, 26.4], [2.8, 0, 25.4], [4.2, 0, 26.2], [6, 0, 26.3], [8.5, 0, 25.8], [10.5, 0.4, 25.2],
+      [12.5, 1.8, 24.4], [14.5, helix[0][1], 23.4], helix[0]],
+  },
+  { name: "drop", kind: "iron", flow: 2, next: "spout", points: helix },
+  {
+    name: "spout", kind: "iron", flow: 2, next: "chamber",
+    points: [helixEnd, [helixEnd[0] + 3, helixEnd[1] - 0.3, 3.6], [24, 0.6, 3.1], [CHAMBER.minX, 0, 2.6]],
+  },
+  {
+    name: "outfall", kind: "clay", flow: 1.8, next: "daylight",
+    points: [[CHAMBER.maxX, OUTFALL.y, CHAMBER.z], [42, OUTFALL.y, -0.15], [46, 3.6, -0.4], [50, 3.6, -0.65], [55, 2.4, -0.95]],
+  },
+];
+
+export interface PipeSample { pos: THREE.Vector3; tangent: THREE.Vector3; right: THREE.Vector3; up: THREE.Vector3; /** sideways curvature (1/units), + = bending right */ bend: number; water: number }
+
+/** One pipe, sampled every `step` units along its centre line. */
+export class Pipe {
+  readonly curve: THREE.CatmullRomCurve3;
+  readonly length: number;
+  readonly samples: PipeSample[] = [];
+  static readonly step = 0.1;
+
+  constructor(readonly spec: PipeSpec) {
+    this.curve = new THREE.CatmullRomCurve3(spec.points.map(([x, y, z]) => new THREE.Vector3(x, y, z)), false, "centripetal");
+    this.length = this.curve.getLength();
+    const n = Math.max(2, Math.ceil(this.length / Pipe.step));
+    let prevRight = new THREE.Vector3(0, -1, 0);
+    for (let i = 0; i <= n; i++) {
+      const u = i / n;
+      const pos = this.curve.getPointAt(u);
+      const tangent = this.curve.getTangentAt(u).normalize();
+      const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 0, 1));
+      if (right.lengthSq() < 1e-6) right.copy(prevRight); else right.normalize();
+      prevRight = right;
+      const up = new THREE.Vector3().crossVectors(right, tangent).normalize();
+      const water = Math.min(PIPES.maxWater, spec.flow + PIPES.slopeBoost * Math.max(0, -tangent.z));
+      this.samples.push({ pos, tangent, right, up, bend: 0, water });
+    }
+    for (let i = 0; i <= n; i++) {
+      const a = this.samples[Math.max(0, i - 2)], b = this.samples[Math.min(n, i + 2)];
+      const ds = (Math.min(n, i + 2) - Math.max(0, i - 2)) * (this.length / n);
+      this.samples[i].bend = ds > 0 ? b.tangent.clone().sub(a.tangent).dot(this.samples[i].right) / ds : 0;
+    }
+  }
+
+  /** The sample nearest to `s` units along. */
+  at(s: number): PipeSample {
+    const n = this.samples.length - 1;
+    return this.samples[Math.min(n, Math.max(0, Math.round((s / this.length) * n)))];
+  }
+}
+
+export interface Surge { pipe: number; front: number; height: number; speed: number; length: number }
+
+export type Mode = "pipe" | "air" | "chamber" | "daylight";
+
+export interface PipesState {
+  mode: Mode;
+  pipe: string;
+  s: number;
+  /** Speed along the pipe (units/s), and the water's there. */
+  speed: number;
+  water: number;
+  /** Degrees round the pipe wall: 0 = the bottom, + = up the right-hand wall. */
+  angle: number;
+  surfing: boolean;
+  /** Waiting at the U-bend for a surge. */
+  waiting: boolean;
+  /** Water height above resting at the duck (units). */
+  level: number;
+  x: number; y: number; z: number;
+  heading: number;
+  squeak: number;
+  /** Tallest wave in the chamber (units), and which socks are out. */
+  chamberPeak: number;
+  dams: { name: string; popped: boolean }[];
+  /** Times the duck has reached the chamber, and the daylight. */
+  landings: number;
+  exits: number;
+  t: number;
+}
+
+const UP_KEYS = ["ArrowUp", "KeyW"], DOWN_KEYS = ["ArrowDown", "KeyS"], LEFT_KEYS = ["ArrowLeft", "KeyA"], RIGHT_KEYS = ["ArrowRight", "KeyD"];
+
+export class PipesLevel {
+  readonly pipes: Pipe[];
+  readonly surges: Surge[] = [];
+  readonly chamberWaves = new Waves(CHAMBER);
+  readonly chamberSim: DuckSim;
+  readonly dams = DAMS.map((d) => ({ ...d, popped: false, refill: 0, burst: 0 }));
+  mode: Mode = "pipe";
+  pipe = 0;
+  s = 0;
+  v = 0;
+  angle = 0;
+  angleVel = 0;
+  surfing: Surge | null = null;
+  waiting = false;
+  squeak = 0;
+  t = 0;
+  landings = 0;
+  exits = 0;
+  /** Set for one step when something happens that the view shows: the duck landed (fall speed), or a sock popped. */
+  splashed = 0;
+  popped: string | null = null;
+  readonly air = { pos: new THREE.Vector3(), vel: new THREE.Vector3() };
+  private daylightFor = 0;
+  private glugIn: number = PIPES.glugFirst;
+  readonly keys = new Set<string>();
+  readonly stick = new THREE.Vector2();
+
+  /** `forward`: which way screen-up points on the chamber's water (Blender xy), for paddling there. */
+  constructor(forward: THREE.Vector2) {
+    this.pipes = PIPE_SPECS.map((p) => new Pipe(p));
+    this.chamberSim = new DuckSim(CHAMBER, forward, new THREE.Vector2((CHAMBER.minX + CHAMBER.maxX) / 2, 0), 0);
+  }
+
+  pipeIndex(name: string) { return this.pipes.findIndex((p) => p.spec.name === name); }
+  get current() { return this.pipes[this.pipe]; }
+
+  keyDown(code: string) {
+    this.keys.add(code);
+    this.chamberSim.keyDown(code);
+    if (code === "Space") this.squeakNow();
+  }
+  keyUp(code: string) { this.keys.delete(code); this.chamberSim.keyUp(code); }
+  releaseAll() { this.keys.clear(); this.stick.set(0, 0); this.chamberSim.releaseAll(); }
+  setStick(x: number, y: number) { this.stick.set(x, y); this.chamberSim.setStick(x, y); }
+  squeakNow() { this.squeak = 1; this.chamberSim.squeakNow(); }
+
+  /** Stick or keys, screen terms: x right, y up, each -1..1. */
+  private input() {
+    const held = (c: string[]) => (c.some((k) => this.keys.has(k)) ? 1 : 0);
+    const kx = held(RIGHT_KEYS) - held(LEFT_KEYS), ky = held(UP_KEYS) - held(DOWN_KEYS);
+    if (kx !== 0 || ky !== 0) return { x: kx, y: ky };
+    const l = this.stick.length();
+    return l > 0.15 ? { x: this.stick.x, y: this.stick.y } : { x: 0, y: 0 };
+  }
+
+  /** Water height above resting at `s` along pipe `p` (units): the surges passing there. */
+  levelAt(p: number, s: number) {
+    let h = 0;
+    for (const g of this.surges) if (g.pipe === p) h += g.height * surgeShape(g.front - s, g.length);
+    return h;
+  }
+
+  /** Water speed at `s` along pipe `p` (units/s): the pipe's own flow plus the surges' push. */
+  waterAt(p: number, s: number) {
+    let w = this.pipes[p].at(s).water;
+    for (const g of this.surges) if (g.pipe === p) w += 0.6 * g.speed * g.height * surgeShape(g.front - s, g.length);
+    return w;
+  }
+
+  /** Start a surge at the top of a pipe (as when something upstairs empties). */
+  surge(pipeName: string, height: number = PIPES.glugHeight, at = 0) {
+    const pipe = this.pipeIndex(pipeName);
+    this.surges.push({ pipe, front: at, height, speed: this.pipes[pipe].at(at).water + PIPES.surgeBoost, length: PIPES.surgeLength });
+  }
+
+  step(dt: number) {
+    dt = Math.min(Math.max(dt, 0), 0.05);
+    this.t += dt;
+    this.splashed = 0;
+    this.popped = null;
+    this.squeak = Math.max(0, this.squeak - dt * 2.5);
+    // The bath empties in glugs
+    this.glugIn -= dt;
+    if (this.glugIn <= 0) { this.surge("bath"); this.glugIn += PIPES.glugEvery; }
+    this.moveSurges(dt);
+    const input = this.input();
+    if (this.mode === "pipe") this.ridePipe(dt, input);
+    else if (this.mode === "air") this.fly(dt);
+    else if (this.mode === "chamber") this.paddleChamber(dt);
+    else if ((this.daylightFor += dt) >= PIPES.daylight) this.restart();
+    if (this.mode !== "chamber") this.stepChamberWater(dt);
+  }
+
+  private moveSurges(dt: number) {
+    for (const g of [...this.surges]) {
+      const p = this.pipes[g.pipe];
+      // Rides on the pipe's own flow, so it is always faster than the water around it
+      g.speed = p.at(g.front).water + PIPES.surgeBoost;
+      g.front += g.speed * dt;
+      if (g.front <= p.length) continue;
+      // The surge's front has reached the end of this pipe: it carries on into the next one, or out into the chamber as a wave
+      const next = p.spec.next;
+      if (next === "chamber") {
+        const end = p.samples[p.samples.length - 1];
+        this.chamberWaves.launch(CHAMBER.minX + 0.2, end.pos.y, Math.atan2(end.tangent.y, end.tangent.x), 0.5 * g.height);
+        this.surges.splice(this.surges.indexOf(g), 1);
+      } else if (next === "daylight") this.surges.splice(this.surges.indexOf(g), 1);
+      else { g.pipe = this.pipeIndex(next); g.front -= p.length; }
+    }
+  }
+
+  private ridePipe(dt: number, input: { x: number; y: number }) {
+    const P = PIPES;
+    const pipe = this.current;
+    const water = this.waterAt(this.pipe, this.s);
+    // Surfing: carried at the surge's speed, seated just behind its front, until it runs out or the duck brakes
+    if (this.surfing && (!this.surges.includes(this.surfing) || input.y < -0.5)) this.surfing = null;
+    if (this.surfing && this.surfing.pipe !== this.pipe) this.surfing = null;
+    if (!this.surfing) {
+      for (const g of this.surges) {
+        if (g.pipe !== this.pipe || g.height < 0.3) continue;
+        const behind = g.front - this.s;
+        if (behind < 0 || behind > P.surgeFace) continue;
+        // Caught: paddling with it, or swept up while waiting at the U-bend
+        if (input.y > 0.3 || this.waiting) { this.surfing = g; this.squeakNow(); }
+      }
+    }
+    this.waiting = false;
+    if (this.surfing) {
+      this.v = this.surfing.speed;
+      // Eases onto its seat just behind the front, never falling far behind it
+      this.s += (this.surfing.front - P.surfSeat - this.s) * (1 - Math.exp(-6 * dt));
+      this.s = Math.max(this.s, this.surfing.front - P.surfSeat - 0.3);
+    } else {
+      // The water carries the duck; paddling adds or takes a little
+      this.v += (water - this.v) * (1 - Math.exp(-P.carry * dt));
+      if (input.y !== 0) this.v = clamp(this.v + input.y * P.paddle * dt, water - P.paddleTop, water + P.paddleTop);
+    }
+    // Round the wall: bends throw the duck to the outside, steering pushes it round, gravity pulls it back down
+    const here = pipe.at(this.s);
+    const throwOut = -this.v * this.v * here.bend; // bending right throws it up the left wall
+    const a = THREE.MathUtils.degToRad(this.angle);
+    const acc = throwOut * Math.cos(a) - P.wallGravity * Math.sin(a) + input.x * P.steer - P.wallDamp * this.angleVel * P.radius;
+    this.angleVel += (acc / P.radius) * dt;
+    this.angle += THREE.MathUtils.radToDeg(this.angleVel * dt);
+    if (Math.abs(this.angle) > P.maxAngle) { this.angle = Math.sign(this.angle) * P.maxAngle; this.angleVel = 0; }
+    let ds = this.surfing ? 0 : this.v * dt;
+    // The U-bend: a floating duck can't get under its dip until a surge fills it
+    const trap = pipe.spec.trapAt;
+    if (trap !== undefined && this.s <= trap && this.s + ds > trap - P.trapWait && this.levelAt(this.pipe, this.s) < P.trapFill && !this.surfing) {
+      ds = Math.max(0, trap - P.trapWait - this.s);
+      this.v = 0;
+      this.waiting = true;
+    }
+    this.s += ds;
+    if (this.surfing) this.s = Math.min(this.s, this.surfing.front);
+    if (this.s >= pipe.length) this.leavePipe();
+  }
+
+  private leavePipe() {
+    const pipe = this.current, next = pipe.spec.next;
+    if (next === "chamber") {
+      const end = pipe.samples[pipe.samples.length - 1];
+      this.mode = "air";
+      this.surfing = null;
+      this.air.pos.copy(end.pos).addScaledVector(end.up, -(PIPES.radius - PIPES.depth));
+      this.air.vel.copy(end.tangent).multiplyScalar(Math.max(this.v, PIPES.jumpSpeed));
+      this.air.vel.z += PIPES.jumpHop;
+    } else if (next === "daylight") {
+      this.mode = "daylight";
+      this.daylightFor = 0;
+      this.exits++;
+      this.surfing = null;
+    } else {
+      const over = this.s - pipe.length;
+      const surf = this.surfing;
+      this.pipe = this.pipeIndex(next);
+      this.s = over;
+      if (surf) this.surfing = surf; // the surge carries on into the next pipe with the duck on it
+    }
+  }
+
+  private fly(dt: number) {
+    this.air.vel.z -= PIPES.jumpGravity * dt;
+    this.air.pos.addScaledVector(this.air.vel, dt);
+    const c = CHAMBER;
+    const water = c.z + this.chamberWaves.heightAt(this.air.pos.x, this.air.pos.y);
+    if (this.air.pos.z > water) return;
+    // Splash down: the duck keeps some of its speed on the water, and the splash makes a wave
+    const fall = -this.air.vel.z;
+    const x = clamp(this.air.pos.x, c.minX + EDGE_PAD, c.maxX - EDGE_PAD), y = clamp(this.air.pos.y, c.minY + EDGE_PAD, c.maxY - EDGE_PAD);
+    const heading = Math.atan2(this.air.vel.y, this.air.vel.x);
+    this.chamberSim.teleport(x, y, THREE.MathUtils.radToDeg(heading));
+    this.chamberSim.vel.set(this.air.vel.x, this.air.vel.y).multiplyScalar(PIPES.landKeep);
+    this.chamberWaves.splash(x, y, PIPES.splashPerSpeed * fall, 0.8, 0.8);
+    this.splashed = fall;
+    this.mode = "chamber";
+    this.landings++;
+  }
+
+  private paddleChamber(dt: number) {
+    const sim = this.chamberSim, w = this.chamberWaves;
+    const here = w.sample(sim.pos.x, sim.pos.y);
+    sim.step(dt, here);
+    if (sim.release > 0) w.launch(sim.pos.x, sim.pos.y, sim.releaseHeading, sim.release);
+    const hit = sim.hit;
+    if (hit) {
+      for (const d of this.dams) {
+        if (d.popped || d.axis !== hit.axis || d.away !== hit.away) continue;
+        const along = d.axis === "y" ? d.x : d.y;
+        if (Math.abs(hit.along - along) <= PIPES.damReach) this.popDam(d.name);
+      }
+    }
+    this.stepChamberWater(dt);
+    // Into the outfall: paddling against the east wall at its mouth
+    const c = CHAMBER;
+    if (sim.pos.x >= c.maxX - EDGE_PAD - 0.05 && Math.abs(sim.pos.y - OUTFALL.y) <= OUTFALL.halfWidth && (sim.vel.x > 0.2 || (hit?.axis === "x" && hit.away === -1))) {
+      this.mode = "pipe";
+      this.pipe = this.pipeIndex("outfall");
+      this.s = 0.2;
+      this.v = Math.max(1, sim.vel.x);
+      this.angle = 0;
+      this.angleVel = 0;
+      this.surfing = null;
+    }
+  }
+
+  /** Bump a sock out of a side pipe: the water behind it bursts into the chamber as a wave. */
+  popDam(name: string) {
+    const d = this.dams.find((x) => x.name === name);
+    if (!d || d.popped) return;
+    d.popped = true;
+    d.refill = PIPES.damRefill;
+    const heading = d.axis === "y" ? (d.away > 0 ? Math.PI / 2 : -Math.PI / 2) : d.away > 0 ? 0 : Math.PI;
+    // Starts a little inside the wall so the whole crest rolls into the chamber
+    this.chamberWaves.launch(d.x - 0.6 * Math.cos(heading), d.y - 0.6 * Math.sin(heading), heading, PIPES.damWave);
+    this.popped = name;
+    // A duck that bumped it out is spun round and shoved ahead of the burst, ready to surf it
+    const sim = this.chamberSim;
+    if (Math.hypot(sim.pos.x - d.x, sim.pos.y - d.y) < PIPES.damShove) {
+      sim.heading = heading;
+      sim.vel.set(Math.cos(heading), Math.sin(heading)).multiplyScalar(PIPES.damKick);
+    }
+  }
+
+  private stepChamberWater(dt: number) {
+    this.chamberWaves.update(dt);
+    for (const d of this.dams) if (d.popped && (d.refill -= dt) <= 0) d.popped = false;
+  }
+
+  /** Back to the top, under the plughole. */
+  restart() {
+    this.mode = "pipe";
+    this.pipe = 0;
+    this.s = 0;
+    this.v = 0;
+    this.angle = this.angleVel = 0;
+    this.surfing = null;
+    this.waiting = false;
+    this.daylightFor = 0;
+  }
+
+  /** Put the duck somewhere in a pipe (for tests), or on the chamber water with `pipe` = "chamber". */
+  place(pipe: string, s: number, angle = 0, speed?: number) {
+    this.surfing = null;
+    this.waiting = false;
+    if (pipe === "chamber") {
+      this.mode = "chamber";
+      this.chamberSim.teleport(s, angle, 0);
+      return;
+    }
+    this.mode = "pipe";
+    this.pipe = this.pipeIndex(pipe);
+    this.s = s;
+    this.angle = angle;
+    this.angleVel = 0;
+    this.v = speed ?? this.waterAt(this.pipe, s);
+  }
+
+  /** Where the duck is in the world (Blender units), which way it faces, and which way is up for it. */
+  pose(): { pos: THREE.Vector3; forward: THREE.Vector3; up: THREE.Vector3 } {
+    if (this.mode === "pipe" || this.mode === "daylight") {
+      const p = this.current.at(this.s);
+      const a = THREE.MathUtils.degToRad(this.angle);
+      // Round the wall: down is -up; positive angles climb the right-hand wall
+      const out = p.up.clone().multiplyScalar(-Math.cos(a)).addScaledVector(p.right, Math.sin(a));
+      const lift = this.levelAt(this.pipe, this.s);
+      const pos = p.pos.clone().addScaledVector(out, PIPES.radius - PIPES.depth - lift);
+      return { pos, forward: p.tangent.clone(), up: out.negate() };
+    }
+    if (this.mode === "air") {
+      const f = this.air.vel.clone().normalize();
+      return { pos: this.air.pos.clone(), forward: f, up: new THREE.Vector3(0, 0, 1) };
+    }
+    const s = this.chamberSim;
+    const z = CHAMBER.z + this.chamberWaves.heightAt(s.pos.x, s.pos.y);
+    return { pos: new THREE.Vector3(s.pos.x, s.pos.y, z), forward: new THREE.Vector3(Math.cos(s.heading), Math.sin(s.heading), 0), up: new THREE.Vector3(0, 0, 1) };
+  }
+
+  state(): PipesState {
+    const { pos, forward } = this.pose();
+    const inPipe = this.mode === "pipe";
+    return {
+      mode: this.mode, pipe: this.current.spec.name, s: this.s,
+      speed: this.mode === "chamber" ? this.chamberSim.vel.length() : this.mode === "air" ? this.air.vel.length() : this.v,
+      water: inPipe ? this.waterAt(this.pipe, this.s) : 0, angle: this.angle, surfing: inPipe ? !!this.surfing : this.chamberSim.surfing,
+      waiting: this.waiting, level: inPipe ? this.levelAt(this.pipe, this.s) : 0,
+      x: pos.x, y: pos.y, z: pos.z, heading: THREE.MathUtils.radToDeg(Math.atan2(forward.y, forward.x)), squeak: this.squeak,
+      chamberPeak: this.chamberWaves.peak(), dams: this.dams.map((d) => ({ name: d.name, popped: d.popped })),
+      landings: this.landings, exits: this.exits, t: this.t,
+    };
+  }
+}
+
+/** A surge's height profile, 0..1, at `behind` units behind its front: a steep front face, then a long tail. */
+export function surgeShape(behind: number, length: number) {
+  if (behind < 0 || behind > length) return 0;
+  const face = 0.6;
+  return behind < face ? behind / face : 1 - (behind - face) / (length - face);
+}
+
+function clamp(x: number, lo: number, hi: number) { return Math.min(Math.max(x, lo), hi); }
+
+/** Distance along the bath pipe of the U-bend's lowest point (for the trap). */
+function trapBottom(p: Pipe) {
+  let best = 0, low = Infinity;
+  for (let i = 0; i < p.samples.length; i++) {
+    const s = (i / (p.samples.length - 1)) * p.length;
+    if (s < 2 || s > 10) continue;
+    if (p.samples[i].pos.z < low) { low = p.samples[i].pos.z; best = s; }
+  }
+  return best;
+}
+PIPE_SPECS[0].trapAt = trapBottom(new Pipe(PIPE_SPECS[0]));
