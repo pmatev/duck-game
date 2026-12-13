@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open the URL Vite prints. Use the arrow keys or WASD to paddle and Space (or a tap) to squeak. Add `?view=poses` to the URL to see the duck's model sheet, which should match `art/renders/duck_pose_sheet.png`.
+Open the URL Vite prints. Use the arrow keys or WASD to paddle and Space (or a tap) to squeak. Touch and gamepads work too; see [docs/gameplay.md](docs/gameplay.md) for all the controls. Add `?view=poses` to the URL to see the duck's model sheet, which should match `art/renders/duck_pose_sheet.png`.
 
 `npm run build` type-checks the code and writes a static site to `dist/`, ready for any static host.
 
@@ -42,6 +42,8 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `scripts/screenshot.mjs` | Takes a headless screenshot of the game |
 | `src/sim.ts` | The duck's floating and paddling, separate from rendering so tests can inspect it |
 | `tests/play/` | Playwright play tests and the approved screenshots |
+| `docs/` | How the game plays ([gameplay.md](docs/gameplay.md)), screenshots, and the rules for the scheduled runs |
+| `scripts/docs-sync.mjs` | Regenerates the tuning tables, asset inventory and screenshots in `docs/` and `art/` |
 
 ## Art pipeline
 
