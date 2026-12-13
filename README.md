@@ -35,6 +35,8 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/style.ts` | The art style: palette, cel shader for rounded objects, flat shader for floors and walls, the sun |
 | `src/duck.ts` | Loads the duck model and poses it with the same keys as the Blender rig |
 | `src/bathroom.ts` | The bathroom, rebuilt from `art/scenes/duck_flat.py` |
+| `src/cast.ts` | Loads the sculpted NPC models and swaps in the cel shader. `?view=cast` shows the line-up; `?cast&zoom=4.5` puts the family in the bathroom |
+| `public/models/npcs/` | The NPC models, exported from `art/scenes/export_npcs.py` (`npm run export:npcs`) |
 | `src/main.ts` | Scene setup and the floating, paddling and squeaking controls |
 | `public/models/duck.glb` | The game-ready duck, exported from Blender |
 | `art/scenes/` | Blender Python scripts: style, metaball rig, model sheet, bathroom render, game export |

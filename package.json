@@ -10,6 +10,7 @@
     "check": "tsc && vitest run",
     "shot": "node scripts/screenshot.mjs",
     "export:duck": "cd art && ${BLENDER_PY:-../blender-env/bin/python} scenes/export_duck.py ../public/models/duck.glb",
+    "export:npcs": "cd art && ${BLENDER_PY:-../blender-env/bin/python} scenes/export_npcs.py ../public/models/npcs",
     "test:play": "playwright test",
     "playtest": "PLAYTEST_VIDEO=1 playwright test"
   },

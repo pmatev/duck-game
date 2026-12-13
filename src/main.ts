@@ -4,6 +4,8 @@
  *   index.html?view=poses    model sheet, for comparing against the Blender render
  *   index.html?foam=mix      soap foam look: mix (default: puffs + popping bubbles), suds, puffs, bubbles, balls (the old look) or none
  *   index.html?zoom=3        camera pulled back (3x as far) to see the whole room
+ *   index.html?view=cast     the NPC line-up beside the duck (src/cast.ts); add &focus=dad for a close-up
+ *   index.html?cast&zoom=3   the bathroom with the NPCs standing around the tub
  *   index.html?water=flat    water without the ripple simulation (slow GPUs, long play tests)
  */
 import * as THREE from "three";
@@ -15,6 +17,8 @@ import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { Float } from "./float";
 import { Water } from "./water";
 import { GamepadInput, TouchStick } from "./input";
+import { loadCast, makeCharacter, type CastName } from "./cast";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Foam } from "./foam";
 import { FOAM_LOOKS, foamOptions, makeFoamView, type FoamLook, type FoamView } from "./foamView";
 
@@ -36,6 +40,9 @@ scene.background = new THREE.Color("#F0E2CF");
 const b = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
 
 await loadDuckModel(import.meta.env.BASE_URL + "models/duck.glb");
+const showCast = view === "cast" || view === "faces" || params.has("cast");
+if (showCast) await loadCast(import.meta.env.BASE_URL + "models/npcs/");
+const drawnFaces = params.get("face") !== "modelled"; // drawn-on faces by default; ?face=modelled shows the modelled ones
 
 let camera: THREE.Camera;
 let update: (dt: number) => void = () => {};
@@ -55,6 +62,10 @@ let water: Water | undefined;
 
 if (view === "poses") {
   camera = setupPoseSheet();
+} else if (view === "cast") {
+  camera = setupCastLineup();
+} else if (view === "faces") {
+  camera = setupFaceCompare();
 } else {
   camera = setupBath();
 }
@@ -103,8 +114,109 @@ function setupPoseSheet(): THREE.Camera {
   return cam;
 }
 
+/** Blender-style placement for an NPC: position in metres (Blender axes), turn in degrees (0 faces the front of the room). */
+function placeNpc(name: CastName, x: number, y: number, turn = 0): THREE.Object3D {
+  const npc = makeCharacter(name, drawnFaces);
+  npc.position.copy(b(x * 10, y * 10, 0));
+  npc.rotation.y = THREE.MathUtils.degToRad(turn);
+  scene.add(npc);
+  return npc;
+}
+
+function setupCastLineup(): THREE.Camera {
+  scene.background = new THREE.Color("#F3E6D6");
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 120), flatMaterial("studio"));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+  scene.add(makeSun(30, b(17, 0, 0), 60));
+
+  // Left to right, smallest to tallest, in metres
+  const duck = new Duck(0.5);
+  duck.setPose({ turn: -70 });
+  duck.object.position.copy(b(0, 0, 0));
+  scene.add(duck.object);
+  const spots: [CastName, number, number][] = [
+    ["bubbles", 0.35, -15], ["duchess", 0.75, -15], ["biscuit", 1.6, -75], ["pip", 2.3, -10], ["grandma", 3.0, -10], ["dad", 3.75, -10],
+  ];
+  // &focus=<name>&solo shows that character alone, to turn round and inspect
+  const focus = spots.find((s) => s[0] === params.get("focus"));
+  const shown = focus && params.has("solo") ? [focus] : spots;
+  if (shown !== spots) duck.object.visible = false;
+  let focusHeight = 0;
+  for (const [name, x, turn] of shown) {
+    const npc = placeNpc(name, x, 0, turn);
+    if (name === focus?.[0]) focusHeight = new THREE.Box3().setFromObject(npc).max.y;
+  }
+  for (const x of [0, ...shown.map((s) => s[1])]) {
+    const spot = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 0.02, 64), flatMaterial("spot"));
+    spot.position.copy(b(x * 10, 0, 0.005));
+    spot.receiveShadow = true;
+    scene.add(spot);
+  }
+
+  // A slightly raised, nearly frontal view so heights compare at a glance.
+  // &focus=<name> frames one character close up instead.
+  const cam = new THREE.PerspectiveCamera(24, innerWidth / innerHeight, 1, 400);
+  const target = focus ? b(focus[1] * 10, 0, Math.min(9, focusHeight * 0.55)) : b(19, 0, 7.5);
+  const near = focus ? Math.max(0.45, Math.min(1, focusHeight / 16)) : 1; // frame small characters closer
+  cam.position.copy(target).add(focus ? b(4, -48, 14).multiplyScalar(near) : b(5, -68, 22));
+  cam.lookAt(target);
+  addOrbit(cam, target);
+  return cam;
+}
+
+/** Drag to turn the camera round the target, scroll or pinch to zoom, right-drag to pan (inspection views only). */
+function addOrbit(cam: THREE.PerspectiveCamera, target: THREE.Vector3) {
+  if (params.has("test")) return; // play tests need a fixed camera
+  const controls = new OrbitControls(cam, renderer.domElement);
+  controls.target.copy(target);
+  controls.enableDamping = true;
+  controls.maxPolarAngle = Math.PI / 2 - 0.02; // stay above the floor
+  controls.minDistance = 4;
+  controls.maxDistance = 200;
+  controls.update();
+  update = () => controls.update();
+  const hint = document.getElementById("hint");
+  if (hint) hint.textContent = "Drag to turn · Scroll to zoom · Right-drag to pan";
+}
+
+/** Two copies of one character side by side: modelled face (left) and drawn face (right). ?view=faces&who=dad */
+function setupFaceCompare(): THREE.Camera {
+  scene.background = new THREE.Color("#F3E6D6");
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 120), flatMaterial("studio"));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+  scene.add(makeSun(20, b(0, 0, 0), 60));
+  const who = (params.get("who") ?? "dad") as CastName;
+  for (const [x, drawn] of [[-5, false], [5, true]] as const) {
+    const npc = makeCharacter(who, drawn);
+    npc.position.copy(b(x, 0, 0));
+    scene.add(npc);
+    const spot = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 0.02, 64), flatMaterial("spot"));
+    spot.position.copy(b(x, 0, 0.005));
+    spot.receiveShadow = true;
+    scene.add(spot);
+  }
+  const cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.5, 400);
+  const target = b(0, 0, 10);
+  cam.position.copy(target).add(b(0, -58, 6));
+  cam.lookAt(target);
+  addOrbit(cam, target);
+  return cam;
+}
+
 function setupBath(): THREE.Camera {
   buildBathroom(scene, b);
+  if (showCast) {
+    // The family around the tub (metres from the tub's centre; the room's front is -y)
+    placeNpc("dad", -1.2, -0.55, 114);
+    placeNpc("pip", -0.3, -0.75, 158);
+    placeNpc("grandma", -1.0, -1.8, 151);
+    placeNpc("biscuit", 1.0, -0.85, -130);
+    placeNpc("duchess", 1.65, -0.15, -95);
+  }
   // Shadows over the whole floor; the sun sits well back so the tall walls and props all fall inside
   scene.add(makeSun(22, b((ROOM.left + ROOM.right) / 2, (ROOM.front + ROOM.back) / 2, 0), 60));
   const w = (water = new Water(renderer, b, TUB_WATER.z, params.get("water") !== "flat"));

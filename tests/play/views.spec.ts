@@ -17,6 +17,40 @@ test.describe("looks", () => {
       await expect(page.locator("canvas")).toHaveScreenshot("pose-sheet.png", { mask: [page.locator("#hint")] });
     });
   });
+
+  test.describe("NPC line-up", () => {
+    test.use({ query: "view=cast" });
+    test("the cast line-up matches the approved picture", async ({ game, page }) => {
+      await game.step(1);
+      await expect(page.locator("canvas")).toHaveScreenshot("cast.png", { mask: [page.locator("#hint")] });
+    });
+  });
+
+  test.describe("Dad close-up with a drawn face", () => {
+    test.use({ query: "view=cast&focus=dad&face=drawn" });
+    test("the drawn face matches the approved picture", async ({ game, page }) => {
+      await game.step(1);
+      await expect(page.locator("canvas")).toHaveScreenshot("dad-drawn-face.png", { mask: [page.locator("#hint")] });
+    });
+  });
+
+  test.describe("face comparison", () => {
+    test.use({ query: "view=faces" });
+    test("shows Dad with a modelled face and a drawn face side by side", async ({ game, page }) => {
+      await game.step(1);
+      await expect(page.locator("canvas")).toHaveScreenshot("faces-compare.png", { mask: [page.locator("#hint")] });
+    });
+  });
+
+  test.describe("NPCs in the bathroom", () => {
+    test.use({ query: "cast&zoom=4.5" });
+    test("the family stands around the tub and the duck still paddles", async ({ game, page }) => {
+      const before = await game.state();
+      const after = await game.play([{ hold: ["ArrowUp"], seconds: 0.5 }]);
+      expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeGreaterThan(0.1);
+      await expect(page.locator("canvas")).toHaveScreenshot("bathroom-cast.png", { mask: [page.locator("#hint")] });
+    });
+  });
 });
 
 test.describe("window sizes", () => {
