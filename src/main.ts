@@ -326,10 +326,10 @@ function setupBath(): THREE.Camera {
     fm.step(dt, { x: s.pos.x, y: s.pos.y, vx: s.vel.x, vy: s.vel.y }, (x, y) => wv.flowAt(x, y));
     foamView.update();
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
-    // A hard bump heaps water against the side, which rolls back across the tub as a big wave
-    if (dt > 0 && bump > lastBump + 1e-6) wv.bump(s.pos.x, s.pos.y, bump, s.hitAxis);
+    // When the duck stops pushing its run-up's bow wave, that water rolls on ahead as a big wave
+    if (s.release > 0) wv.launch(s.pos.x, s.pos.y, s.releaseHeading, s.release);
     wv.update(dt);
-    const under = wv.sample(s.pos.x, s.pos.y);
+    const under = wv.hull(s.pos.x, s.pos.y, heading);
     fl.ride({ ...under, height: shownSwell(under.height, s.pos.x, s.pos.y) }, heading, w.underHull);
     // Leaning, wake and nose-bob follow the duck's own paddling, not the water carrying it
     const through = s.vel.clone().sub(s.flow);
@@ -342,7 +342,7 @@ function setupBath(): THREE.Camera {
     fl.update(dt, through, heading, bump, squeak, s.isStill);
     w.update(t, dt, {
       pos: s.pos, vel: through, heading, heaveVel: fl.heaveVel,
-      bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6,
+      bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6, runUp: s.runUp,
     });
     if (squeak > lastSqueak + 1e-6) for (const npc of npcs) npc.play("notice", 0.15);
     w.showSwell(wv);
@@ -355,7 +355,7 @@ function setupBath(): THREE.Camera {
       eyes: sq > 0.3 ? "happy" : "open",
       head_pitch: -10 * sq + Math.sin(t * 1.3) * 3 * alive,
       tail_lift: 12 * sq + paddle * 10 * Math.sin(t * 14),
-      lean: Math.min(5, speed * 2.5) + fl.pitch + fl.wavePitch,
+      lean: Math.min(5, speed * 2.5) + 4 * s.runUp + fl.pitch + fl.wavePitch, // leans in harder on a run-up
       wing_flap: 22 * sq,
     });
     duck.object.position.copy(b(s.pos.x, s.pos.y, TUB_WATER.z - 0.06 + fl.height));

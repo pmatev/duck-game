@@ -18,6 +18,8 @@ export interface DuckState {
   bump: number;
   turnRate: number;
   still: boolean;
+  /** 0..1 bow wave heaped up by a run-up (see TUNING.runUpTime). */
+  runUp: number;
   /** The water's flow under the duck (units/s): big waves and currents carry it along. */
   flowX: number;
   flowY: number;
@@ -46,6 +48,27 @@ export const TUNING = {
   settle: 10,
   /** Seconds stopped before the duck counts as frozen (goes stiff like a toy). */
   stillAfter: 0.25,
+  /**
+   * Soft sides: within `cushion` units of a side the water squeezed between duck and side slows it
+   * (up to `cushionDrag` per second at the side), and what speed is left bounces back by `bounce`.
+   */
+  cushion: 0.4,
+  cushionDrag: 6,
+  bounce: 0.25,
+  /**
+   * Run-up: paddling at runUpSpeed of top speed or more, turning slower than runUpTurn degrees/s,
+   * heaps a bow wave that is full after runUpTime seconds. Stopping, slowing or turning hard lets it go:
+   * the water keeps moving, so the bow wave rolls on ahead (see Waves.launch). Run-ups under runUpMin
+   * fizzle out instead.
+   */
+  runUpSpeed: 0.75,
+  runUpTurn: 60,
+  runUpTime: 2.5,
+  runUpMin: 0.15,
+  /** Seconds the run-up survives a dip (a slow paddle stroke, a wobble) before the bow wave is let go. */
+  runUpGrace: 0.2,
+  /** Softest hit on a side (0..1 of top speed into it) that lets the bow wave go; grazes keep it. */
+  runUpHit: 0.25,
 };
 /** Stick tilts shorter than this (0..1) are ignored. */
 export const STICK_DEAD_ZONE = 0.15;
@@ -70,14 +93,19 @@ export class DuckSim {
   t = 0;
   /** 0..1, how hard the duck last hit a side; fades out. */
   bump = 0;
-  /** Which way the side it last hit faces: "x" for the tub's ends, "y" for its long sides. */
-  hitAxis: "x" | "y" = "x";
   /** Turning speed in radians per second (positive = anticlockwise), for leaning into turns. */
   turnRate = 0;
   /** The water's flow under the duck (units/s), from big waves and currents; set each step. */
   readonly flow = new THREE.Vector2();
   /** True once the duck has stopped paddling and come to rest on the water: from then on it drifts with the water like any toy. */
   private resting = false;
+  /** 0..1, how big a bow wave the duck has heaped up by paddling flat out in a straight line. */
+  runUp = 0;
+  /** Set for one step when the duck lets its bow wave go: how big (0..1) and which way it rolls (radians). 0 otherwise. */
+  release = 0;
+  releaseHeading = 0;
+  /** Seconds since the duck was last paddling flat out. */
+  private offPace = 0;
   /** Seconds since the duck stopped paddling and came to rest on the water (drifting with it still counts). */
   stillFor = 0;
   private strokePhase = 0;
@@ -176,6 +204,15 @@ export class DuckSim {
     this.heading = Math.atan2(Math.sin(this.heading), Math.cos(this.heading));
     const turned = Math.atan2(Math.sin(this.heading - prevHeading), Math.cos(this.heading - prevHeading));
     this.turnRate = dt > 0 ? turned / dt : 0;
+    // Run-up: the bow wave builds while paddling flat out in a straight line, and rolls on ahead when that stops
+    const flatOut = wish.lengthSq() > 0 && this.vel.distanceTo(this.flow) >= TUNING.runUpSpeed * TUNING.topSpeed
+      && Math.abs(THREE.MathUtils.radToDeg(this.turnRate)) < TUNING.runUpTurn;
+    this.release = 0;
+    this.offPace = flatOut ? 0 : this.offPace + dt;
+    if (flatOut) this.runUp = Math.min(1, this.runUp + dt / TUNING.runUpTime);
+    else if (this.offPace > TUNING.runUpGrace || wish.lengthSq() === 0
+      || Math.abs(THREE.MathUtils.radToDeg(this.turnRate)) > 2 * TUNING.runUpTurn) this.letGoOfBowWave();
+    this.cushionSides(dt);
     this.pos.addScaledVector(this.vel, dt);
     this.bump = Math.max(0, this.bump - dt * 3);
     this.keepInside();
@@ -199,14 +236,35 @@ export class DuckSim {
     }
   }
 
+  /** The water heaped at the beak keeps moving when the duck stops pushing it (or fizzles out if small). */
+  private letGoOfBowWave() {
+    // It rolls on the way the duck was heading (a run-up is a straight line, so the beak points along it)
+    if (this.runUp >= TUNING.runUpMin) { this.release = this.runUp; this.releaseHeading = this.heading; }
+    this.runUp = 0;
+  }
+
+  /** Slow the duck as it closes in on a side, so it eases into it rather than stopping dead. */
+  private cushionSides(dt: number) {
+    const b = this.bounds, c = TUNING.cushion;
+    for (const [axis, lo, hi] of [["x", b.minX + EDGE_PAD, b.maxX - EDGE_PAD], ["y", b.minY + EDGE_PAD, b.maxY - EDGE_PAD]] as const) {
+      const p = this.pos[axis], v = this.vel[axis];
+      const gap = v > 0 ? hi - p : v < 0 ? p - lo : Infinity;
+      if (!(gap < c)) continue;
+      const squeeze = 1 - Math.max(0, gap) / c; // 0 at the edge of the cushion, 1 at the side
+      this.vel[axis] = v * Math.exp(-TUNING.cushionDrag * squeeze * dt);
+    }
+  }
+
   /** Bounce softly off a side, remembering how hard it was for the squash animation. */
   private hitSide(axis: "x" | "y", away: 1 | -1) {
     const into = -away * this.vel[axis];
-    if (into > 0) {
-      this.bump = Math.max(this.bump, Math.min(1, into / TUNING.topSpeed));
-      this.hitAxis = axis;
+    // Hitting a side stops the duck and lets its bow wave go. Drifting into it with the water is no bump.
+    if (into > 0 && !this.resting) {
+      const hit = Math.min(1, into / TUNING.topSpeed);
+      this.bump = Math.max(this.bump, hit);
+      if (hit >= TUNING.runUpHit && this.release === 0) this.letGoOfBowWave();
     }
-    this.vel[axis] = away * Math.abs(this.vel[axis]) * 0.4;
+    this.vel[axis] = away * Math.abs(this.vel[axis]) * TUNING.bounce;
   }
 
   /** Put the duck somewhere (clamped into the tub) and stop it. */
@@ -218,6 +276,7 @@ export class DuckSim {
     this.stillFor = 0;
     this.resting = false;
     this.flow.set(0, 0);
+    this.runUp = this.release = this.offPace = 0;
     this.strokePhase = 0;
     if (headingDeg !== undefined) this.heading = THREE.MathUtils.degToRad(headingDeg);
     this.keepInside();
@@ -227,7 +286,7 @@ export class DuckSim {
     return {
       x: this.pos.x, y: this.pos.y, vx: this.vel.x, vy: this.vel.y, speed: this.vel.length(),
       heading: THREE.MathUtils.radToDeg(this.heading), squeak: this.squeak, paddle: this.paddle,
-      bump: this.bump, turnRate: this.turnRate, still: this.isStill, flowX: this.flow.x, flowY: this.flow.y, t: this.t, keys: [...this.keys], stickX: this.stick.x, stickY: this.stick.y,
+      bump: this.bump, turnRate: this.turnRate, still: this.isStill, runUp: this.runUp, flowX: this.flow.x, flowY: this.flow.y, t: this.t, keys: [...this.keys], stickX: this.stick.x, stickY: this.stick.y,
     };
   }
 }

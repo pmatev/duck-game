@@ -40,14 +40,24 @@ test.describe("showcase", () => {
     ]);
   });
 
-  test("ram the end of the tub and float back on the big wave", async ({ game }) => {
+  test("a long run-up into the end of the tub, then float back on the big wave", async ({ game }) => {
     const right = await game.keysToward(1, 0), left = await game.keysToward(-1, 0);
-    await game.teleport(-1, 0, 0);
+    await game.teleport(-3, 0, 0);
     await game.play([
       { seconds: 0.4 },
-      { hold: right, seconds: 4.4 }, // flat out into the right end
+      { hold: right, seconds: 5.4 }, // a long run-up, flat out into the right end
       { hold: left, seconds: 0.5 }, // turn round
       { seconds: 4.5 }, // let go and float on the wave as it rolls back
+    ]);
+  });
+
+  test("let go mid-run and the bow wave rolls on ahead", async ({ game }) => {
+    const right = await game.keysToward(1, 0);
+    await game.teleport(-6, 0, 0);
+    await game.play([
+      { seconds: 0.4 },
+      { hold: right, seconds: 3.4 }, // flat out, heaping a bow wave
+      { seconds: 6 }, // let go: the wave rolls on, bounces off the end and comes back under the duck
     ]);
   });
 

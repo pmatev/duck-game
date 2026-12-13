@@ -220,15 +220,60 @@ describe("DuckSim feel", () => {
     expect(sim.isStill).toBe(false);
   });
 
-  it("remembers which kind of side it bumped", () => {
+  it("eases into a side instead of stopping dead", () => {
     const sim = make();
-    sim.teleport(0, bounds.maxY - EDGE_PAD - 0.001, 90);
-    sim.vel.set(0, 2);
+    sim.teleport(0, 4.5, 0);
+    sim.keyDown("ArrowRight");
+    let before = 0, prev = 0;
+    for (let i = 0; i < 120 && sim.bump === 0; i++) { prev = sim.vel.x; sim.step(1 / 60); if (sim.bump === 0) before = prev; }
+    sim.keyUp("ArrowRight");
+    expect(sim.bump).toBeGreaterThan(0); // it still touches the side
+    expect(before).toBeLessThan(TUNING.topSpeed * 0.8); // but the water squeezed against it slowed it first
+    expect(sim.vel.x).toBeLessThan(0); // and it bounces back a little
+    expect(sim.vel.x).toBeGreaterThan(-0.4);
+  });
+
+  it("heaps a bow wave on a straight run flat out, and lets it go when it stops paddling", () => {
+    const sim = new DuckSim({ minX: -50, maxX: 50, minY: -5, maxY: 5 }, new THREE.Vector2(0, 1), new THREE.Vector2(-40, 0), 0);
+    sim.keyDown("ArrowRight");
+    run(sim, 1);
+    expect(sim.runUp).toBeGreaterThan(0);
+    run(sim, 3);
+    expect(sim.runUp).toBe(1);
+    expect(sim.release).toBe(0);
+    sim.keyUp("ArrowRight");
     sim.step(1 / 60);
-    expect(sim.hitAxis).toBe("y");
-    sim.teleport(bounds.maxX - EDGE_PAD - 0.001, 4.5, 0);
-    sim.vel.set(2, 0);
+    expect(sim.release).toBe(1);
+    expect(sim.releaseHeading).toBeCloseTo(0, 1);
+    expect(sim.runUp).toBe(0);
     sim.step(1 / 60);
-    expect(sim.hitAxis).toBe("x");
+    expect(sim.release).toBe(0); // only for one step
+  });
+
+  it("lets its bow wave go when it hits a side", () => {
+    const sim = new DuckSim({ minX: -2, maxX: 12, minY: -2, maxY: 2 }, new THREE.Vector2(0, 1), new THREE.Vector2(-1, 0), 0);
+    sim.keyDown("ArrowRight");
+    let released = 0;
+    for (let i = 0; i < 600 && !released; i++) { sim.step(1 / 60); released = sim.release; }
+    expect(released).toBeGreaterThan(0.9);
+  });
+
+  it("a short dash fizzles out without letting a wave go", () => {
+    const sim = new DuckSim({ minX: -50, maxX: 50, minY: -5, maxY: 5 }, new THREE.Vector2(0, 1), new THREE.Vector2(-40, 0), 0);
+    sim.keyDown("ArrowRight");
+    run(sim, 0.4);
+    sim.keyUp("ArrowRight");
+    let released = 0;
+    for (let i = 0; i < 30; i++) { sim.step(1 / 60); released = Math.max(released, sim.release); }
+    expect(released).toBe(0);
+  });
+
+  it("keeps its run-up when it only grazes a side", () => {
+    const sim = new DuckSim({ minX: -50, maxX: 50, minY: -2, maxY: 2 }, new THREE.Vector2(0, 1), new THREE.Vector2(-40, 2 - EDGE_PAD), 0);
+    sim.keyDown("ArrowRight");
+    let released = 0;
+    for (let i = 0; i < 240; i++) { sim.step(1 / 60); sim.vel.y += 0.02; released = Math.max(released, sim.release); } // drifting into the long side
+    expect(released).toBe(0);
+    expect(sim.runUp).toBe(1);
   });
 });

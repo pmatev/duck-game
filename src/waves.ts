@@ -1,6 +1,7 @@
 /**
- * Big waves: the coarse water the gameplay runs on. A swell made by a hard bump rolls across the tub,
- * bounces off the sides and fades over a few crossings; the duck rises, tilts and drifts with it.
+ * Big waves: the coarse water the gameplay runs on. A duck paddling flat out heaps a bow wave at its
+ * beak; when it stops (or hits a side) that moving water carries on as a swell, bouncing off the sides
+ * and fading over a few crossings. The duck rises, tilts and drifts with it.
  *
  * The fine ripples and foam in water.ts are for looks (they live on the GPU and are off in most play
  * tests). This layer is plain code on a fixed 60 Hz step, so it behaves the same in every run and unit
@@ -21,17 +22,20 @@ export const WAVES = {
    * things: flow ≈ speed × height / depth, so a 0.4 crest drifts the duck at about 0.5 units/s.
    */
   depth: 2.4,
-  /** Seconds for a swell to fade to about a third: it crosses the tub 3 to 4 times first. */
-  fade: 7,
+  /** Seconds for a swell to fade to about a third: it rolls the length of the tub and back first. */
+  fade: 10,
   /** Fixed steps per second, whatever the screen's frame rate. */
   stepsPerSecond: 60,
   maxStepsPerFrame: 4,
-  /** Hump heaped against the side by a full-speed bump (units; about 0.35 is left by mid-tub), and the softest bump that raises any. */
-  bumpHeight: 1.8,
-  bumpMin: 0.25,
-  /** Hump shape: spread along the side it hit, and out from it (units). */
-  bumpAlong: 3,
-  bumpAcross: 0.6,
+  /**
+   * A released bow wave: crest height (units) from a full run-up, its length along the crest and its
+   * thickness (units), how far ahead of the duck it starts, and how long (s) it takes to surge up.
+   */
+  launchHeight: 0.9,
+  launchWidth: 2.5,
+  launchThickness: 0.6,
+  launchAhead: 1.0,
+  launchRise: 0.25,
 };
 
 /** What the water is doing at one spot. */
@@ -48,12 +52,6 @@ export interface WaveSample {
 
 export const CALM: Readonly<WaveSample> = { height: 0, slopeX: 0, slopeY: 0, flowX: 0, flowY: 0 };
 
-/** Hump raised by a bump of strength 0..1 (units): none for gentle bumps, growing with the square of the speed. */
-export function bumpWaveHeight(bump: number): number {
-  const k = Math.max(0, (bump - WAVES.bumpMin) / (1 - WAVES.bumpMin));
-  return WAVES.bumpHeight * k * k;
-}
-
 export class Waves {
   readonly nx: number;
   readonly ny: number;
@@ -66,6 +64,8 @@ export class Waves {
   /** Flow along y: nx per row, ny + 1 rows. */
   private readonly v: Float32Array;
   private time = 0;
+  /** Released bow waves still surging up, a little each step. */
+  private launches: { x: number; y: number; heading: number; height: number; left: number }[] = [];
   /** Counts finished steps, so the renderer knows when to re-upload. */
   version = 0;
 
@@ -93,6 +93,12 @@ export class Waves {
   /** One step: the flow is pushed downhill, then the heights follow the flow in and out of each cell. */
   step(dt: number) {
     const { nx, ny, dx, dy, h, u, v } = this;
+    for (const l of this.launches) {
+      const part = Math.min(dt, l.left);
+      this.crest(l.x, l.y, l.heading, (l.height * part) / WAVES.launchRise);
+      l.left -= part;
+    }
+    this.launches = this.launches.filter((l) => l.left > 1e-9);
     const g = (WAVES.speed * WAVES.speed) / WAVES.depth;
     const keep = Math.exp((-2 * dt) / WAVES.fade); // damping the flow halves the rate the height fades at
     for (let j = 0; j < ny; j++) {
@@ -117,7 +123,7 @@ export class Waves {
    * `across` the other (`angle` = direction of `along`, radians), with shallow troughs either side
    * holding the same water, so the tub's water level doesn't creep up.
    */
-  splash(x: number, y: number, height: number, along = WAVES.bumpAlong, across = WAVES.bumpAcross, angle = 0) {
+  splash(x: number, y: number, height: number, along = 3, across = 0.6, angle = 0) {
     if (!(height !== 0)) return;
     const { nx, ny, h } = this;
     const c = Math.cos(angle), s = Math.sin(angle);
@@ -138,15 +144,40 @@ export class Waves {
   }
 
   /**
-   * The duck hit a side at (x, y) with strength 0..1: a hard bump heaps water against that side,
-   * which rolls back out across the tub as a big wave. `axis` is the side's facing ("x" = an end).
+   * The duck let go of its bow wave at (x, y) heading `heading` (radians), `size` 0..1 from its run-up:
+   * the heaped water rolls on ahead as a crest, surging up over a moment rather than appearing at once.
    */
-  bump(x: number, y: number, strength: number, axis: "x" | "y") {
-    // Heap it right against the side, so the half that runs into the side bounces straight back on top of the rest
-    const b = this.bounds;
-    if (axis === "x") x = x > (b.minX + b.maxX) / 2 ? b.maxX : b.minX;
-    else y = y > (b.minY + b.maxY) / 2 ? b.maxY : b.minY;
-    this.splash(x, y, bumpWaveHeight(strength), WAVES.bumpAlong, WAVES.bumpAcross, axis === "x" ? Math.PI / 2 : 0);
+  launch(x: number, y: number, heading: number, size: number) {
+    const height = WAVES.launchHeight * Math.min(Math.max(size, 0), 1);
+    if (!(height > 0)) return;
+    const fx = Math.cos(heading), fy = Math.sin(heading);
+    // Starts just ahead of the beak, but never past a side: against a side it heaps there and bounces straight back
+    const b = this.bounds, m = WAVES.launchThickness;
+    const cx = Math.min(Math.max(x + fx * WAVES.launchAhead, b.minX + m), b.maxX - m);
+    const cy = Math.min(Math.max(y + fy * WAVES.launchAhead, b.minY + m), b.maxY - m);
+    this.launches.push({ x: cx, y: cy, heading, height, left: WAVES.launchRise });
+  }
+
+  /**
+   * Add a crest centred on (x, y) travelling towards `heading`: a hump `height` tall with the flow a wave
+   * that size carries, so it rolls one way only. Shallow troughs at its ends hold the same water.
+   */
+  private crest(x: number, y: number, heading: number, height: number) {
+    const { nx, ny, dx, dy, h, u, v } = this;
+    const { minX, minY } = this.bounds;
+    const fx = Math.cos(heading), fy = Math.sin(heading);
+    const flowPerHeight = WAVES.speed / WAVES.depth;
+    const shape = (px: number, py: number) => {
+      const a = ((px - x) * fx + (py - y) * fy) / WAVES.launchThickness, b = (-(px - x) * fy + (py - y) * fx) / WAVES.launchWidth;
+      return height * (Math.exp(-0.5 * (a * a + b * b)) - 0.25 * Math.exp(-0.5 * (a * a + b * b / 16)));
+    };
+    let added = 0;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const d = shape(minX + (i + 0.5) * dx, minY + (j + 0.5) * dy); h[j * nx + i] += d; added += d; }
+    const mean = added / h.length;
+    for (let k = 0; k < h.length; k++) h[k] -= mean;
+    for (let j = 0; j < ny; j++) for (let i = 1; i < nx; i++) u[j * (nx + 1) + i] += fx * flowPerHeight * shape(minX + i * dx, minY + (j + 0.5) * dy);
+    for (let j = 1; j < ny; j++) for (let i = 0; i < nx; i++) v[j * nx + i] += fy * flowPerHeight * shape(minX + (i + 0.5) * dx, minY + j * dy);
+    this.version++;
   }
 
   /** What the water is doing at (x, y): height, slope and flow, smoothly interpolated. */
@@ -156,6 +187,23 @@ export class Waves {
       height: this.heightAt(x, y),
       slopeX: (this.heightAt(x + e, y) - this.heightAt(x - e, y)) / (2 * e),
       slopeY: (this.heightAt(x, y + this.dy) - this.heightAt(x, y - this.dy)) / (2 * this.dy),
+      ...this.flowAt(x, y),
+    };
+  }
+
+  /**
+   * The water as a duck's whole hull feels it, at (x, y) facing `heading` (radians): the height averaged
+   * from tail to beak, the slope from tail to beak and side to side (as world x/y slopes), and the flow.
+   */
+  hull(x: number, y: number, heading: number, halfLength = 0.5, halfWidth = 0.3): WaveSample {
+    const fx = Math.cos(heading), fy = Math.sin(heading);
+    const beak = this.heightAt(x + fx * halfLength, y + fy * halfLength), tail = this.heightAt(x - fx * halfLength, y - fy * halfLength);
+    const left = this.heightAt(x - fy * halfWidth, y + fx * halfWidth), right = this.heightAt(x + fy * halfWidth, y - fx * halfWidth);
+    const along = (beak - tail) / (2 * halfLength), side = (left - right) / (2 * halfWidth);
+    return {
+      height: 0.5 * this.heightAt(x, y) + 0.25 * (beak + tail), // centre-weighted, so it sits on a narrow crest
+      slopeX: along * fx - side * fy,
+      slopeY: along * fy + side * fx,
       ...this.flowAt(x, y),
     };
   }
@@ -180,6 +228,7 @@ export class Waves {
   }
 
   reset() {
+    this.launches = [];
     this.h.fill(0);
     this.u.fill(0);
     this.v.fill(0);
