@@ -52,7 +52,11 @@ export function makeFoamView(look: FoamLook, ctx: Ctx): FoamView {
     case "bubbles": return bubblesView(ctx);
     case "balls": return ballsView(ctx);
     case "none": return { update() {} };
-    default: return sudsView(ctx);
+    default:
+      // The suds blanket draws into a half-float texture; where the GPU can't, fall back to cloud puffs
+      if (ctx.renderer.extensions.has("EXT_color_buffer_half_float") || ctx.renderer.extensions.has("EXT_color_buffer_float")) return sudsView(ctx);
+      console.warn("Suds foam is off: this browser can't render to half-float textures. Showing cloud puffs.");
+      return puffsView(ctx);
   }
 }
 
