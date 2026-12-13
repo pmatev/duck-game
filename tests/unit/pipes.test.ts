@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { CHAMBER, DAMS, OUTFALL, PIPES, PIPE_SPECS, PipesLevel, surgeShape } from "../../src/pipes";
+import { CHAMBER, DAMS, OUTFALL, PIPES, PIPE_SPECS, PipesLevel, SOCK_START, WASHER, surgeShape } from "../../src/pipes";
 import { EDGE_PAD } from "../../src/sim";
 
 const FORWARD = new THREE.Vector2(-7.2, 8.7);
@@ -46,12 +46,45 @@ describe("pipes: water", () => {
   });
 });
 
+describe("pipes: the flush", () => {
+  it("drops the duck straight down the plughole, still spinning, into the waste pipe's flow", () => {
+    const l = new PipesLevel(FORWARD);
+    const start = l.state();
+    expect(start.mode).toBe("fall");
+    const headings: number[] = [];
+    let landed: ReturnType<PipesLevel["state"]> | null = null;
+    run(l, 1.5, (x) => {
+      const s = x.state();
+      if (s.mode === "fall") {
+        headings.push(s.heading);
+        expect(Math.hypot(s.x - start.x, s.y - start.y)).toBeLessThan(1e-6); // straight down
+      } else landed ??= s;
+    });
+    expect(new Set(headings.map((h) => Math.round(h / 30))).size).toBeGreaterThan(3); // turning as it falls
+    expect(landed!.mode).toBe("pipe");
+    expect(landed!.pipe).toBe("bath");
+    expect(landed!.s).toBeCloseTo(l.landAt, 0);
+    expect(landed!.speed).toBeGreaterThan(1); // straight into the flowing water
+    expect(start.z - landed!.z).toBeGreaterThan(PIPES.fallFrom - 0.5);
+  });
+
+  it("the spin dies away in the water and the duck ends up facing downstream", () => {
+    const l = new PipesLevel(FORWARD);
+    const s = run(l, 2.8);
+    expect(s.mode).toBe("pipe");
+    expect(s.spinRate).toBe(0);
+    const p = l.current.at(s.s).tangent;
+    const want = THREE.MathUtils.radToDeg(Math.atan2(p.y, p.x));
+    expect(Math.abs(((s.heading - want + 540) % 360) - 180)).toBeLessThan(10);
+  });
+});
+
 describe("pipes: the U-bend", () => {
   it("holds the duck until the bath's next glug, which sweeps it through", () => {
     const l = new PipesLevel(FORWARD);
     const trap = PIPE_SPECS[0].trapAt!;
     let waited = 0;
-    const s = run(l, PIPES.glugFirst - 0.2, (x) => { if (x.waiting) waited += DT; });
+    const s = run(l, PIPES.glugFirst + 0.6, (x) => { if (x.waiting) waited += DT; });
     expect(s.waiting).toBe(true);
     expect(s.s).toBeLessThan(trap);
     expect(waited).toBeGreaterThan(0.5);
@@ -62,7 +95,7 @@ describe("pipes: the U-bend", () => {
   it("stays shut between glugs however hard the duck paddles", () => {
     const l = new PipesLevel(FORWARD);
     l.keyDown("ArrowUp");
-    const s = run(l, PIPES.glugFirst - 0.1);
+    const s = run(l, PIPES.glugFirst + 0.6);
     expect(s.waiting).toBe(true);
     expect(s.s).toBeLessThan(PIPE_SPECS[0].trapAt!);
   });
@@ -229,5 +262,89 @@ describe("pipes: the whole ride", () => {
     run(l, 25, (x) => { if (at < 0 && x.mode === "chamber") at = x.t; });
     expect(at).toBeGreaterThan(5);
     expect(at).toBeLessThan(25);
+  });
+});
+
+describe("pipes: rising water", () => {
+  /** Paddle round behind the sock and shove it towards the outfall's mouth. */
+  function pushSockIn(l: PipesLevel, seconds: number) {
+    const mouth = new THREE.Vector2(CHAMBER.maxX, OUTFALL.y);
+    return run(l, seconds, (x) => {
+      if (x.sock.plugged) { x.setStick(0, 0); return; }
+      const behind = x.sock.pos.clone().sub(mouth).normalize().multiplyScalar(0.7).add(x.sock.pos).sub(x.chamberSim.pos);
+      const d = behind.length() > 0.4 ? behind.normalize() : x.sock.pos.clone().sub(x.chamberSim.pos).normalize();
+      stickToward(x, d.x, d.y);
+    });
+  }
+
+  it("pushing the sock into the outfall plugs it, and the chamber fills, lifting the duck", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", SOCK_START.x - 1.5, SOCK_START.y - 1.5);
+    const before = l.state().z;
+    const s = pushSockIn(l, 5 + PIPES.floodTop / PIPES.fillRate);
+    expect(s.sock.plugged).toBe(true);
+    expect(s.flood).toBeCloseTo(PIPES.floodTop);
+    expect(s.mode).toBe("chamber");
+    expect(s.z - before).toBeGreaterThan(PIPES.floodTop - 0.2);
+  });
+
+  it("the plugged outfall can't be ridden out of, and leaning on the plug doesn't knock it out", () => {
+    const l = new PipesLevel(FORWARD);
+    l.plugOutfall();
+    l.place("chamber", CHAMBER.maxX - 1.5, OUTFALL.y);
+    const s = run(l, 4, (x) => stickToward(x, 0.4, 0));
+    expect(s.mode).toBe("chamber");
+    expect(s.sock.plugged).toBe(true);
+  });
+
+  it("the washing machine pipe is out of reach until the chamber floods", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", WASHER.x, CHAMBER.maxY - 2);
+    const s = run(l, 2, (x) => stickToward(x, 0, 1));
+    expect(s.mode).toBe("chamber");
+  });
+
+  it("flooded, the duck floats into the washing machine pipe, paddles up to the machine, and rides back down", () => {
+    const l = new PipesLevel(FORWARD);
+    l.plugOutfall();
+    run(l, PIPES.floodTop / PIPES.fillRate + 0.5);
+    l.place("chamber", WASHER.x, CHAMBER.maxY - 2);
+    let inPipe = false, upstream = false, backOut = false;
+    run(l, 14, (x) => {
+      if (x.mode === "chamber" && !x.washerReached) stickToward(x, 0, 1);
+      else { x.setStick(0, 0); x.keys.add("ArrowUp"); }
+      inPipe ||= x.mode === "pipe" && x.current.spec.name === "washer";
+      upstream ||= x.facing === -1 && x.v < 0;
+      backOut ||= x.washerReached && x.mode === "chamber";
+    });
+    expect(inPipe).toBe(true);
+    expect(upstream, "Up paddles up the pipe when facing upstream").toBe(true);
+    expect(l.washerReached).toBe(true);
+    expect(backOut, "rode back down and out of the mouth into the chamber").toBe(true);
+  });
+
+  it("the plug gives way after a while (or to a hard bump) and the chamber drains", () => {
+    const l = new PipesLevel(FORWARD);
+    l.plugOutfall();
+    let s = run(l, PIPES.plugHold + 0.1);
+    expect(s.sock.plugged).toBe(false);
+    s = run(l, PIPES.floodTop / PIPES.drainRate + 0.5);
+    expect(s.flood).toBe(0);
+    // A hard bump knocks it out early
+    l.plugOutfall();
+    run(l, PIPES.unplugAfter + 0.5);
+    l.place("chamber", CHAMBER.maxX - 4, OUTFALL.y);
+    s = run(l, 3, (x) => stickToward(x, 1, 0));
+    expect(s.sock.plugged).toBe(false);
+  });
+
+  it("a new ride starts with a drained chamber and the sock back where it lay", () => {
+    const l = new PipesLevel(FORWARD);
+    l.plugOutfall();
+    run(l, 3);
+    l.restart();
+    const s = l.state();
+    expect(s.flood).toBe(0);
+    expect(s.sock).toEqual({ x: SOCK_START.x, y: SOCK_START.y, plugged: false });
   });
 });

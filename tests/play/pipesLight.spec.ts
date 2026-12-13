@@ -1,4 +1,4 @@
-/** Pipes lighting (?level=pipes&light=...): every mood stays cosy, never dark, all along the ride. */
+/** Pipes lighting (glowing water, src/pipesLight.ts): cosy, never dark, all along the ride. */
 import { expect, test, type Game } from "./game";
 
 const place = (game: Game, pipe: string, s: number, angle = 0) =>
@@ -20,17 +20,14 @@ const brightness = (game: Game) => game.page.evaluate(() => {
 
 const SPOTS: [string, string, number, number][] = [["the plughole", "bath", 0.6, 0], ["the big drop", "drop", 14, 0], ["the spout", "spout", 4, 0], ["the chamber", "chamber", 31, 1], ["the outfall", "outfall", 9, 0]];
 
-for (const mood of ["lantern", "sunbeam", "glow"]) {
-  test.describe(`pipes lighting: ${mood}`, () => {
-    test.use({ query: `level=pipes&light=${mood}&shot` });
-    test("never dark anywhere along the ride", async ({ game }) => {
-      for (const [where, pipe, s, a] of SPOTS) {
-        await place(game, pipe, s, a);
-        await game.step(40);
-        const { mean, darkest } = await brightness(game);
-        expect(mean, `${where}: overall brightness`).toBeGreaterThan(0.35);
-        expect(darkest, `${where}: darkest tenth of the screen`).toBeGreaterThan(0.12);
-      }
-    });
-  });
-}
+test.use({ query: "level=pipes&shot" });
+
+test("pipes lighting: the glowing water keeps the whole ride bright, never dark", async ({ game }) => {
+  for (const [where, pipe, s, a] of SPOTS) {
+    await place(game, pipe, s, a);
+    await game.step(40);
+    const { mean, darkest } = await brightness(game);
+    expect(mean, `${where}: overall brightness`).toBeGreaterThan(0.35);
+    expect(darkest, `${where}: darkest tenth of the screen`).toBeGreaterThan(0.12);
+  }
+});

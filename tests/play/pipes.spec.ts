@@ -2,9 +2,10 @@
 import { expect, test, type Game } from "./game";
 
 interface PipesState {
-  mode: "pipe" | "air" | "chamber" | "daylight"; pipe: string; s: number; speed: number; water: number; angle: number;
+  mode: "fall" | "pipe" | "air" | "chamber" | "daylight"; pipe: string; s: number; speed: number; water: number; angle: number;
   surfing: boolean; waiting: boolean; level: number; x: number; y: number; z: number; chamberPeak: number;
-  dams: { name: string; popped: boolean }[]; landings: number; exits: number; t: number;
+  dams: { name: string; popped: boolean }[]; landings: number; exits: number; t: number; spinRate: number; fallHeight: number;
+  flood: number; sock: { x: number; y: number; plugged: boolean }; washerReached: boolean; facing: number;
 }
 
 const state = (game: Game) => game.page.evaluate(() => (window as any).__game.state()) as Promise<PipesState>;
@@ -39,6 +40,25 @@ test.describe("pipes", () => {
     expect(await camera(game)).toEqual({ kind: "fixed", blend: 1 });
   });
 
+  test("the flush: the duck drops spinning down the plughole and the camera follows it into the pipe", async ({ game }) => {
+    const start = await state(game);
+    expect(start.mode).toBe("fall");
+    expect(start.spinRate).toBeGreaterThan(5);
+    expect(await camera(game)).toEqual({ kind: "drop", blend: 1 });
+    let blended = false;
+    for (let i = 0; i < 40; i++) {
+      await game.step(3, undefined, false);
+      const c = await camera(game);
+      if (c.kind === "chase" && c.blend > 0 && c.blend < 1) blended = true;
+    }
+    const s = await state(game);
+    expect(s.mode).toBe("pipe");
+    expect(s.pipe).toBe("bath");
+    expect(Math.abs(s.x - start.x)).toBeLessThan(3.5); // landed under the plughole, carried a little way since
+    expect(blended, "the camera blended from the drop into the chase").toBe(true);
+    expect(await camera(game)).toEqual({ kind: "chase", blend: 1 });
+  });
+
   test("the camera chases in the pipes and blends to the fixed view over the chamber", async ({ game }) => {
     await place(game, "spout", 3);
     expect((await camera(game)).kind).toBe("chase");
@@ -70,8 +90,43 @@ test.describe("pipes", () => {
   });
 });
 
+test.describe("pipes: rising water", () => {
+  test("push the sock into the outfall, the chamber fills, and the duck floats up into the washing machine pipe", async ({ game }) => {
+    // Right paddles north-east, straight through the sock at the outfall's mouth
+    await place(game, "chamber", 33.3, -2.75);
+    let s = await hold(game, ["ArrowRight"], 4);
+    expect(s.sock.plugged, "the sock plugs the outfall").toBe(true);
+    s = await hold(game, [], 6);
+    expect(s.flood).toBeGreaterThan(2.3);
+    expect(s.z).toBeGreaterThan(2.2);
+    await place(game, "chamber", 29.5, 3);
+    let entered = false;
+    s = await hold(game, ["ArrowUp", "ArrowRight"], 1.5, (x) => { entered ||= x.pipe === "washer" && x.mode === "pipe"; });
+    expect(entered, "floated into the washing machine pipe").toBe(true);
+    expect((await camera(game)).kind).toBe("chase");
+    s = await hold(game, ["ArrowUp"], 8);
+    expect(s.washerReached).toBe(true);
+  });
+});
+
 test.describe("pipes showcase", () => {
   test.use({ viewport: { width: 1280, height: 720 } });
+
+  test("flushed down the plughole, spinning", async ({ game }) => {
+    await game.play([{ seconds: 3.5 }]);
+  });
+
+  test("push the sock into the outfall and the chamber fills", async ({ game }) => {
+    await place(game, "chamber", 33.3, -2.75);
+    await game.play([{ seconds: 0.5 }, { hold: ["ArrowRight"], seconds: 4 }, { seconds: 5.5 }]);
+  });
+
+  test("float up into the washing machine pipe and ride back down", async ({ game }) => {
+    // Plugged: the duck rides the rising water up the north wall to the pipe's mouth, then paddles in
+    await place(game, "chamber", 29.5, 2.5);
+    await game.page.evaluate(() => (window as any).__game.pipes.plugOutfall());
+    await game.play([{ seconds: 5.6 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 1.2 }, { hold: ["ArrowUp"], seconds: 7.5 }, { seconds: 4 }]);
+  });
 
   test("ride from the plughole down the big drop into the chamber", async ({ game }) => {
     await game.play([{ hold: ["ArrowUp"], seconds: 15 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 1.5 }, { seconds: 2.5 }]);

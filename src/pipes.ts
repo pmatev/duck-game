@@ -67,6 +67,33 @@ export const PIPES = {
   damKick: 2.6,
   /** How close to a dam (units along the wall) a bump has to be to pop it. */
   damReach: 1.2,
+  /**
+   * The flush: the duck drops straight down the plughole's shaft from fallFrom units above the waste pipe's
+   * water, still spinning from the whirlpool at spin radians/s. The spin dies away over spinFade seconds
+   * once it lands, then the duck turns to face downstream.
+   */
+  fallFrom: 7,
+  spin: 11,
+  spinFade: 0.7,
+  /**
+   * Rising water: a loose sock floats in the chamber. Pushed into the outfall's mouth it plugs it, and the chamber
+   * fills at fillRate units/s up to floodTop, lifting the duck to the washing machine pipe high on the north wall.
+   * The plug holds plugHold seconds (or until the duck bumps it out), then the chamber drains at drainRate.
+   */
+  fillRate: 0.45,
+  floodTop: 2.4,
+  drainRate: 0.6,
+  plugHold: 40,
+  /** Bumping the plug out takes a hit of at least unplugHit (0..1 of top speed), once it has been in unplugAfter seconds. */
+  unplugHit: 0.35,
+  unplugAfter: 1.5,
+  /** The loose sock: its radius plus the duck's (contact distance), how much of the duck's push it takes, and its drag (1/s). */
+  sockReach: 0.95,
+  sockPush: 1.15,
+  sockDrag: 1.2,
+  /** Within sockPullReach units of the outfall's mouth, the outflow draws the sock in (units/s per second). */
+  sockPullReach: 2.5,
+  sockPull: 2.5,
   /** Seconds out in the daylight before the ride starts again from the plughole. */
   daylight: 2,
 } as const;
@@ -84,7 +111,12 @@ export interface PipeSpec {
   trapAt?: number;
   /** "plastic", "iron" or "clay": only the look. */
   kind: "plastic" | "iron" | "clay";
+  /** Its lower end opens into the chamber, so when the chamber floods the water backs up it and lies still. */
+  floods?: boolean;
 }
+
+/** Where the plughole's shaft comes down into the bath's waste pipe (Blender xy), just past the pipe's capped upstream end. */
+export const PLUGHOLE = { x: 0, y: 0 };
 
 /** The chamber's water (Blender xy), its surface height, and its wall tops. */
 export const CHAMBER: Bounds & { z: number; wall: number } = { minX: 27, maxX: 39, minY: -5, maxY: 5, z: 0, wall: 4 };
@@ -97,6 +129,12 @@ export const DAMS: DamSpec[] = [
 ];
 /** Where the outfall leaves the chamber (east wall), and how wide its mouth is (units). */
 export const OUTFALL = { y: 2, halfWidth: 1.1 };
+/**
+ * The washing machine pipe: its mouth high on the chamber's north wall (centre height mouthZ, so its water is
+ * out of reach until the chamber floods), and where the loose sock starts.
+ */
+export const WASHER = { x: 29.5, mouthZ: 3.6, halfWidth: 1.1 };
+export const SOCK_START = { x: 34.5, y: -1.75 };
 
 /** The helix of the big drop: centre, radius, start and end height, turns (whole turns, so it ends heading east towards the chamber). */
 const HELIX = { cx: 18, cy: 6, r: 4, top: 22.5, bottom: 4, turns: 2 };
@@ -119,7 +157,7 @@ const helixEnd = helix[helix.length - 1];
 export const PIPE_SPECS: PipeSpec[] = [
   {
     name: "bath", kind: "plastic", flow: 1.6, next: "drop",
-    points: [[0, 0, 30], [0.4, 0, 28], [1.4, 0, 26.4], [2.8, 0, 25.4], [4.2, 0, 26.2], [6, 0, 26.3], [8.5, 0, 25.8], [10.5, 0.4, 25.2],
+    points: [[-3, 0, 26.9], [0, 0, 26.7], [2, 0, 26.5], [3.6, 0, 25.5], [5.2, 0, 26.3], [7, 0, 26.2], [9, 0, 25.7], [10.5, 0.4, 25.2],
       [12.5, 1.8, 24.4], [14.5, helix[0][1], 23.4], helix[0]],
   },
   { name: "drop", kind: "iron", flow: 2, next: "spout", points: helix },
@@ -130,6 +168,11 @@ export const PIPE_SPECS: PipeSpec[] = [
   {
     name: "outfall", kind: "clay", flow: 1.8, next: "daylight",
     points: [[CHAMBER.maxX, OUTFALL.y, CHAMBER.z], [42, OUTFALL.y, -0.15], [46, 3.6, -0.4], [50, 3.6, -0.65], [55, 2.4, -0.95]],
+  },
+  {
+    // From the washing machine down to its mouth high in the chamber's north wall; only reachable when the chamber floods
+    name: "washer", kind: "plastic", flow: 0.3, next: "chamber", floods: true,
+    points: [[WASHER.x, 13, WASHER.mouthZ + 0.35], [WASHER.x, 10, WASHER.mouthZ + 0.2], [WASHER.x, 7.5, WASHER.mouthZ + 0.06], [WASHER.x, CHAMBER.maxY, WASHER.mouthZ]],
   },
 ];
 
@@ -174,7 +217,7 @@ export class Pipe {
 
 export interface Surge { pipe: number; front: number; height: number; speed: number; length: number }
 
-export type Mode = "pipe" | "air" | "chamber" | "daylight";
+export type Mode = "fall" | "pipe" | "air" | "chamber" | "daylight";
 
 export interface PipesState {
   mode: Mode;
@@ -200,6 +243,15 @@ export interface PipesState {
   landings: number;
   exits: number;
   t: number;
+  /** The chamber's flood (units above normal), the loose sock, and whether the duck has floated up to the washing machine. */
+  flood: number;
+  sock: { x: number; y: number; plugged: boolean };
+  washerReached: boolean;
+  /** Which way the duck faces along its pipe: 1 downstream, -1 upstream. */
+  facing: number;
+  /** The whirlpool's spin still on the duck (radians/s), and how far it still has to fall (units). */
+  spinRate: number;
+  fallHeight: number;
 }
 
 const UP_KEYS = ["ArrowUp", "KeyW"], DOWN_KEYS = ["ArrowDown", "KeyS"], LEFT_KEYS = ["ArrowLeft", "KeyA"], RIGHT_KEYS = ["ArrowRight", "KeyD"];
@@ -210,10 +262,22 @@ export class PipesLevel {
   readonly chamberWaves = new Waves(CHAMBER);
   readonly chamberSim: DuckSim;
   readonly dams = DAMS.map((d) => ({ ...d, popped: false, refill: 0, burst: 0 }));
-  mode: Mode = "pipe";
+  mode: Mode = "fall";
+  /** The fall down the plughole: height above the waste pipe's water (units) and speed (units/s, + = down). */
+  fallHeight: number = PIPES.fallFrom;
+  fallSpeed = 0;
+  /** The whirlpool's spin, carried down with the duck: extra turn (radians) and how fast it turns. */
+  spinAngle = 0;
+  spinRate: number = PIPES.spin;
   pipe = 0;
   s = 0;
   v = 0;
+  /** Which way the duck faces along the pipe: 1 downstream (the usual), -1 upstream (paddling up the washing machine pipe). */
+  facing = 1;
+  /** Rising water: how far the chamber has filled above normal, and the loose sock that plugs the outfall. */
+  flood = 0;
+  readonly sock = { pos: new THREE.Vector2(SOCK_START.x, SOCK_START.y), vel: new THREE.Vector2(), plugged: false, held: 0, /** seconds before the outflow can draw it back in after it pops out */ cool: 0 };
+  washerReached = false;
   angle = 0;
   angleVel = 0;
   surfing: Surge | null = null;
@@ -262,15 +326,31 @@ export class PipesLevel {
   /** Water height above resting at `s` along pipe `p` (units): the surges passing there. */
   levelAt(p: number, s: number) {
     let h = 0;
+    if (this.pipes[p].spec.floods && this.flood > 0) {
+      // Backed up from the flooded chamber: level with the chamber's water, up to the pipe's crown
+      const rest = this.pipes[p].at(s).pos.z - (PIPES.radius - PIPES.depth);
+      h = clamp(CHAMBER.z + this.flood - rest, 0, PIPES.radius - PIPES.depth);
+    }
     for (const g of this.surges) if (g.pipe === p) h += g.height * surgeShape(g.front - s, g.length);
     return h;
   }
 
   /** Water speed at `s` along pipe `p` (units/s): the pipe's own flow plus the surges' push. */
   waterAt(p: number, s: number) {
+    if (this.flooded(p, s)) return 0;
     let w = this.pipes[p].at(s).water;
     for (const g of this.surges) if (g.pipe === p) w += 0.6 * g.speed * g.height * surgeShape(g.front - s, g.length);
     return w;
+  }
+
+  /** The chamber's water surface height (Blender z) at (x, y): normal level, plus the flood, plus the waves. */
+  chamberWaterZ(x: number, y: number) { return CHAMBER.z + this.flood + this.chamberWaves.heightAt(x, y); }
+
+  /** Whether the chamber's flood has backed up pipe `p` as far as `s` (its water there lies still, level with the chamber). */
+  flooded(p: number, s: number) {
+    const pipe = this.pipes[p];
+    if (!pipe.spec.floods || this.flood <= 0) return false;
+    return pipe.at(s).pos.z - (PIPES.radius - PIPES.depth) <= CHAMBER.z + this.flood + 0.05;
   }
 
   /** Start a surge at the top of a pipe (as when something upstairs empties). */
@@ -290,11 +370,45 @@ export class PipesLevel {
     if (this.glugIn <= 0) { this.surge("bath"); this.glugIn += PIPES.glugEvery; }
     this.moveSurges(dt);
     const input = this.input();
-    if (this.mode === "pipe") this.ridePipe(dt, input);
+    this.spinDown(dt);
+    if (this.mode === "fall") this.fall(dt);
+    else if (this.mode === "pipe") this.ridePipe(dt, input);
     else if (this.mode === "air") this.fly(dt);
     else if (this.mode === "chamber") this.paddleChamber(dt);
     else if ((this.daylightFor += dt) >= PIPES.daylight) this.restart();
     if (this.mode !== "chamber") this.stepChamberWater(dt);
+  }
+
+  /** Distance along the bath pipe where the plughole's shaft comes down. */
+  get landAt() { return closestS(this.pipes[0], PLUGHOLE.x, PLUGHOLE.y); }
+
+  /** Down the plughole's shaft, spinning, into the waste pipe's flowing water. */
+  private fall(dt: number) {
+    this.fallSpeed += PIPES.jumpGravity * dt;
+    this.fallHeight -= this.fallSpeed * dt;
+    if (this.fallHeight > 0) return;
+    this.splashed = this.fallSpeed;
+    this.fallHeight = 0;
+    this.mode = "pipe";
+    this.pipe = 0;
+    this.s = this.landAt;
+    this.v = this.waterAt(0, this.s);
+    this.angle = this.angleVel = 0;
+  }
+
+  /** The whirlpool's spin keeps turning the duck as it falls, then dies away once it's in the pipe's flow, ending beak downstream. */
+  private spinDown(dt: number) {
+    if (this.mode !== "fall") {
+      this.spinRate *= Math.exp(-dt / PIPES.spinFade);
+      if (this.spinRate < 1.5) {
+        // Settle on the nearest whole turn, so the beak points downstream
+        const home = Math.round(this.spinAngle / (2 * Math.PI)) * 2 * Math.PI;
+        this.spinRate = 0;
+        this.spinAngle += (home - this.spinAngle) * (1 - Math.exp(-dt / 0.25));
+        return;
+      }
+    }
+    this.spinAngle += this.spinRate * dt;
   }
 
   private moveSurges(dt: number) {
@@ -346,7 +460,7 @@ export class PipesLevel {
     } else {
       // The water carries the duck; paddling adds or takes a little
       this.v += (water - this.v) * (1 - Math.exp(-P.carry * dt));
-      if (input.y !== 0) this.v = clamp(this.v + input.y * P.paddle * dt, water - P.paddleTop, water + P.paddleTop);
+      if (input.y !== 0) this.v = clamp(this.v + input.y * this.facing * P.paddle * dt, water - P.paddleTop, water + P.paddleTop);
     }
     // Round the wall: bends throw the duck to the outside, steering pushes it round, gravity pulls it back down
     const here = pipe.at(this.s);
@@ -354,7 +468,7 @@ export class PipesLevel {
     // Steering beats bends (Peter's pick): steering against the throw cancels it, so either wall can be ridden anywhere
     if (input.x * throwOut < 0) throwOut *= 1 - Math.min(1, Math.abs(input.x));
     const a = THREE.MathUtils.degToRad(this.angle);
-    const acc = throwOut * Math.cos(a) - P.wallGravity * Math.sin(a) + input.x * P.steer - P.wallDamp * this.angleVel * P.radius;
+    const acc = throwOut * Math.cos(a) - P.wallGravity * Math.sin(a) + input.x * this.facing * P.steer - P.wallDamp * this.angleVel * P.radius;
     this.angleVel += (acc / P.radius) * dt;
     this.angle += THREE.MathUtils.radToDeg(this.angleVel * dt);
     if (Math.abs(this.angle) > P.maxAngle) { this.angle = Math.sign(this.angle) * P.maxAngle; this.angleVel = 0; }
@@ -368,11 +482,19 @@ export class PipesLevel {
     }
     this.s += ds;
     if (this.surfing) this.s = Math.min(this.s, this.surfing.front);
+    if (this.s <= 0) {
+      // The pipe's capped top end: at the washing machine the duck has made it, and turns round to ride back down
+      this.s = 0;
+      this.v = Math.max(0, this.v);
+      if (pipe.spec.name === "washer" && !this.washerReached) { this.washerReached = true; this.squeakNow(); }
+      this.facing = 1;
+    }
     if (this.s >= pipe.length) this.leavePipe();
   }
 
   private leavePipe() {
     const pipe = this.current, next = pipe.spec.next;
+    this.facing = 1;
     if (next === "chamber") {
       const end = pipe.samples[pipe.samples.length - 1];
       this.mode = "air";
@@ -398,8 +520,7 @@ export class PipesLevel {
     this.air.vel.z -= PIPES.jumpGravity * dt;
     this.air.pos.addScaledVector(this.air.vel, dt);
     const c = CHAMBER;
-    const water = c.z + this.chamberWaves.heightAt(this.air.pos.x, this.air.pos.y);
-    if (this.air.pos.z > water) return;
+    if (this.air.pos.z > this.chamberWaterZ(this.air.pos.x, this.air.pos.y)) return;
     // Splash down: the duck keeps some of its speed on the water, and the splash makes a wave
     const fall = -this.air.vel.z;
     const x = clamp(this.air.pos.x, c.minX + EDGE_PAD, c.maxX - EDGE_PAD), y = clamp(this.air.pos.y, c.minY + EDGE_PAD, c.maxY - EDGE_PAD);
@@ -426,9 +547,27 @@ export class PipesLevel {
       }
     }
     this.stepChamberWater(dt);
-    // Into the outfall: paddling against the east wall at its mouth
+    this.pushSock(dt);
+    // Bumping the plug out of the outfall's mouth
+    // (a hard bump, a while after it went in, so the shove that plugged it doesn't knock it straight out again)
+    if (this.sock.plugged && this.sock.held > PIPES.unplugAfter && hit?.axis === "x" && hit.away === -1 && hit.strength >= PIPES.unplugHit
+      && Math.abs(hit.along - OUTFALL.y) <= OUTFALL.halfWidth + 0.5) this.unplug();
+    // Up into the washing machine pipe: only once the flood has lifted the duck to its mouth
     const c = CHAMBER;
-    if (sim.pos.x >= c.maxX - EDGE_PAD - 0.05 && Math.abs(sim.pos.y - OUTFALL.y) <= OUTFALL.halfWidth && (sim.vel.x > 0.2 || (hit?.axis === "x" && hit.away === -1))) {
+    const washer = this.pipeIndex("washer");
+    if (this.flooded(washer, this.pipes[washer].length) && sim.pos.y >= c.maxY - EDGE_PAD - 0.05 && Math.abs(sim.pos.x - WASHER.x) <= WASHER.halfWidth
+      && (sim.vel.y > 0.2 || (hit?.axis === "y" && hit.away === -1))) {
+      this.mode = "pipe";
+      this.pipe = washer;
+      this.s = this.pipes[washer].length - 0.3;
+      this.facing = -1;
+      this.v = -Math.max(0.8, sim.vel.y);
+      this.angle = this.angleVel = 0;
+      this.surfing = null;
+      return;
+    }
+    // Into the outfall: paddling against the east wall at its mouth (not while the sock plugs it)
+    if (!this.sock.plugged && sim.pos.x >= c.maxX - EDGE_PAD - 0.05 && Math.abs(sim.pos.y - OUTFALL.y) <= OUTFALL.halfWidth && (sim.vel.x > 0.2 || (hit?.axis === "x" && hit.away === -1))) {
       this.mode = "pipe";
       this.pipe = this.pipeIndex("outfall");
       this.s = 0.2;
@@ -460,23 +599,99 @@ export class PipesLevel {
   private stepChamberWater(dt: number) {
     this.chamberWaves.update(dt);
     for (const d of this.dams) if (d.popped && (d.refill -= dt) <= 0) d.popped = false;
+    // Rising water: the plugged chamber fills; unplugged, it drains back down the outfall
+    const sock = this.sock;
+    if (sock.plugged) {
+      this.flood = Math.min(PIPES.floodTop, this.flood + PIPES.fillRate * dt);
+      if ((sock.held += dt) >= PIPES.plugHold) this.unplug();
+    } else {
+      this.flood = Math.max(0, this.flood - PIPES.drainRate * dt);
+      if (this.mode !== "chamber") this.driftSock(dt);
+    }
+  }
+
+  /** The duck shoves the loose sock along; it drifts to a stop, and plugs the outfall if it reaches its mouth. */
+  private pushSock(dt: number) {
+    const sock = this.sock, sim = this.chamberSim;
+    if (sock.plugged) return;
+    const gap = sock.pos.clone().sub(sim.pos);
+    const d = gap.length();
+    if (d < PIPES.sockReach && d > 1e-6) {
+      const n = gap.divideScalar(d);
+      sock.pos.copy(sim.pos).addScaledVector(n, PIPES.sockReach);
+      const shove = sim.vel.dot(n) * PIPES.sockPush;
+      const now = sock.vel.dot(n);
+      if (shove > now) sock.vel.addScaledVector(n, shove - now);
+    }
+    this.driftSock(dt);
+  }
+
+  private driftSock(dt: number) {
+    const sock = this.sock, c = CHAMBER, pad = 0.55;
+    // The water running out of the chamber draws a nearby sock into the outfall's mouth
+    const toMouth = new THREE.Vector2(c.maxX - 0.3, OUTFALL.y).sub(sock.pos);
+    const d = toMouth.length();
+    sock.cool = Math.max(0, sock.cool - dt);
+    if (sock.cool === 0 && d < PIPES.sockPullReach && d > 1e-6) sock.vel.addScaledVector(toMouth, (PIPES.sockPull * dt) / d);
+    sock.vel.multiplyScalar(Math.exp(-PIPES.sockDrag * dt));
+    sock.pos.addScaledVector(sock.vel, dt);
+    if (sock.cool === 0 && sock.pos.x >= c.maxX - pad && Math.abs(sock.pos.y - OUTFALL.y) <= OUTFALL.halfWidth) {
+      sock.plugged = true;
+      sock.held = 0;
+      sock.pos.set(c.maxX - 0.3, OUTFALL.y);
+      sock.vel.set(0, 0);
+      this.squeakNow();
+      return;
+    }
+    for (const [axis, lo, hi] of [["x", c.minX + pad, c.maxX - pad], ["y", c.minY + pad, c.maxY - pad]] as const) {
+      if (sock.pos[axis] < lo) { sock.pos[axis] = lo; sock.vel[axis] *= -0.3; }
+      if (sock.pos[axis] > hi) { sock.pos[axis] = hi; sock.vel[axis] *= -0.3; }
+    }
+  }
+
+  /** Push the sock into the outfall's mouth (for tests), or let it go: it pops back out and the chamber drains. */
+  plugOutfall() {
+    this.sock.pos.set(CHAMBER.maxX - 0.4, OUTFALL.y);
+    this.sock.vel.set(0, 0);
+    this.sock.cool = 0;
+    this.driftSock(0);
+  }
+  unplug() {
+    const sock = this.sock;
+    if (!sock.plugged) return;
+    sock.plugged = false;
+    sock.pos.set(CHAMBER.maxX - 1.2, OUTFALL.y);
+    sock.vel.set(-2.5, 0);
+    sock.cool = 4;
   }
 
   /** Back to the top, under the plughole. */
   restart() {
-    this.mode = "pipe";
+    this.mode = "fall";
+    this.fallHeight = PIPES.fallFrom;
+    this.fallSpeed = 0;
+    this.spinAngle = 0;
+    this.spinRate = PIPES.spin;
     this.pipe = 0;
-    this.s = 0;
+    this.s = this.landAt;
     this.v = 0;
     this.angle = this.angleVel = 0;
     this.surfing = null;
     this.waiting = false;
     this.daylightFor = 0;
+    this.facing = 1;
+    // A fresh chamber: drained, the sock back where it lay (goals like washerReached stay done)
+    this.flood = 0;
+    this.sock.plugged = false;
+    this.sock.cool = 0;
+    this.sock.pos.set(SOCK_START.x, SOCK_START.y);
+    this.sock.vel.set(0, 0);
   }
 
   /** Put the duck somewhere in a pipe (for tests), or on the chamber water with `pipe` = "chamber". */
   place(pipe: string, s: number, angle = 0, speed?: number) {
     this.surfing = null;
+    this.spinRate = this.spinAngle = 0;
     this.waiting = false;
     if (pipe === "chamber") {
       this.mode = "chamber";
@@ -486,6 +701,7 @@ export class PipesLevel {
     this.mode = "pipe";
     this.pipe = this.pipeIndex(pipe);
     this.s = s;
+    this.facing = 1;
     this.angle = angle;
     this.angleVel = 0;
     this.v = speed ?? this.waterAt(this.pipe, s);
@@ -493,6 +709,13 @@ export class PipesLevel {
 
   /** Where the duck is in the world (Blender units), which way it faces, and which way is up for it. */
   pose(): { pos: THREE.Vector3; forward: THREE.Vector3; up: THREE.Vector3 } {
+    const spun = (f: THREE.Vector3, up: THREE.Vector3) => (this.spinAngle === 0 ? f : f.applyAxisAngle(up, this.spinAngle));
+    if (this.mode === "fall") {
+      const p = this.pipes[0].at(this.landAt);
+      const pos = p.pos.clone().addScaledVector(p.up, -(PIPES.radius - PIPES.depth)).add(new THREE.Vector3(0, 0, this.fallHeight));
+      const up = new THREE.Vector3(0, 0, 1);
+      return { pos, forward: spun(p.tangent.clone().setZ(0).normalize(), up), up };
+    }
     if (this.mode === "pipe" || this.mode === "daylight") {
       const p = this.current.at(this.s);
       const a = THREE.MathUtils.degToRad(this.angle);
@@ -500,28 +723,31 @@ export class PipesLevel {
       const out = p.up.clone().multiplyScalar(-Math.cos(a)).addScaledVector(p.right, Math.sin(a));
       const lift = this.levelAt(this.pipe, this.s);
       const pos = p.pos.clone().addScaledVector(out, PIPES.radius - PIPES.depth - lift);
-      return { pos, forward: p.tangent.clone(), up: out.negate() };
+      const up = out.negate();
+      return { pos, forward: spun(p.tangent.clone().multiplyScalar(this.facing), up), up };
     }
     if (this.mode === "air") {
       const f = this.air.vel.clone().normalize();
       return { pos: this.air.pos.clone(), forward: f, up: new THREE.Vector3(0, 0, 1) };
     }
     const s = this.chamberSim;
-    const z = CHAMBER.z + this.chamberWaves.heightAt(s.pos.x, s.pos.y);
+    const z = this.chamberWaterZ(s.pos.x, s.pos.y);
     return { pos: new THREE.Vector3(s.pos.x, s.pos.y, z), forward: new THREE.Vector3(Math.cos(s.heading), Math.sin(s.heading), 0), up: new THREE.Vector3(0, 0, 1) };
   }
 
   state(): PipesState {
     const { pos, forward } = this.pose();
     const inPipe = this.mode === "pipe";
+    // (a falling duck reports its fall speed and height)
     return {
       mode: this.mode, pipe: this.current.spec.name, s: this.s,
-      speed: this.mode === "chamber" ? this.chamberSim.vel.length() : this.mode === "air" ? this.air.vel.length() : this.v,
+      speed: this.mode === "chamber" ? this.chamberSim.vel.length() : this.mode === "air" ? this.air.vel.length() : this.mode === "fall" ? this.fallSpeed : this.v,
       water: inPipe ? this.waterAt(this.pipe, this.s) : 0, angle: this.angle, surfing: inPipe ? !!this.surfing : this.chamberSim.surfing,
       waiting: this.waiting, level: inPipe ? this.levelAt(this.pipe, this.s) : 0,
       x: pos.x, y: pos.y, z: pos.z, heading: THREE.MathUtils.radToDeg(Math.atan2(forward.y, forward.x)), squeak: this.squeak,
       chamberPeak: this.chamberWaves.peak(), dams: this.dams.map((d) => ({ name: d.name, popped: d.popped })),
-      landings: this.landings, exits: this.exits, t: this.t,
+      landings: this.landings, exits: this.exits, t: this.t, facing: this.facing,
+      flood: this.flood, sock: { x: this.sock.pos.x, y: this.sock.pos.y, plugged: this.sock.plugged }, washerReached: this.washerReached, spinRate: this.spinRate, fallHeight: this.mode === "fall" ? this.fallHeight : 0,
     };
   }
 }
@@ -533,6 +759,16 @@ export function surgeShape(behind: number, length: number) {
   return behind < face ? behind / face : 1 - (behind - face) / (length - face);
 }
 
+/** Distance along a pipe of its point nearest (x, y) on the ground plane. */
+function closestS(p: Pipe, x: number, y: number) {
+  let best = 0, d = Infinity;
+  p.samples.forEach((q, i) => {
+    const e = (q.pos.x - x) ** 2 + (q.pos.y - y) ** 2;
+    if (e < d) { d = e; best = (i / (p.samples.length - 1)) * p.length; }
+  });
+  return best;
+}
+
 function clamp(x: number, lo: number, hi: number) { return Math.min(Math.max(x, lo), hi); }
 
 /** Distance along the bath pipe of the U-bend's lowest point (for the trap). */
@@ -540,7 +776,7 @@ function trapBottom(p: Pipe) {
   let best = 0, low = Infinity;
   for (let i = 0; i < p.samples.length; i++) {
     const s = (i / (p.samples.length - 1)) * p.length;
-    if (s < 2 || s > 10) continue;
+    if (s < 4 || s > 12) continue;
     if (p.samples[i].pos.z < low) { low = p.samples[i].pos.z; best = s; }
   }
   return best;
