@@ -51,6 +51,16 @@ test.describe("showcase", () => {
     ]);
   });
 
+  test("let go mid-run and the bow wave rolls on ahead", async ({ game }) => {
+    const right = await game.keysToward(1, 0);
+    await game.teleport(-6, 0, 0);
+    await game.play([
+      { seconds: 0.4 },
+      { hold: right, seconds: 3.4 }, // flat out, heaping a bow wave
+      { seconds: 6 }, // let go: the wave rolls on, bounces off the end and comes back under the duck
+    ]);
+  });
+
   test("paddle, stop dead, freeze, then turn round", async ({ game }) => {
     await game.play([
       { seconds: 0.5 },

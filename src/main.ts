@@ -276,10 +276,10 @@ function setupBath(): THREE.Camera {
     fm.step(dt, { x: s.pos.x, y: s.pos.y, vx: s.vel.x, vy: s.vel.y }, (x, y) => wv.flowAt(x, y));
     foamView.update();
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
-    // A hard bump heaps water against the side, which rolls back across the tub as a big wave
-    if (dt > 0 && bump > lastBump + 1e-6) wv.bump(s.pos.x, s.pos.y, bump, s.hitAxis, s.hitRunUp);
+    // When the duck stops pushing its run-up's bow wave, that water rolls on ahead as a big wave
+    if (s.release > 0) wv.launch(s.pos.x, s.pos.y, s.releaseHeading, s.release);
     wv.update(dt);
-    const under = wv.sample(s.pos.x, s.pos.y);
+    const under = wv.hull(s.pos.x, s.pos.y, heading);
     fl.ride({ ...under, height: shownSwell(under.height, s.pos.x, s.pos.y) }, heading, w.underHull);
     // Leaning, wake and nose-bob follow the duck's own paddling, not the water carrying it
     const through = s.vel.clone().sub(s.flow);

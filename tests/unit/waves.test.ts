@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bumpWaveHeight, WAVES, Waves } from "../../src/waves";
+import { WAVES, Waves } from "../../src/waves";
 
 // The real tub's water: 15.8 x 6.3 units
 const TUB = { minX: -7.9, maxX: 7.9, minY: -3.15, maxY: 3.15 };
@@ -49,8 +49,8 @@ describe("Waves", () => {
 
   it("pushes floating things the way it travels, uphill side ahead", () => {
     const w = new Waves(TUB);
-    lineSwell(w, -6);
-    run(w, 1);
+    lineSwell(w, TUB.minX + 0.2); // against the left end, so it all rolls right
+    run(w, 2);
     const at = w.sample(crestX(w), 0);
     expect(at.height).toBeGreaterThan(0.1);
     expect(at.flowX).toBeGreaterThan(0.1);
@@ -70,7 +70,7 @@ describe("Waves", () => {
 
   it("fades over a few crossings, then settles flat", () => {
     const w = new Waves(TUB);
-    lineSwell(w, -6);
+    lineSwell(w, TUB.minX + 0.2);
     run(w, 1);
     const early = w.peak();
     run(w, 5);
@@ -88,28 +88,31 @@ describe("Waves", () => {
     expect(b.heightAt(2, 0)).toBeCloseTo(a.heightAt(2, 0), 6);
   });
 
-  it("only hard bumps raise a big wave, harder ones much more", () => {
-    expect(bumpWaveHeight(0.2)).toBe(0);
-    expect(bumpWaveHeight(0.5)).toBeGreaterThan(0);
-    expect(bumpWaveHeight(1)).toBeCloseTo(WAVES.bumpHeight);
-    expect(bumpWaveHeight(1)).toBeGreaterThan(bumpWaveHeight(0.6) * 3);
-  });
-
-  it("a hard bump against an end sends a big wave back along the tub", () => {
+  it("a released bow wave rolls on ahead, one way, and surges up rather than appearing at once", () => {
     const w = new Waves(TUB);
-    w.bump(7.15, 0, 1, "x", 1); // the duck at the right end, after a full run-up
-    let best = 0;
-    run(w, 2.5, () => { best = Math.max(best, w.heightAt(0, 0)); });
-    expect(best).toBeGreaterThan(0.2); // still a big swell by the middle of the tub
-    const soft = new Waves(TUB);
-    soft.bump(7.15, 0, 0.2, "x");
-    expect(soft.peak()).toBe(0);
+    w.launch(-4, 0, 0, 1); // heading +x
+    w.update(DT);
+    expect(w.peak()).toBeLessThan(WAVES.launchHeight * 0.3);
+    let ahead = 0, behind = 0;
+    run(w, 2, () => { ahead = Math.max(ahead, w.heightAt(2, 0)); behind = Math.max(behind, w.heightAt(-8 + 0.5, 0)); });
+    expect(ahead).toBeGreaterThan(WAVES.launchHeight * 0.35);
+    expect(behind).toBeLessThan(ahead * 0.15);
   });
 
-  it("a longer run-up makes a much bigger wave from the same bump", () => {
-    const short = new Waves(TUB), long = new Waves(TUB);
-    short.bump(7.15, 0, 1, "x", 0);
-    long.bump(7.15, 0, 1, "x", 1);
-    expect(long.peak()).toBeCloseTo(short.peak() * (WAVES.runUpHigh / WAVES.runUpLow), 3);
+  it("a bigger run-up lets go of a bigger wave", () => {
+    const small = new Waves(TUB), big = new Waves(TUB);
+    small.launch(-4, 0, 0, 0.3);
+    big.launch(-4, 0, 0, 1);
+    run(small, 1);
+    run(big, 1);
+    expect(big.peak()).toBeCloseTo(small.peak() / 0.3, 3);
+  });
+
+  it("a wave let go against a side bounces straight back", () => {
+    const w = new Waves(TUB);
+    w.launch(7.15, 0, 0, 1); // the duck at the right end, facing it
+    let back = 0;
+    run(w, 3, () => { back = Math.max(back, w.heightAt(0, 0)); });
+    expect(back).toBeGreaterThan(0.2);
   });
 });

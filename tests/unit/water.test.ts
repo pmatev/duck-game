@@ -101,7 +101,7 @@ describe("run-up bow wave", () => {
   it("heaps up bigger and froths at the beak on a run-up", () => {
     const calm = waterDrops(input(0), DT), charged = waterDrops(input(1), DT);
     const bow = (d: ReturnType<typeof waterDrops>) => d.find((x) => x.kind === "bow")!;
-    expect(bow(charged).amount).toBeGreaterThan(bow(calm).amount * 2);
+    expect(bow(charged).amount).toBeGreaterThan(bow(calm).amount * 1.1);
     expect(calm.some((d) => d.kind === "foamBow")).toBe(false);
     expect(charged.find((d) => d.kind === "foamBow")?.foam).toBe(true);
   });

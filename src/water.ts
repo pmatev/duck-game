@@ -38,7 +38,7 @@ export const WATER = {
   bumpPush: 6,
   squeakPush: 3,
   /** On a full run-up the bow wave pushes this much harder (1 = twice as hard), and froths this much at the beak. */
-  runUpBow: 1.5,
+  runUpBow: 0.2,
   runUpFoam: 0.35,
   /** Simulated height above which a crest turns white. */
   foamCrest: 0.55,

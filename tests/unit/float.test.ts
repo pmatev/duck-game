@@ -68,13 +68,19 @@ describe("Float", () => {
 
   it("rises with a big wave and tips to lie along its slope", () => {
     const f = new Float();
+    const settle = () => { for (let i = 0; i < 90; i++) f.update(DT, v(0, 0), 0, 0, 0, true); };
     f.ride({ height: 0.3, slopeX: 0.2, slopeY: 0 }, 0); // facing +x, water rising ahead
-    expect(f.height).toBeGreaterThan(0.3 - FLOAT.bobHeight);
+    f.update(DT, v(0, 0), 0, 0, 0, true);
+    expect(f.height).toBeLessThan(0.1); // it rides up onto the wave rather than jumping
+    settle();
+    expect(f.height).toBeGreaterThan(0.3 - FLOAT.bobHeight - 0.01);
     expect(f.wavePitch).toBeLessThan(-5); // nose up
     expect(Math.abs(f.waveRoll)).toBeLessThan(1e-9);
     f.ride({ height: 0, slopeX: 0, slopeY: 0.2 }, 0); // water rising on the duck's left
+    settle();
     expect(f.waveRoll).toBeGreaterThan(5);
     f.ride({ height: 0, slopeX: -5, slopeY: 0 }, 0);
+    settle();
     expect(f.wavePitch).toBe(FLOAT.maxWaveTilt);
   });
 

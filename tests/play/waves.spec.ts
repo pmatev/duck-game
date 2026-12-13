@@ -1,4 +1,4 @@
-/** Big waves: the duck makes them by ramming the sides, and floats, tips and drifts on them. */
+/** Big waves: a run-up heaps a bow wave that rolls on when the duck stops; the duck floats, tips and drifts on them. */
 import { expect, test } from "./game";
 
 test.describe("big waves", () => {
@@ -22,54 +22,41 @@ test.describe("big waves", () => {
     expect(alwaysStill).toBe(true); // drifting without paddling looks like an ordinary toy
   });
 
-  test("ramming an end at full speed sends a big wave back along the tub", async ({ game }) => {
+  /** Paddle flat out towards +x from `from` until the duck is within `stopAt` of the right end, or for `seconds`. */
+  const dash = async (game: import("./game").Game, from: number, { seconds = 8, stopAt = 1 } = {}) => {
     const b = await game.bounds();
     const right = await game.keysToward(1, 0);
-    await game.teleport(b.maxX - 6, 0, 0);
-    await game.play([{ hold: right, seconds: 3.5 }], { draw: false });
-    const s = await game.state();
-    expect(s.x).toBeGreaterThan(b.maxX - 1); // it reached the right end
-    expect(await game.wavePeak()).toBeGreaterThan(0.4);
-    // The wave rolls back to the middle of the tub, still big
+    await game.teleport(from, 0, 0);
+    for (const k of right) await game.page.keyboard.down(k);
+    let s = await game.state();
+    for (let i = 0; i < seconds * 10 && s.x < b.maxX - stopAt; i++) s = await game.step(6, undefined, false);
+    for (const k of right) await game.page.keyboard.up(k);
+    return s;
+  };
+  const waveAt = (game: import("./game").Game, x: number) => game.page.evaluate((x) => (window as any).__game.waveAt(x, 0), x);
+
+  test("a long run-up into an end lets the bow wave go, and it rolls back down the tub", async ({ game }) => {
+    const b = await game.bounds();
+    const s = await dash(game, b.maxX - 11, { stopAt: 0.8 });
+    expect(s.runUp).toBe(1); // a full run-up by the time it reached the end
     let mid = 0;
-    await game.play([{ hold: await game.keysToward(-1, 0), seconds: 0.2 }], { draw: false }); // back off the side
-    for (let i = 0; i < 20; i++) {
-      await game.step(9, undefined, false);
-      mid = Math.max(mid, await game.page.evaluate(() => (window as any).__game.waveAt(0, 0)));
-    }
+    for (let i = 0; i < 50; i++) { await game.step(6, undefined, false); mid = Math.max(mid, await waveAt(game, 0)); }
     expect(mid).toBeGreaterThan(0.2);
   });
 
-  test("a long run-up makes a much bigger wave than a short dash", async ({ game }) => {
-    const b = await game.bounds(), pad = await game.edgePad();
-    const right = await game.keysToward(1, 0);
-    /** Paddle flat out at the right end from `from` units away; the biggest wave just after the bump. */
-    const ram = async (from: number) => {
-      await game.teleport(b.maxX - pad - from, 0, 0);
-      for (const k of right) await game.page.keyboard.down(k);
-      let s = await game.state();
-      for (let i = 0; i < 600 && s.bump === 0; i++) s = await game.step(1, undefined, false);
-      for (const k of right) await game.page.keyboard.up(k);
-      await game.step(6, undefined, false);
-      return { runUp: s.hitRunUp, wave: await game.wavePeak() };
-    };
-    const short = await ram(1.5), long = await ram(9);
-    expect(short.runUp).toBeLessThan(0.4);
-    expect(long.runUp).toBe(1);
-    expect(long.wave).toBeGreaterThan(short.wave * 1.6);
+  test("letting go mid-run sends the bow wave on ahead", async ({ game }) => {
+    const s = await dash(game, -6, { seconds: 3.5 });
+    expect(s.runUp).toBe(1);
+    let ahead = 0;
+    for (let i = 0; i < 20; i++) { await game.step(6, undefined, false); ahead = Math.max(ahead, await waveAt(game, s.x + 3)); }
+    expect(ahead).toBeGreaterThan(0.25);
   });
 
-  test("a gentle bump makes no big wave", async ({ game }) => {
-    const b = await game.bounds();
-    await game.teleport(b.maxX - (await game.edgePad()) - 0.02, 0, 0); // right by the side
-    const right = await game.keysToward(1, 0);
-    let bump = 0;
-    for (const k of right) await game.page.keyboard.down(k);
-    for (let i = 0; i < 20; i++) bump = Math.max(bump, (await game.step(1, undefined, false)).bump);
-    for (const k of right) await game.page.keyboard.up(k);
-    expect(bump).toBeGreaterThan(0); // it did nudge the side
-    expect(bump).toBeLessThan(0.25); // gently
-    expect(await game.wavePeak()).toBe(0);
+  test("a short dash into a side makes no big wave", async ({ game }) => {
+    const b = await game.bounds(), pad = await game.edgePad();
+    await dash(game, b.maxX - pad - 1.2, { seconds: 1.2, stopAt: 0 });
+    await game.seconds(1, false);
+    expect(await game.wavePeak()).toBeLessThan(0.02);
   });
 
   test("the frame timer shows how fast the game runs", async ({ page }) => {
