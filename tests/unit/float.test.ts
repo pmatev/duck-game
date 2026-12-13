@@ -77,4 +77,18 @@ describe("Float", () => {
     f.ride({ height: 0, slopeX: -5, slopeY: 0 }, 0);
     expect(f.wavePitch).toBe(FLOAT.maxWaveTilt);
   });
+
+  it("follows the ripples under its hull, exaggerated, and smoothly", () => {
+    const f = new Float();
+    const calm = { height: 0, slopeX: 0, slopeY: 0 };
+    f.ride(calm, 0, { height: 0.01, along: 0.05, side: -0.02 }); // its bow wave heaped ahead, a ripple on the right
+    f.update(DT, v(0, 0), 0, 0, 0, false);
+    expect(f.ripple.height).toBeGreaterThan(0);
+    expect(f.ripple.height).toBeLessThan(0.01); // eases in
+    for (let i = 0; i < 60; i++) f.update(DT, v(0, 0), 0, 0, 0, false);
+    expect(f.ripple.height).toBeCloseTo(0.01, 4);
+    expect(f.waveHeight).toBeCloseTo(0.01 * FLOAT.rippleLift, 4);
+    expect(f.wavePitch).toBeLessThan(0); // nose up onto its bow wave
+    expect(f.waveRoll).toBeLessThan(0); // right side lifted
+  });
 });

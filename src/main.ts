@@ -111,7 +111,7 @@ function setupBath(): THREE.Camera {
   buildBathroom(scene, b);
   // Shadows over the whole floor; the sun sits well back so the tall walls and props all fall inside
   scene.add(makeSun(22, b((ROOM.left + ROOM.right) / 2, (ROOM.front + ROOM.back) / 2, 0), 60));
-  const w = (water = new Water(renderer, b, TUB_WATER.z, params.get("water") !== "flat"));
+  const w = (water = new Water(renderer, b, TUB_WATER.z, params.get("water") !== "flat", params.has("test")));
   scene.add(w.mesh);
 
   const duck = (duckModel = new Duck(0.5));
@@ -168,7 +168,7 @@ function setupBath(): THREE.Camera {
     if (dt > 0 && bump > lastBump + 1e-6) wv.bump(s.pos.x, s.pos.y, bump, s.hitAxis);
     wv.update(dt);
     const under = wv.sample(s.pos.x, s.pos.y);
-    fl.ride({ ...under, height: shownSwell(under.height, s.pos.x, s.pos.y) }, heading);
+    fl.ride({ ...under, height: shownSwell(under.height, s.pos.x, s.pos.y) }, heading, w.underHull);
     // Leaning, wake and nose-bob follow the duck's own paddling, not the water carrying it
     const through = s.vel.clone().sub(s.flow);
     const speed = through.length();
@@ -266,6 +266,7 @@ if (params.has("test")) {
       return {
         ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0,
         wave: float?.waveHeight ?? 0, wavePitch: float?.wavePitch ?? 0, waveRoll: float?.waveRoll ?? 0,
+        ripple: { ...(float?.ripple ?? { height: 0, along: 0, side: 0 }) },
       };
     },
     /** Tallest big wave anywhere in the tub (units; 0 = calm). */

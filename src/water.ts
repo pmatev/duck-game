@@ -68,6 +68,8 @@ export interface Drop { kind: DropKind; x: number; y: number; radius: number; am
 export type DropKind = "bow" | "stern" | "bob" | "bump" | "squeak" | "foamL" | "foamR";
 const KINDS: DropKind[] = ["bow", "stern", "bob", "bump", "squeak", "foamL", "foamR"];
 export const MAX_DROPS = KINDS.length;
+/** Cells read back around the duck each way: enough to cover its hull (about 1.4 units long) at any heading. */
+const HULL_PATCH = 40;
 
 /**
  * Where and how hard the duck pushes the water over a frame of `dt` seconds. The steady pushes
@@ -311,6 +313,13 @@ class RippleSim {
     this.renderer.setRenderTarget(prevTarget);
   }
 
+  /** Read a rectangle of the current heights (cells) back from the GPU, as half floats (4 per cell). */
+  read(x: number, y: number, w: number, h: number, buf: Uint16Array, wait: boolean): Promise<void> | void {
+    const t = this.targets[this.current];
+    if (wait) this.renderer.readRenderTargetPixels(t, x, y, w, h, buf);
+    else return this.renderer.readRenderTargetPixelsAsync(t, x, y, w, h, buf).then(() => {});
+  }
+
   /** Largest |height| anywhere, read back from the GPU (slow: tests only). */
   peak(): number {
     const buf = new Uint16Array(WATER.resX * WATER.resY * 4);
@@ -349,6 +358,42 @@ export function shownSwell(height: number, x: number, y: number) {
   return Math.min(height, SWELL_RIM + 2 * (1 - t));
 }
 
+/** The duck's hull as the water feels it: half its length and width (units). */
+export const HULL = { halfLength: 0.6, halfWidth: 0.4 };
+
+/** The ripples under the duck: average rise (units) and slope along its beak and towards its left side. */
+export interface HullWater { height: number; along: number; side: number }
+export const HULL_CALM: Readonly<HullWater> = { height: 0, along: 0, side: 0 };
+
+/**
+ * Fit a tilted plane to the water heights under the hull, so the duck can sit on its own bow wave,
+ * wake and any ripples bouncing back. `heights` is a w x h patch of the surface (row by row, y up),
+ * its first cell centred at (x0, y0), cells dx by dy apart.
+ */
+export function hullFit(heights: ArrayLike<number>, w: number, h: number, x0: number, y0: number, dx: number, dy: number,
+  x: number, y: number, heading: number): HullWater {
+  const fx = Math.cos(heading), fy = Math.sin(heading);
+  // Least squares for height = a + b*along + c*side over the cells inside the hull's outline
+  let n = 0, sa = 0, ss = 0, saa = 0, sss = 0, sas = 0, sh = 0, sah = 0, ssh = 0;
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const px = x0 + i * dx - x, py = y0 + j * dy - y;
+      const a = px * fx + py * fy, s = -px * fy + py * fx;
+      if ((a / HULL.halfLength) ** 2 + (s / HULL.halfWidth) ** 2 > 1) continue;
+      const z = heights[j * w + i];
+      n++; sa += a; ss += s; saa += a * a; sss += s * s; sas += a * s; sh += z; sah += a * z; ssh += s * z;
+    }
+  }
+  if (n < 3) return { ...HULL_CALM };
+  // Solve the 3x3 normal equations (Cramer's rule)
+  const m = [[n, sa, ss], [sa, saa, sas], [ss, sas, sss]], r = [sh, sah, ssh];
+  const det3 = (q: number[][]) => q[0][0] * (q[1][1] * q[2][2] - q[1][2] * q[2][1]) - q[0][1] * (q[1][0] * q[2][2] - q[1][2] * q[2][0]) + q[0][2] * (q[1][0] * q[2][1] - q[1][1] * q[2][0]);
+  const d = det3(m);
+  if (Math.abs(d) < 1e-12) return { height: sh / n, along: 0, side: 0 };
+  const col = (k: number) => det3(m.map((row, i) => row.map((v, c) => (c === k ? r[i] : v))));
+  return { height: col(0) / d, along: col(1) / d, side: col(2) / d };
+}
+
 /** Can this browser draw into half-float textures? (WebGL2 needs one of these extensions.) */
 function canRenderHalfFloat(renderer: THREE.WebGLRenderer): boolean {
   return renderer.extensions.has("EXT_color_buffer_half_float") || renderer.extensions.has("EXT_color_buffer_float");
@@ -363,11 +408,19 @@ export class Water {
   /** Big waves (waves.ts), uploaded as a small half-float texture whenever they have moved. */
   private swell?: { tex: THREE.DataTexture; data: Uint16Array; version: number };
   private time = 0;
+  /** The ripples under the duck, from the last read-back (units). */
+  private hull: HullWater = { ...HULL_CALM };
+  private hullRead = false;
+  private readonly hullBuf = new Uint16Array(4 * HULL_PATCH * HULL_PATCH);
   /** Pushes gathered since the last simulation step (a frame can be shorter than a step). */
   private readonly pending = new Map<DropKind, Drop>();
 
   /** `ripples: false` keeps the water flat (with its foam): for slow GPUs, and long play tests that don't look at the water. */
-  constructor(renderer: THREE.WebGLRenderer, b: (x: number, y: number, z: number) => THREE.Vector3, z: number, ripples = true) {
+  /**
+   * `syncReadback`: read the ripples under the duck back from the GPU straight away (test mode, so every
+   * run sees the same numbers); otherwise the read finishes a frame or two later without stalling the GPU.
+   */
+  constructor(renderer: THREE.WebGLRenderer, b: (x: number, y: number, z: number) => THREE.Vector3, z: number, ripples = true, private readonly syncReadback = false) {
     const shared = {
       uBox: { value: new THREE.Vector4(WATER_BOX.cx, WATER_BOX.cy, WATER_BOX.hx, WATER_BOX.hy) },
       uOpening: { value: new THREE.Vector3(OPENING.hx, OPENING.hy, OPENING.r) },
@@ -434,6 +487,28 @@ export class Water {
     this.sim.step(KINDS.flatMap((k) => this.pending.get(k) ?? []), steps);
     this.pending.clear();
     this.uniforms.uHeight.value = this.sim.texture;
+    this.readHull(w.pos.x, w.pos.y, w.heading);
+  }
+
+  /** The ripples under the duck's hull: its own bow wave and wake, and anything bouncing back (units). */
+  get underHull(): Readonly<HullWater> { return this.hull; }
+
+  /** Fetch the patch of ripples around the duck and fit its hull to them. */
+  private readHull(x: number, y: number, heading: number) {
+    if (!this.sim || this.hullRead) return;
+    const cw = (2 * WATER_BOX.hx) / WATER.resX, ch = (2 * WATER_BOX.hy) / WATER.resY;
+    const i0 = THREE.MathUtils.clamp(Math.round((x - (WATER_BOX.cx - WATER_BOX.hx)) / cw - HULL_PATCH / 2), 0, WATER.resX - HULL_PATCH);
+    const j0 = THREE.MathUtils.clamp(Math.round((y - (WATER_BOX.cy - WATER_BOX.hy)) / ch - HULL_PATCH / 2), 0, WATER.resY - HULL_PATCH);
+    const fit = () => {
+      const heights = new Float32Array(HULL_PATCH * HULL_PATCH);
+      for (let k = 0; k < heights.length; k++) heights[k] = THREE.DataUtils.fromHalfFloat(this.hullBuf[k * 4]) * WATER.heightScale;
+      this.hull = hullFit(heights, HULL_PATCH, HULL_PATCH,
+        WATER_BOX.cx - WATER_BOX.hx + (i0 + 0.5) * cw, WATER_BOX.cy - WATER_BOX.hy + (j0 + 0.5) * ch, cw, ch, x, y, heading);
+    };
+    const done = this.sim.read(i0, j0, HULL_PATCH, HULL_PATCH, this.hullBuf, this.syncReadback);
+    if (!done) { fit(); return; }
+    this.hullRead = true;
+    done.then(fit, () => {}).finally(() => { this.hullRead = false; });
   }
 
   /** Is the live ripple simulation running? (Off with ?water=flat, or where the GPU can't run it.) */
@@ -459,5 +534,5 @@ export class Water {
 
   /** Largest wave height anywhere (simulation units), read back from the GPU: for tests. */
   peak() { return this.sim?.peak() ?? 0; }
-  reset() { this.sim?.clear(); this.pending.clear(); }
+  reset() { this.sim?.clear(); this.pending.clear(); this.hull = { ...HULL_CALM }; }
 }

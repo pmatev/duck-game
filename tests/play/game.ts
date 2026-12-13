@@ -12,7 +12,9 @@ export interface State {
   x: number; y: number; vx: number; vy: number; speed: number;
   heading: number; squeak: number; paddle: number; bump: number; turnRate: number; still: boolean; pitch: number; height: number; t: number;
   /** Big wave under the duck (units), the duck's tilt along it (degrees), and the water's flow there (units/s). */
-  wave: number; wavePitch: number; waveRoll: number; flowX: number; flowY: number; keys: string[]; frame: number;
+  wave: number; wavePitch: number; waveRoll: number; flowX: number; flowY: number;
+  /** Ripples under the hull the duck is following (units): rise, and slope along the beak and to the left. */
+  ripple: { height: number; along: number; side: number }; keys: string[]; frame: number;
 }
 export interface CameraView { focusX: number; focusY: number; leadX: number; leadY: number; duckScreenX: number; duckScreenY: number }
 export interface Bounds { minX: number; maxX: number; minY: number; maxY: number; z: number }

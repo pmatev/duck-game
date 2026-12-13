@@ -41,4 +41,31 @@ test.describe("water", () => {
     await game.page.keyboard.up("ArrowRight");
     expect(splash).toBeGreaterThan(squeak);
   });
+
+  test("the duck rides its own bow wave, and its wake rocks it when it stops", async ({ game }) => {
+    await game.teleport(-3, 0, 0);
+    const right = await game.keysToward(1, 0);
+    for (const k of right) await game.page.keyboard.down(k);
+    const paddling = await game.step(90, undefined, false);
+    for (const k of right) await game.page.keyboard.up(k);
+    expect(paddling.ripple.along).toBeGreaterThan(0.02); // water heaped at the beak
+    expect(paddling.wavePitch).toBeLessThan(-2); // nose lifted onto it
+    let rockForward = -Infinity;
+    for (let i = 0; i < 30; i++) rockForward = Math.max(rockForward, (await game.step(2, undefined, false)).wavePitch);
+    expect(rockForward).toBeGreaterThan(2); // the wake catches up under the tail and tips the nose down
+  });
+
+  test("a squeak's rings bob the duck up and down", async ({ game }) => {
+    await game.teleport(0, 0, 0);
+    await game.seconds(1, false);
+    await game.page.keyboard.press("Space");
+    let low = Infinity, high = -Infinity;
+    for (let i = 0; i < 40; i++) {
+      const s = await game.step(2, undefined, false);
+      low = Math.min(low, s.ripple.height);
+      high = Math.max(high, s.ripple.height);
+    }
+    expect(low).toBeLessThan(-0.005);
+    expect(high).toBeGreaterThan(0.005);
+  });
 });
