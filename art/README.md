@@ -44,4 +44,5 @@ A flat, cel-shaded look. Rounded objects (the duck, the tub) get two shading ban
 The renders in `art/renders/` are reference art: they set the art direction, and nothing regenerates them automatically. When the game moves away from them, it's noted here instead.
 
 - **Bathroom layout.** The game's bathroom was rescaled to real-world sizes on 12 December 2026 (a 1.7 m x 0.75 m bath, ceiling 2.4 m, duck kept at about 14 cm). `art/scenes/duck_flat.py` and `duck_bathroom_toon.png` still show the original layout, with a smaller tub and a bigger duck. See `src/bathroom.ts`.
+- **Water.** Since 13 December 2026 the game's water is a live ripple simulation with a wake, foam trails and white crests (`src/water.ts`). `art/scenes/duck_flat.py` and `duck_bathroom_toon.png` still show a flat, still water surface in the same colour.
 - **Duck model.** `public/models/duck.glb` is exported from the metaball rig by `art/scenes/export_duck.py`, so it matches `duck_rig.py`. The game's `?view=poses` sheet should match `duck_pose_sheet.png`.

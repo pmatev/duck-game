@@ -25,7 +25,7 @@ Directions are screen directions: up paddles away from the camera, whatever way 
 - **Stopping dead and freezing.** Let go and the duck settles almost at once. Once it has been still for a moment it counts as *frozen*, going stiff like a toy. Later, NPCs will check this to decide whether they've noticed you.
 - **Tub sides.** The duck keeps about half a body length from the sides, so its beak and tail never poke into the rim. Hitting a side bounces it off softly, squashes it, and dips it into the water.
 - **Floating.** The duck bobs on the water. It pitches nose-down when it speeds up and rocks back when it slows. Squeaks and bumps push it down and it springs back up.
-- **Ripples.** Moving leaves a trail of ripple rings, and each bump adds one. They fade once the duck stops.
+- **Water.** The bath water is a live ripple simulation. Paddling forwards heaps water at the beak and dips it behind the tail, and because waves travel a little slower than the duck at full speed (about 15 cm/s against 20 cm/s), a V-shaped wake opens behind it. Foam peels off both flanks into a trail that spreads and fades. Bumps, squeaks and bobbing send out rings that bounce off the tub sides, tall crests turn white, and foam hugs the duck and the sides. The water settles once the duck stops. It runs at the same speed at any frame rate, and on GPUs that can't run the simulation it stays flat, with its foam.
 - **Camera.** One fixed three-quarter angle that the player never rotates. It ignores tiny nudges, looks a little ahead of the duck while it moves, and glides to a stop.
 
 ## Views and test mode
@@ -35,6 +35,7 @@ Directions are screen directions: up paddles away from the camera, whatever way 
 | `/` | The bathroom, playable |
 | `?view=poses` | The duck's model sheet, for comparing with `art/renders/duck_pose_sheet.png` |
 | `?zoom=3` | The camera pulled back three times as far, to see the whole room |
+| `?water=flat` | Flat water without the ripple simulation, for slow GPUs and long play tests |
 | `?test` | Time only moves when a play test calls `window.__game.step()` (fixed 60 Hz) |
 
 ![The duck's model sheet](screenshots/pose-sheet.png)
@@ -67,7 +68,7 @@ Distances are in game units (1 unit = 10 cm), times in seconds, and turns in deg
 | `STOP_SPEED` | 0.03 |
 | `EDGE_PAD` | 0.75 |
 
-**Bob, pitch and ripples (`FLOAT`, src/float.ts)**
+**Bob and pitch (`FLOAT`, src/float.ts)**
 
 | Name | Value |
 | --- | --- |
@@ -81,10 +82,26 @@ Distances are in game units (1 unit = 10 cm), times in seconds, and turns in deg
 | `maxPitch` | 10 |
 | `bumpKick` | 0.9 |
 | `squeakKick` | 0.35 |
-| `rippleSpacing` | 0.45 |
-| `rippleLife` | 1.4 |
-| `rippleSize` | 0.9 |
-| `maxRipples` | 16 |
+
+**Water, wake and foam (`WATER`, src/water.ts)**
+
+| Name | Value |
+| --- | --- |
+| `resX` | 448 |
+| `resY` | 176 |
+| `stepsPerSecond` | 60 |
+| `maxStepsPerFrame` | 4 |
+| `damping` | 0.99 |
+| `heightScale` | 0.06 |
+| `bowPush` | 0.15 |
+| `sternPull` | 0.15 |
+| `bobPush` | 0.8 |
+| `bumpPush` | 6 |
+| `squeakPush` | 3 |
+| `foamCrest` | 0.55 |
+| `trailFoam` | 0.22 |
+| `trailKeep` | 0.992 |
+| `trailSpread` | 0.25 |
 
 **Follow camera (`FOLLOW`, src/camera.ts)**
 
