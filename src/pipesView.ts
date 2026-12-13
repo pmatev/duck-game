@@ -10,7 +10,7 @@ import { Duck } from "./duck";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { CHAMBER, DAMS, LEDGE, LOST, OUTFALL, PIPES, PLUGHOLE, PipesLevel, type Pipe } from "./pipes";
 import { GamepadInput, TouchStick } from "./input";
-import { PALETTE } from "./style";
+import { bake, factor, GLOW, lightAt, litWater, makeSpecks, ROUTE_LIGHT, seeded, type BakedLight } from "./pipesLight";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -44,7 +44,7 @@ export const PIPE_CAM = {
   fixedFov: 30,
 };
 
-const COLOURS = { plastic: "#D9D6CF", iron: "#5C5F66", clay: "#C9805E", brick: "#B5654A", sock: "#E8796B", machine: "#EEF2F3", fog: "#1F3B44", daylight: "#FFF6D8" };
+const COLOURS = { plastic: "#E4DED2", iron: "#8A8C93", clay: "#D08A66", brick: "#C26E52", sock: "#E8796B", machine: "#EEF2F3", daylight: "#FFF6D8" };
 
 type CamKind = "drop" | "chase" | "fixed";
 
@@ -56,18 +56,56 @@ export interface PipesHooks {
 
 export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchParams): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: PipesHooks } {
   const dir = (v: THREE.Vector3) => new THREE.Vector3(v.x, v.z, -v.y); // a Blender direction in three.js axes
-  scene.background = new THREE.Color(COLOURS.fog);
-  scene.fog = new THREE.Fog(COLOURS.fog, 8, 34);
-  scene.add(new THREE.HemisphereLight("#FFF1DC", "#35505A", 1.0));
-  const sun = new THREE.DirectionalLight("#FFFFFF", 1.2);
-  sun.position.copy(b(10, -20, 40));
-  scene.add(sun);
-  const lamp = new THREE.PointLight("#FFE3B8", 14, 14, 1.4); // follows the camera, so the pipe walls have shading
+  // --- Lighting (src/pipesLight.ts): glowing water. The walls are lit once, here; only the socks and caps use scene lights ---
+  scene.background = new THREE.Color(GLOW.air);
+  scene.fog = new THREE.Fog(GLOW.air, GLOW.fogNear, GLOW.fogFar);
+  scene.add(new THREE.HemisphereLight(GLOW.sky, GLOW.ground, GLOW.hemi));
+  const sun = new THREE.DirectionalLight(GLOW.key, GLOW.keyStrength);
+  sun.position.copy(b(33, -6, 30));
+  sun.target.position.copy(b(33, 0, 0));
+  scene.add(sun, sun.target);
+  const lamp = new THREE.PointLight(GLOW.key, 4, 10, 1.4); // follows the camera, so the socks keep some shape
   scene.add(lamp);
 
   // Screen-up on the chamber's water: the same three-quarter angle as the bath
   const offset = b(6.8, -5.6, 7.6).sub(b(-0.4, 3.1, 0.9)).multiplyScalar(CAMERA_DISTANCE * PIPE_CAM.chamberZoom * (Number(params.get("zoom")) || 1));
   const level = new PipesLevel(new THREE.Vector2(-offset.x, offset.z));
+
+  // --- The lights: the bathroom down the plughole, the glowing water all along, daylight at the outfall ---
+  const c = CHAMBER, cw = c.maxX - c.minX, cd = c.maxY - c.minY;
+  const lights: BakedLight[] = [];
+  const addLight = (pos: THREE.Vector3, color: string, strength: number, reach: number, wrap: number) =>
+    lights.push({ pos, color: factor(color), strength, reach, wrap });
+  {
+    // From the top of the plughole's shaft, down to the waste pipe below it
+    const land = level.pipes[0].at(level.landAt), l = ROUTE_LIGHT.plughole;
+    const top = land.pos.z - (PIPES.radius - PIPES.depth) + PIPES.fallFrom;
+    addLight(b(PLUGHOLE.x, PLUGHOLE.y, top), l.color, l.strength, l.reach, 0.6);
+  }
+  const outfall = level.pipes[level.pipeIndex("outfall")];
+  { const end = outfall.at(outfall.length).pos, l = ROUTE_LIGHT.daylight; addLight(b(end.x, end.y, end.z), l.color, l.strength, l.reach, 0.5); }
+  const rand = seeded(7);
+  const specks: THREE.Vector3[] = [];
+  for (const pipe of level.pipes) {
+    for (let s = 1; s < pipe.length; s += GLOW.glowEvery) {
+      const p = pipe.at(s);
+      const w = p.pos.clone().addScaledVector(p.up, -PIPES.radius + PIPES.depth + 0.1);
+      addLight(b(w.x, w.y, w.z), GLOW.glow, GLOW.glowStrength, GLOW.glowReach, 1);
+      for (let k = 0; k < 2; k++) {
+        const q = pipe.at(s + k * 1.2);
+        const at = q.pos.clone().addScaledVector(q.up, -PIPES.radius + PIPES.depth + 0.3 + rand() * 1.6).addScaledVector(q.right, (rand() - 0.5) * 2);
+        specks.push(b(at.x, at.y, at.z));
+      }
+    }
+  }
+  for (let x = c.minX + 1.5; x < c.maxX; x += GLOW.chamberEvery) for (let y = c.minY + 1.5; y < c.maxY; y += GLOW.chamberEvery) {
+    addLight(b(x, y, c.z), GLOW.glow, GLOW.glowStrength * 0.8, GLOW.chamberReach, 1);
+    specks.push(b(x + rand() * 2, y + rand() * 2, c.z + 0.3 + rand() * 2));
+  }
+  // Socks stay bright and warm in the blue glow: they're the things to bump
+  const sockMaterial = new THREE.MeshLambertMaterial({ color: COLOURS.sock, emissive: new THREE.Color(COLOURS.sock).multiplyScalar(GLOW.sockGlow) });
+  const speckCloud = makeSpecks(specks);
+  scene.add(speckCloud);
 
   // --- Pipes: tubes seen from inside (the near side drops away when the camera is outside), rings, water ---
   const waters: { pipe: Pipe; index: number; mesh: THREE.Mesh; tex: THREE.Texture; rows: number }[] = [];
@@ -76,18 +114,29 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     const curve = new THREE.CatmullRomCurve3(pipe.spec.points.map(([x, y, z]) => b(x, y, z)), false, "centripetal");
     const tube = new THREE.Mesh(
       new THREE.TubeGeometry(curve, Math.ceil(pipe.length * 3), PIPES.radius, 24, false),
-      new THREE.MeshLambertMaterial({ color: COLOURS[pipe.spec.kind], side: THREE.BackSide }),
+      new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }),
     );
+    // How near the water each point of the wall is (1 at the bottom, 0 from halfway up), for the water's bounce light
+    const centres = pipe.samples.map((p) => ({ pos: b(p.pos.x, p.pos.y, p.pos.z), up: dir(p.up) }));
+    const lowAt = (v: THREE.Vector3) => {
+      let best = centres[0], bd = Infinity;
+      for (const ctr of centres) { const d = ctr.pos.distanceToSquared(v); if (d < bd) { bd = d; best = ctr; } }
+      const h = v.clone().sub(best.pos).dot(best.up) / PIPES.radius; // -1 bottom .. 1 roof
+      return 1 - THREE.MathUtils.smoothstep(h, -0.9, 0.2);
+    };
+    bake(tube, COLOURS[pipe.spec.kind], lights, lowAt, true);
     scene.add(tube);
     // Joint rings every couple of units, for a sense of speed
     const ringGeo = new THREE.TorusGeometry(PIPES.radius - 0.04, 0.07, 6, 28);
     const count = Math.floor(pipe.length / 2.2);
-    const rings = new THREE.InstancedMesh(ringGeo, new THREE.MeshLambertMaterial({ color: new THREE.Color(COLOURS[pipe.spec.kind]).multiplyScalar(0.7) }), count);
+    const rings = new THREE.InstancedMesh(ringGeo, new THREE.MeshBasicMaterial(), count);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion();
+    const ringBase = new THREE.Color(COLOURS[pipe.spec.kind]).multiplyScalar(0.7), lit = new THREE.Color();
     for (let i = 0; i < count; i++) {
       const p = pipe.at((i + 0.5) * 2.2);
       q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir(p.tangent));
       rings.setMatrixAt(i, m.compose(b(p.pos.x, p.pos.y, p.pos.z), q, new THREE.Vector3(1, 1, 1)));
+      rings.setColorAt(i, lightAt(b(p.pos.x, p.pos.y, p.pos.z), null, 0.5, lights, lit).multiply(ringBase));
     }
     scene.add(rings);
     // The water: a curved sheet hugging the bottom of the pipe, rising where a surge passes
@@ -105,7 +154,17 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     geo.setIndex(idx);
     const tex = stripe.clone();
     tex.needsUpdate = true;
-    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: PALETTE.water, map: tex, side: THREE.DoubleSide }));
+    // Each row of the water is lit where it rests (it rises a little in a surge, which doesn't show)
+    const water = new THREE.Color(GLOW.water), up = new THREE.Vector3(), col = new THREE.Color();
+    const rowCols = new Float32Array(rows * ACROSS * 3);
+    for (let r = 0; r < rows; r++) {
+      const p = pipe.at(Math.min(pipe.length, r * 0.4));
+      const at = p.pos.clone().addScaledVector(p.up, -PIPES.radius + PIPES.depth);
+      litWater(lightAt(b(at.x, at.y, at.z), up.copy(dir(p.up)), 1, lights, col), water, col);
+      for (let k = 0; k < ACROSS; k++) rowCols.set([col.r, col.g, col.b], (r * ACROSS + k) * 3);
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(rowCols, 3));
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, map: tex, side: THREE.DoubleSide }));
     mesh.frustumCulled = false;
     scene.add(mesh);
     waters.push({ pipe, index, mesh, tex, rows });
@@ -118,13 +177,14 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   const shaftR = 1.1, shaftBottom = landing.pos.z + PIPES.radius * 0.6;
   const shaft = new THREE.Mesh(
     new THREE.CylinderGeometry(shaftR, shaftR, whirlZ - shaftBottom, 24, 1, true),
-    new THREE.MeshLambertMaterial({ color: COLOURS.plastic, side: THREE.BackSide }),
+    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }),
   );
   shaft.position.copy(b(PLUGHOLE.x, PLUGHOLE.y, (whirlZ + shaftBottom) / 2));
+  bake(shaft, COLOURS.plastic, lights, () => 0, true);
   scene.add(shaft);
   const whirl = new THREE.Mesh(
     new THREE.RingGeometry(shaftR * 0.55, shaftR * 2.6, 40, 3).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: PALETTE.water, map: makeSwirlTexture(), side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ color: GLOW.water, map: makeSwirlTexture(), side: THREE.DoubleSide }),
   );
   whirl.position.copy(b(PLUGHOLE.x, PLUGHOLE.y, whirlZ));
   scene.add(whirl);
@@ -190,12 +250,12 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   };
 
   // --- The chamber: brick walls (near ones drop away), the stub pipes with socks, the outfall, daylight ---
-  const c = CHAMBER, cw = c.maxX - c.minX, cd = c.maxY - c.minY;
-  const room = new THREE.Mesh(new THREE.BoxGeometry(cw, c.wall + 2, cd), new THREE.MeshLambertMaterial({ color: COLOURS.brick, side: THREE.BackSide }));
+  const room = new THREE.Mesh(new THREE.BoxGeometry(cw, c.wall + 2, cd, 48, 24, 40), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }));
   room.position.copy(b((c.minX + c.maxX) / 2, (c.minY + c.maxY) / 2, c.z + (c.wall - 2) / 2));
+  bake(room, COLOURS.brick, lights, (v) => 1 - THREE.MathUtils.smoothstep(v.y - c.z, 0, 3), true);
   scene.add(room);
   const hole = (x: number, y: number, z: number, normal: THREE.Vector3, r = PIPES.radius * 0.9) => {
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ color: "#14232A" }));
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ color: GLOW.mouth }));
     disc.position.copy(b(x, y, z)).add(normal.clone().multiplyScalar(0.02));
     disc.lookAt(disc.position.clone().add(normal));
     scene.add(disc);
@@ -206,8 +266,9 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   // The high ledge: a brick shelf along the south wall, above the gutter sock
   {
     const L = LEDGE, thick = 0.3;
-    const shelf = new THREE.Mesh(new THREE.BoxGeometry(L.maxX - L.minX, thick, L.maxY - L.minY), new THREE.MeshLambertMaterial({ color: new THREE.Color(COLOURS.brick).multiplyScalar(1.15) }));
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(L.maxX - L.minX, thick, L.maxY - L.minY, 12, 1, 4), new THREE.MeshBasicMaterial({ vertexColors: true }));
     shelf.position.copy(b((L.minX + L.maxX) / 2, (L.minY + L.maxY) / 2, L.z - thick / 2));
+    bake(shelf, "#D07A5C", lights, (v) => 1 - THREE.MathUtils.smoothstep(v.y - c.z, 0, 3)); // a shade lighter than the walls
     scene.add(shelf);
   }
   // Lost things, lying where they washed up (placeholder shapes until the art pass)
@@ -249,13 +310,13 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   };
 
   // The loose sock: floats on the chamber water until it's pushed into the outfall's mouth
-  const looseSock = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 0.8, 4, 12), new THREE.MeshLambertMaterial({ color: COLOURS.sock }));
+  const looseSock = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 0.8, 4, 12), sockMaterial);
   scene.add(looseSock);
   const socks = DAMS.map((d) => {
     const into = d.away > 0 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 0, 1); // Blender +y is three -z
     // A stub, until it leads somewhere (the gutter's downpipe is narrower, tucked under the high ledge)
     if (!level.pipes.some((p) => p.spec.name === d.name)) hole(d.x, d.y, c.z + 0.5, into, d.name === "gutter" ? 0.85 : PIPES.radius * 0.9);
-    const sock = new THREE.Mesh(new THREE.CapsuleGeometry(0.6, 1.1, 4, 12), new THREE.MeshLambertMaterial({ color: COLOURS.sock }));
+    const sock = new THREE.Mesh(new THREE.CapsuleGeometry(0.6, 1.1, 4, 12), sockMaterial);
     sock.rotation.z = Math.PI / 2;
     sock.position.copy(b(d.x, d.y, c.z + 0.5)).add(into.clone().multiplyScalar(0.25));
     scene.add(sock);
@@ -270,12 +331,22 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   // The chamber's water: a grid lifted by the wave pool
   const pool = new THREE.Mesh(
     new THREE.PlaneGeometry(cw, cd, level.chamberWaves.nx, level.chamberWaves.ny).rotateX(-Math.PI / 2),
-    new THREE.MeshLambertMaterial({ vertexColors: true }),
+    new THREE.MeshBasicMaterial({ vertexColors: true }),
   );
   pool.geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(pool.geometry.getAttribute("position").count * 3), 3));
-  const calm = new THREE.Color(PALETTE.water), crest = new THREE.Color("#FFFFFF"), trough = new THREE.Color("#4E9FB0"), tint = new THREE.Color();
+  const calm = new THREE.Color(GLOW.water), crest = new THREE.Color("#FFFFFF"), trough = new THREE.Color("#4E9FB0"), tint = new THREE.Color();
   pool.position.copy(b((c.minX + c.maxX) / 2, (c.minY + c.maxY) / 2, c.z));
   scene.add(pool);
+  // The pool's light, baked once where it rests (the waves only tint it); it never goes darker than a soft glow
+  pool.updateMatrixWorld(true);
+  const poolLight = (() => {
+    const pp = pool.geometry.getAttribute("position"), v = new THREE.Vector3(), l = new THREE.Color(), out: THREE.Color[] = [];
+    for (let i = 0; i < pp.count; i++) {
+      lightAt(v.fromBufferAttribute(pp, i).applyMatrix4(pool.matrixWorld), new THREE.Vector3(0, 1, 0), 1, lights, l);
+      out.push(litWater(l, new THREE.Color(1, 1, 1)));
+    }
+    return out;
+  })();
   let poolVersion = -1;
   const layPool = () => {
     if (level.chamberWaves.version === poolVersion) return;
@@ -289,6 +360,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
       pos.setY(i, h);
       // Crests whiten and troughs darken, so the waves read from the camera's height
       tint.copy(calm).lerp(h > 0 ? crest : trough, Math.min(1, Math.abs(h) * 1.6));
+      tint.multiply(poolLight[i]);
       col.setXYZ(i, tint.r, tint.g, tint.b);
     }
     pos.needsUpdate = true;
@@ -420,6 +492,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
     level.setStick(stick.x, stick.y);
     level.step(dt);
+    speckCloud.position.y = 0.12 * Math.sin(level.t * 0.8); // the specks hover gently
     layWater(dt);
     layPool();
     whirl.rotation.y -= 2.5 * dt; // the whirlpool keeps turning overhead
