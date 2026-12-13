@@ -1,0 +1,391 @@
+/**
+ * The tub's water: a live ripple simulation on the GPU, drawn in the game's flat cel colours.
+ * Waves travel a little slower than a paddling duck, so a V wake opens behind it, and its flanks
+ * leave a foam trail that spreads and fades. Bumps and squeaks send out rings that bounce off the
+ * tub sides. Foam also hugs the duck and the sides.
+ *
+ * What the duck does to the water is plain logic (`waterDrops`), so unit tests can check it;
+ * the simulation itself runs in shaders. Positions are Blender xy.
+ */
+import * as THREE from "three";
+import { AMBIENT, PALETTE, SUN, sunDirection } from "./style";
+import { M, TUB, TUB_WATER } from "./bathroom";
+
+/** The visible opening inside the rim (half-size, corner radius), and the water box reaching just under the rim. */
+const OPENING = { hx: TUB_WATER.maxX - TUB.bevel, hy: TUB_WATER.maxY - TUB.bevel, r: 0.06 * M };
+export const WATER_BOX = { cx: 0, cy: 0, hx: TUB_WATER.maxX + 0.06, hy: TUB_WATER.maxY + 0.06 };
+
+export const WATER = {
+  /** Simulation grid (cells). One cell is about 0.036 units (3.6 mm). */
+  resX: 448,
+  resY: 176,
+  /**
+   * Simulation steps per second, whatever the screen's frame rate. Sets how fast waves travel:
+   * ~1.5 units/s at 60, below the duck's top speed (2), so the duck outruns its waves and a V wake trails it.
+   */
+  stepsPerSecond: 60,
+  /** Most steps run in one frame, so a long hitch doesn't stall the game. */
+  maxStepsPerFrame: 4,
+  /** Wave energy kept per step: lower = ripples die sooner. */
+  damping: 0.99,
+  /** Surface height (units) per unit of simulated height. */
+  heightScale: 0.06,
+  /** How hard the duck pushes the water: bow wave and stern dip (equal, so no water is gained) per unit/s of speed and bob (per 1/60 s), bumps, squeaks. */
+  bowPush: 0.15,
+  sternPull: 0.15,
+  bobPush: 0.8,
+  bumpPush: 6,
+  squeakPush: 3,
+  /** Simulated height above which a crest turns white. */
+  foamCrest: 0.55,
+  /** Foam trail: laid per unit/s of speed (per 1/60 s), kept per step, and how fast it spreads (0..1). */
+  trailFoam: 0.22,
+  trailKeep: 0.992,
+  trailSpread: 0.25,
+};
+
+export interface WaterInput {
+  pos: THREE.Vector2;
+  vel: THREE.Vector2;
+  heading: number;
+  /** Vertical speed of the duck's bob spring (units/s): bobbing after a bump sends out rings. */
+  heaveVel: number;
+  /** Strength of a bump that started this frame (0 = none). */
+  bump: number;
+  /** True on the frame a squeak starts. */
+  squeak: boolean;
+}
+
+/**
+ * A push on the water: centre (Blender xy), radius (units), amount (negative pushes it down).
+ * Foam drops lay foam instead of moving the water.
+ */
+export interface Drop { kind: DropKind; x: number; y: number; radius: number; amount: number; foam?: boolean }
+export type DropKind = "bow" | "stern" | "bob" | "bump" | "squeak" | "foamL" | "foamR";
+const KINDS: DropKind[] = ["bow", "stern", "bob", "bump", "squeak", "foamL", "foamR"];
+export const MAX_DROPS = KINDS.length;
+
+/**
+ * Where and how hard the duck pushes the water over a frame of `dt` seconds. The steady pushes
+ * (bow wave, bob) scale with dt so they add the same energy at any frame rate; bumps and squeaks
+ * are one-off splashes.
+ */
+export function waterDrops(w: WaterInput, dt: number): Drop[] {
+  const drops: Drop[] = [];
+  const per = dt * 60;
+  const fx = Math.cos(w.heading), fy = Math.sin(w.heading);
+  const ahead = w.vel.x * fx + w.vel.y * fy;
+  if (ahead > 0.05) {
+    // Paddling forwards: water heaps up at the beak and dips behind the tail
+    drops.push({ kind: "bow", x: w.pos.x + fx * 0.22, y: w.pos.y + fy * 0.22, radius: 0.2, amount: WATER.bowPush * ahead * per });
+    drops.push({ kind: "stern", x: w.pos.x - fx * 0.3, y: w.pos.y - fy * 0.3, radius: 0.2, amount: -WATER.sternPull * ahead * per });
+    // ...and foam peels off both flanks, leaving a trail
+    for (const [kind, side] of [["foamL", 1], ["foamR", -1]] as const) {
+      drops.push({ kind, x: w.pos.x - fx * 0.12 - fy * 0.24 * side, y: w.pos.y - fy * 0.12 + fx * 0.24 * side, radius: 0.11, amount: WATER.trailFoam * ahead * per, foam: true });
+    }
+  }
+  if (Math.abs(w.heaveVel) > 1e-4) drops.push({ kind: "bob", x: w.pos.x, y: w.pos.y, radius: 0.3, amount: w.heaveVel * WATER.bobPush * per });
+  if (w.bump > 0) drops.push({ kind: "bump", x: w.pos.x, y: w.pos.y, radius: 0.35, amount: -WATER.bumpPush * w.bump });
+  if (w.squeak) drops.push({ kind: "squeak", x: w.pos.x, y: w.pos.y, radius: 0.3, amount: -WATER.squeakPush });
+  return drops;
+}
+
+const shapes = /* glsl */ `
+  uniform vec4 uBox;           // cx, cy, hx, hy
+  uniform vec3 uOpening;       // hx, hy, corner radius
+  float sdRoundRect(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+  }
+`;
+
+const surfaceVertex = /* glsl */ `
+  #include <common>
+  #include <shadowmap_pars_vertex>
+  uniform vec4 uBox;
+  uniform sampler2D uHeight;
+  uniform float uHeightScale;
+  varying vec2 vP;
+  varying vec2 vUv;
+  void main() {
+    #include <beginnormal_vertex>
+    #include <defaultnormal_vertex>
+    #include <begin_vertex>
+    vUv = uv;
+    vP = uBox.xy + (uv * 2.0 - 1.0) * uBox.zw;
+    transformed.z += texture2D(uHeight, uv).r * uHeightScale;
+    #include <project_vertex>
+    #include <worldpos_vertex>
+    #include <shadowmap_vertex>
+  }
+`;
+
+const surfaceFragment = /* glsl */ `
+  uniform vec3 uColor;
+  uniform vec3 uDeep;
+  uniform vec3 uFoam;
+  uniform vec3 uSunColor;
+  uniform float uAmbient;
+  uniform float uSun;
+  uniform vec2 uSunDir;        // sun direction across the water (Blender xy)
+  uniform sampler2D uHeight;
+  uniform vec2 uTexel;
+  uniform float uTime;
+  uniform vec3 uDuck;          // x, y, heading
+  uniform float uFoamCrest;
+  #include <common>
+  #include <packing>
+  #include <bsdfs>
+  #include <lights_pars_begin>
+  #include <shadowmap_pars_fragment>
+  #include <shadowmask_pars_fragment>
+  ${shapes}
+  varying vec2 vP;
+  varying vec2 vUv;
+
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+  }
+  float line(float d, float w) { return 1.0 - smoothstep(w - 0.006, w + 0.006, abs(d)); }
+
+  void main() {
+    vec2 p = vP;
+    // Deeper colour in the middle, lighter shallow band near the sides
+    float side = sdRoundRect(p - uBox.xy, uOpening.xy, uOpening.z);
+    vec3 c = mix(uDeep, uColor, smoothstep(-0.7, -0.15, side));
+
+    // Hard light bands from the slope: faces turned to the sun lighter, faces turned away darker
+    float h = texture2D(uHeight, vUv).r;
+    vec2 grad = 1.2 * vec2(
+      texture2D(uHeight, vUv + vec2(uTexel.x, 0.0)).r - texture2D(uHeight, vUv - vec2(uTexel.x, 0.0)).r,
+      texture2D(uHeight, vUv + vec2(0.0, uTexel.y)).r - texture2D(uHeight, vUv - vec2(0.0, uTexel.y)).r);
+    float s = -dot(grad, uSunDir);
+    c = mix(c, uColor * 1.12 + 0.05, smoothstep(0.05, 0.08, s));
+    c = mix(c, uDeep * 0.9, smoothstep(0.05, 0.08, -s));
+
+    // Foam: high crests, glints on the steepest sunny faces, round the duck, along the sides, sparkles
+    float foam = smoothstep(uFoamCrest, uFoamCrest + 0.05, h);
+    // The foam trail, broken up into patches as it thins out
+    float trail = texture2D(uHeight, vUv).b * (0.55 + 0.9 * noise(p * 9.0));
+    foam = max(foam, smoothstep(0.32, 0.38, trail));
+    foam = max(foam, smoothstep(0.30, 0.34, s));
+    vec2 fwd = vec2(cos(uDuck.z), sin(uDuck.z));
+    vec2 q = p - uDuck.xy;
+    vec2 local = vec2(dot(q, fwd), dot(q, vec2(-fwd.y, fwd.x)));
+    float ang = atan(local.y, local.x);
+    float body = length(local / vec2(0.36, 0.27)) - 1.0;
+    body += 0.07 * sin(ang * 6.0 + uTime * 3.0) * (0.5 + 0.5 * sin(uTime * 1.7 + ang));
+    foam = max(foam, line(body * 0.3 - 0.02, 0.014));
+    float wob = 0.022 * sin(atan(p.y - uBox.y, p.x - uBox.x) * 11.0 + uTime * 1.2) + 0.03 * noise(p * 4.0 + uTime * 0.4);
+    foam = max(foam, line(side + 0.035 + wob, 0.012));
+    foam = max(foam, 0.75 * line(side + 0.11 + wob * 1.6, 0.007) * step(0.45, noise(p * 6.0 - uTime * 0.3)));
+    vec2 cell = floor(p * 7.0);
+    float twinkle = smoothstep(0.75, 0.95, sin(uTime * 2.0 + hash(cell) * 40.0));
+    vec2 f = fract(p * 7.0) - 0.5;
+    foam = max(foam, step(0.92, hash(cell + 3.1)) * twinkle * (1.0 - smoothstep(0.05, 0.07, length(f * vec2(1.0, 1.7)))));
+
+    c = mix(c, uFoam, clamp(foam, 0.0, 1.0));
+    float vis = getShadowMask();
+    gl_FragColor = vec4(c * (uAmbient + uSun * vis * uSunColor), 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
+const simVertex = /* glsl */ `
+  varying vec2 vUv;
+  void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+
+// Height in r, vertical speed in g, trail foam in b. Each cell's height is pulled towards its
+// neighbours' average; cells outside the tub opening stay at rest, so waves bounce off the sides.
+// Foam slowly spreads to its neighbours and fades.
+const simFragment = /* glsl */ `
+  uniform sampler2D uPrev;
+  uniform vec2 uTexel;
+  uniform vec4 uDrops[${MAX_DROPS}];      // x, y, radius, amount
+  uniform float uDropFoam[${MAX_DROPS}];  // 1 = lays foam instead of moving the water
+  uniform float uDamp;
+  uniform float uFoamKeep;
+  uniform float uFoamSpread;
+  ${shapes}
+  varying vec2 vUv;
+  void main() {
+    vec4 c = texture2D(uPrev, vUv);
+    vec4 avg = 0.25 * (
+      texture2D(uPrev, vUv + vec2(uTexel.x, 0.0)) + texture2D(uPrev, vUv - vec2(uTexel.x, 0.0)) +
+      texture2D(uPrev, vUv + vec2(0.0, uTexel.y)) + texture2D(uPrev, vUv - vec2(0.0, uTexel.y)));
+    float v = (c.g + (avg.r - c.r) * 2.0) * uDamp;
+    float h = c.r + v;
+    float foam = mix(c.b, avg.b, uFoamSpread) * uFoamKeep;
+    vec2 p = uBox.xy + (vUv * 2.0 - 1.0) * uBox.zw;
+    for (int i = 0; i < ${MAX_DROPS}; i++) {
+      vec4 d = uDrops[i];
+      float k = max(0.0, 1.0 - length(p - d.xy) / d.z);
+      float add = d.w * (0.5 - 0.5 * cos(k * 3.14159));
+      if (uDropFoam[i] > 0.5) foam += add; else h += add;
+    }
+    if (sdRoundRect(p - uBox.xy, uOpening.xy, uOpening.z) > 0.0) { h = 0.0; v = 0.0; foam = 0.0; }
+    gl_FragColor = vec4(h, v, min(foam, 2.0), 1.0);
+  }
+`;
+
+/** GPU heightfield, ping-ponging between two half-float targets. */
+class RippleSim {
+  private readonly targets: THREE.WebGLRenderTarget[];
+  private current = 0;
+  private readonly scene = new THREE.Scene();
+  private readonly cam = new THREE.Camera();
+  private readonly drops = Array.from({ length: MAX_DROPS }, () => new THREE.Vector4(0, 0, 1, 0));
+  private readonly dropFoam = new Array<number>(MAX_DROPS).fill(0);
+  private readonly material: THREE.ShaderMaterial;
+
+  constructor(private readonly renderer: THREE.WebGLRenderer, shared: Record<string, THREE.IUniform>) {
+    const make = () => new THREE.WebGLRenderTarget(WATER.resX, WATER.resY, {
+      type: THREE.HalfFloatType, format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false,
+    });
+    this.targets = [make(), make()];
+    this.material = new THREE.ShaderMaterial({
+      vertexShader: simVertex,
+      fragmentShader: simFragment,
+      uniforms: {
+        ...shared,
+        uPrev: { value: null },
+        uDrops: { value: this.drops },
+        uDropFoam: { value: this.dropFoam },
+        uDamp: { value: WATER.damping },
+        uFoamKeep: { value: WATER.trailKeep },
+        uFoamSpread: { value: WATER.trailSpread },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material));
+    this.clear();
+  }
+
+  get texture() { return this.targets[this.current].texture; }
+
+  /** Advance the water `steps` times, pushing it with the drops on the first step only. */
+  step(drops: readonly Drop[], steps: number) {
+    this.drops.forEach((d, i) => {
+      const src = drops[i];
+      if (src) d.set(src.x, src.y, src.radius, src.amount); else d.set(0, 0, 1, 0);
+      this.dropFoam[i] = src?.foam ? 1 : 0;
+    });
+    const prevTarget = this.renderer.getRenderTarget();
+    for (let i = 0; i < steps; i++) {
+      if (i === 1) for (const d of this.drops) d.w = 0;
+      this.material.uniforms.uPrev.value = this.texture;
+      this.current = 1 - this.current;
+      this.renderer.setRenderTarget(this.targets[this.current]);
+      this.renderer.render(this.scene, this.cam);
+    }
+    this.renderer.setRenderTarget(prevTarget);
+  }
+
+  /** Largest |height| anywhere, read back from the GPU (slow: tests only). */
+  peak(): number {
+    const buf = new Uint16Array(WATER.resX * WATER.resY * 4);
+    this.renderer.readRenderTargetPixels(this.targets[this.current], 0, 0, WATER.resX, WATER.resY, buf);
+    let peak = 0;
+    for (let i = 0; i < buf.length; i += 4) peak = Math.max(peak, Math.abs(THREE.DataUtils.fromHalfFloat(buf[i])));
+    return peak;
+  }
+
+  clear() {
+    const prev = this.renderer.getRenderTarget();
+    const col = this.renderer.getClearColor(new THREE.Color());
+    const alpha = this.renderer.getClearAlpha();
+    this.renderer.setClearColor(0x000000, 0);
+    for (const t of this.targets) { this.renderer.setRenderTarget(t); this.renderer.clear(); }
+    this.renderer.setRenderTarget(prev);
+    this.renderer.setClearColor(col, alpha);
+  }
+}
+
+/** Can this browser draw into half-float textures? (WebGL2 needs one of these extensions.) */
+function canRenderHalfFloat(renderer: THREE.WebGLRenderer): boolean {
+  return renderer.extensions.has("EXT_color_buffer_half_float") || renderer.extensions.has("EXT_color_buffer_float");
+}
+
+export class Water {
+  readonly mesh: THREE.Mesh;
+  private readonly uniforms: Record<string, THREE.IUniform>;
+  /** Missing where the GPU can't run it: the water then stays flat, with its foam. */
+  private readonly sim?: RippleSim;
+  private readonly flat = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  private time = 0;
+  /** Pushes gathered since the last simulation step (a frame can be shorter than a step). */
+  private readonly pending = new Map<DropKind, Drop>();
+
+  /** `ripples: false` keeps the water flat (with its foam): for slow GPUs, and long play tests that don't look at the water. */
+  constructor(renderer: THREE.WebGLRenderer, b: (x: number, y: number, z: number) => THREE.Vector3, z: number, ripples = true) {
+    const shared = {
+      uBox: { value: new THREE.Vector4(WATER_BOX.cx, WATER_BOX.cy, WATER_BOX.hx, WATER_BOX.hy) },
+      uOpening: { value: new THREE.Vector3(OPENING.hx, OPENING.hy, OPENING.r) },
+      uTexel: { value: new THREE.Vector2(1 / WATER.resX, 1 / WATER.resY) },
+    };
+    if (!ripples) { /* flat water */ }
+    else if (canRenderHalfFloat(renderer)) this.sim = new RippleSim(renderer, shared);
+    else console.warn("Water ripples are off: this browser can't render to half-float textures.");
+    this.flat.needsUpdate = true;
+    const sun = sunDirection(); // three.js world: Blender xy is (x, -z)
+    const water = new THREE.Color(PALETTE.water);
+    this.uniforms = {
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
+      ...shared,
+      uColor: { value: water },
+      uDeep: { value: water.clone().multiply(new THREE.Color(0.78, 0.86, 0.95)) },
+      uFoam: { value: new THREE.Color(PALETTE.bubble) },
+      uSunColor: { value: new THREE.Color(1.0, 0.97, 0.9) },
+      uAmbient: { value: AMBIENT },
+      uSun: { value: SUN },
+      uSunDir: { value: new THREE.Vector2(sun.x, -sun.z).normalize() },
+      uHeight: { value: this.sim?.texture ?? this.flat },
+      uHeightScale: { value: WATER.heightScale },
+      uTime: { value: 0 },
+      uDuck: { value: new THREE.Vector3() },
+      uFoamCrest: { value: WATER.foamCrest },
+    };
+    // The surface moves only millimetres and its shading reads the simulation per pixel, so a mesh at
+    // a quarter of the grid looks the same and draws faster. Flat water needs no vertices to move.
+    const segs = this.sim ? [WATER.resX / 4, WATER.resY / 4] : [1, 1];
+    const geo = new THREE.PlaneGeometry(WATER_BOX.hx * 2, WATER_BOX.hy * 2, segs[0], segs[1]);
+    this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      name: "water",
+      vertexShader: surfaceVertex,
+      fragmentShader: surfaceFragment,
+      uniforms: this.uniforms,
+      lights: true,
+    }));
+    this.mesh.rotation.x = -Math.PI / 2; // plane xy -> Blender xy
+    this.mesh.position.copy(b(WATER_BOX.cx, WATER_BOX.cy, z));
+    this.mesh.receiveShadow = true;
+  }
+
+  /** Advance one frame of `dt` seconds. With dt = 0 it only refreshes what is drawn. */
+  update(t: number, dt: number, w: WaterInput) {
+    this.uniforms.uTime.value = t;
+    this.uniforms.uDuck.value.set(w.pos.x, w.pos.y, w.heading);
+    if (!this.sim || !(dt > 0)) return;
+    for (const d of waterDrops(w, dt)) {
+      const p = this.pending.get(d.kind);
+      if (p) { p.x = d.x; p.y = d.y; p.amount += d.amount; } else this.pending.set(d.kind, d);
+    }
+    const before = Math.floor(this.time * WATER.stepsPerSecond);
+    this.time += dt;
+    const steps = Math.min(WATER.maxStepsPerFrame, Math.floor(this.time * WATER.stepsPerSecond) - before);
+    if (steps <= 0) return;
+    this.sim.step(KINDS.flatMap((k) => this.pending.get(k) ?? []), steps);
+    this.pending.clear();
+    this.uniforms.uHeight.value = this.sim.texture;
+  }
+
+  /** Largest wave height anywhere (simulation units), read back from the GPU: for tests. */
+  peak() { return this.sim?.peak() ?? 0; }
+  reset() { this.sim?.clear(); this.pending.clear(); }
+}

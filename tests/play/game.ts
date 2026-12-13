@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 export interface State {
   x: number; y: number; vx: number; vy: number; speed: number;
-  heading: number; squeak: number; paddle: number; bump: number; turnRate: number; still: boolean; pitch: number; height: number; ripples: number; t: number; keys: string[]; frame: number;
+  heading: number; squeak: number; paddle: number; bump: number; turnRate: number; still: boolean; pitch: number; height: number; t: number; keys: string[]; frame: number;
 }
 export interface CameraView { focusX: number; focusY: number; leadX: number; leadY: number; duckScreenX: number; duckScreenY: number }
 export interface Bounds { minX: number; maxX: number; minY: number; maxY: number; z: number }
@@ -37,9 +37,24 @@ export class Game {
   edgePad(): Promise<number> { return this.page.evaluate(() => (window as any).__game.edgePad); }
   modelHeading(): Promise<number> { return this.page.evaluate(() => (window as any).__game.modelHeading()); }
   camera(): Promise<CameraView> { return this.page.evaluate(() => (window as any).__game.camera()); }
+  /** Largest wave height anywhere in the tub (simulation units; 0 = flat calm). */
+  waterPeak(): Promise<number> { return this.page.evaluate(() => (window as any).__game.waterPeak()); }
   forward(): Promise<{ x: number; y: number }> { return this.page.evaluate(() => (window as any).__game.forward); }
   teleport(x: number, y: number, heading?: number): Promise<State> {
     return this.page.evaluate(([x, y, h]) => (window as any).__game.teleport(x, y, h), [x, y, heading] as const);
+  }
+
+  /**
+   * A quick finger tap: down and up in one go. Sent together because the game times taps with the
+   * events' real timestamps, and two separate round trips can take over the tap limit on a busy machine.
+   */
+  tapFinger(id: number, x: number, y: number) {
+    return this.page.evaluate(([id, x, y]) => {
+      const target = document.elementFromPoint(x, y) ?? document.body;
+      for (const type of ["pointerdown", "pointerup"]) {
+        target.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: "touch", clientX: x, clientY: y, bubbles: true, isPrimary: id === 1 }));
+      }
+    }, [id, x, y] as const);
   }
 
   /** Send a touch pointer event to the page, as a finger would (Playwright's touchscreen can only tap). */
@@ -52,8 +67,11 @@ export class Game {
     }, [type, id, x, y] as const);
   }
 
-  /** Advance the game. When recording, keeps a video frame every 1/30 s of game time. */
-  async step(frames: number, dt?: number): Promise<State> {
+  /**
+   * Advance the game. When recording, keeps a video frame every 1/30 s of game time.
+   * `draw: false` skips drawing the last frame, for long runs that only check the duck's state.
+   */
+  async step(frames: number, dt?: number, draw = true): Promise<State> {
     let s: State | undefined;
     // Film in batches inside the page: one round trip per second of game time, not per frame
     while (dt === undefined && this.capturing && frames > 0) {
@@ -65,20 +83,20 @@ export class Game {
       s = res.state;
       frames -= n;
     }
-    if (frames > 0 || !s) s = await this.page.evaluate(([n, d]) => (window as any).__game.step(n, d), [frames, dt] as const);
+    if (frames > 0 || !s) s = await this.page.evaluate(([n, d, w]) => (window as any).__game.step(n, d, w), [frames, dt, draw] as const);
     return s!;
   }
 
-  seconds(s: number) { return this.step(Math.round(s * 60)); }
+  seconds(s: number, draw = true) { return this.step(Math.round(s * 60), undefined, draw); }
 
   /** Run a little script of held keys and taps. */
-  async play(moves: Move[]): Promise<State> {
+  async play(moves: Move[], { draw = true } = {}): Promise<State> {
     let s = await this.state();
     for (const m of moves) {
       for (const k of m.hold ?? []) await this.page.keyboard.down(k);
       if (m.tap) await this.page.keyboard.press(m.tap);
       if (m.click) await this.page.mouse.click(480, 270);
-      s = await this.seconds(m.seconds);
+      s = await this.seconds(m.seconds, draw);
       for (const k of m.hold ?? []) await this.page.keyboard.up(k);
     }
     return s;
@@ -105,9 +123,16 @@ export class Game {
   }
 }
 
-export const test = base.extend<{ game: Game; query: string }>({
+export const test = base.extend<{ game: Game; query: string; ripples: boolean }>({
   query: ["", { option: true }],
-  game: async ({ page, query }, use, info) => {
+  /**
+   * Run the water's ripple simulation? Off by default: in software WebGL it costs seconds per test,
+   * and most tests only check the duck. Tests that look at the water (water, showcase clips,
+   * approved pictures) turn it on.
+   */
+  ripples: [false, { option: true }],
+  game: async ({ page, query, ripples }, use, info) => {
+    if (!ripples) query = [query, "water=flat"].filter(Boolean).join("&");
     const errors: string[] = [];
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     page.on("pageerror", (e) => errors.push(e.message));

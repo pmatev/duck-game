@@ -128,7 +128,7 @@ export function buildBathroom(scene: THREE.Scene, b: ToThree): void {
   scene.add(tub);
   const under = (TUB.water - 0.3 - TUB.base) / 2; // stops short of the water so the two never fight
   box([0, 0, TUB.base + under], [holeX + 0.08, holeY + 0.08, under], C("tubIn")); // fills the base under the water
-  box([0, 0, TUB_WATER.z - 0.02], [holeX + 0.06, holeY + 0.06, 0.02], F("water"));
+  // The water surface itself is drawn by water.ts
   const footX = TUB.length / 2 - 0.12 * M, footY = TUB.width / 2 - 0.06 * M;
   for (const fx of [-footX, footX]) for (const fy of [-footY, footY]) sphere([fx, fy, TUB.base * 0.8], [0.5, 0.5, 0.4], C("feet"), 16);
   // A 9 x 6 cm bar of soap on the rim at the tap end
