@@ -63,6 +63,9 @@ function draw() {
   renderer.render(scene, camera);
 }
 let water: Water | undefined;
+/** Surfing: extra forward lean (degrees), and how much further ahead the camera may look (x the usual cap). */
+const SURF_LEAN = 6;
+const SURF_REACH = 1.6;
 /** Every NPC in the scene; each is animated once per frame. */
 const npcs: Npc[] = [];
 /** &anim=twos holds each drawing for two frames at 24 fps (12 a second), like stop-motion. */
@@ -318,6 +321,8 @@ function setupBath(): THREE.Camera {
   const rollAxis = new THREE.Vector3();
   const rollQ = new THREE.Quaternion();
   let lastBump = 0, lastSqueak = 0;
+  /** 0..1, eases in while surfing: leans the duck down the face and lets the camera look further ahead. */
+  let riding = 0;
   update = (dt) => {
     pad.poll();
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
@@ -326,6 +331,7 @@ function setupBath(): THREE.Camera {
     fm.step(dt, { x: s.pos.x, y: s.pos.y, vx: s.vel.x, vy: s.vel.y }, (x, y) => wv.flowAt(x, y));
     foamView.update();
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
+    riding += ((s.surfing ? 1 : 0) - riding) * (1 - Math.exp(-dt / 0.2));
     // When the duck stops pushing its run-up's bow wave, that water rolls on ahead as a big wave
     if (s.release > 0) wv.launch(s.pos.x, s.pos.y, s.releaseHeading, s.release);
     wv.update(dt);
@@ -342,7 +348,7 @@ function setupBath(): THREE.Camera {
     fl.update(dt, through, heading, bump, squeak, s.isStill);
     w.update(t, dt, {
       pos: s.pos, vel: through, heading, heaveVel: fl.heaveVel,
-      bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6, runUp: s.runUp,
+      bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6, runUp: Math.max(s.runUp, riding), // spray at the beak while surfing
     });
     if (squeak > lastSqueak + 1e-6) for (const npc of npcs) npc.play("notice", 0.15);
     w.showSwell(wv);
@@ -355,7 +361,7 @@ function setupBath(): THREE.Camera {
       eyes: sq > 0.3 ? "happy" : "open",
       head_pitch: -10 * sq + Math.sin(t * 1.3) * 3 * alive,
       tail_lift: 12 * sq + paddle * 10 * Math.sin(t * 14),
-      lean: Math.min(5, speed * 2.5) + 4 * s.runUp + fl.pitch + fl.wavePitch, // leans in harder on a run-up
+      lean: Math.min(5, speed * 2.5) + 4 * s.runUp + SURF_LEAN * riding + fl.pitch + fl.wavePitch, // leans in harder on a run-up
       wing_flap: 22 * sq,
     });
     duck.object.position.copy(b(s.pos.x, s.pos.y, TUB_WATER.z - 0.06 + fl.height));
@@ -364,7 +370,7 @@ function setupBath(): THREE.Camera {
     const roll = -THREE.MathUtils.clamp(turnRate * speed * 0.05, -0.18, 0.18) + Math.sin(t * 1.7) * 0.04 * alive + THREE.MathUtils.degToRad(fl.waveRoll);
     rollAxis.copy(b(Math.cos(heading), Math.sin(heading), 0));
     duck.object.quaternion.premultiply(rollQ.setFromAxisAngle(rollAxis, roll)); // after setPose's turn
-    f.update(dt, s.pos, s.vel);
+    f.update(dt, s.pos, s.vel, 1 + (SURF_REACH - 1) * riding);
     placeCamera(f.focus);
   };
   return cam;

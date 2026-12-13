@@ -61,6 +61,18 @@ test.describe("showcase", () => {
     ]);
   });
 
+  test("let the bow wave go, turn as it comes back, and surf it home", async ({ game }) => {
+    const right = await game.keysToward(1, 0), left = await game.keysToward(-1, 0);
+    await game.teleport(-6, 0, 0);
+    await game.play([
+      { seconds: 0.4 },
+      { hold: right, seconds: 3.5 }, // flat out, heaping a bow wave
+      { seconds: 4.0 }, // let go: the wave rolls to the end and bounces back
+      { hold: left, seconds: 1.2 }, // turn and paddle as it comes: it catches the duck
+      { seconds: 2.5 }, // hands off, still riding
+    ]);
+  });
+
   test("paddle, stop dead, freeze, then turn round", async ({ game }) => {
     await game.play([
       { seconds: 0.5 },

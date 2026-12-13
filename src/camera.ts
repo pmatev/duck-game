@@ -44,13 +44,14 @@ export class FollowCam {
     this.focus = start.clone();
   }
 
-  update(dt: number, pos: THREE.Vector2, vel: THREE.Vector2) {
+  /** `reach` scales the look-ahead cap: above 1 to see further ahead (when surfing). */
+  update(dt: number, pos: THREE.Vector2, vel: THREE.Vector2, reach = 1) {
     if (!(dt > 0)) return;
     const t = this.tuning;
 
     // Look-ahead eases toward where the duck is heading, capped so the duck never leaves the frame
     this.tmp.copy(vel).multiplyScalar(t.leadTime);
-    if (this.tmp.length() > t.maxLead) this.tmp.setLength(t.maxLead);
+    if (this.tmp.length() > t.maxLead * reach) this.tmp.setLength(t.maxLead * reach);
     this.lead.lerp(this.tmp, 1 - Math.exp(-dt / t.leadEase));
 
     // Dead zone: only chase the part of the goal that lies outside the circle around the focus

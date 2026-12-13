@@ -23,6 +23,8 @@ export interface DuckState {
   /** The water's flow under the duck (units/s): big waves and currents carry it along. */
   flowX: number;
   flowY: number;
+  /** True while the duck is riding a big wave's front face (see TUNING.surf*). */
+  surfing: boolean;
   t: number;
   keys: string[];
   stickX: number;
@@ -69,6 +71,26 @@ export const TUNING = {
   runUpGrace: 0.2,
   /** Softest hit on a side (0..1 of top speed into it) that lets the bow wave go; grazes keep it. */
   runUpHit: 0.25,
+  /**
+   * Surfing. Catch: paddling on a wave's front face at least surfCatch units high, facing within surfAngle
+   * degrees of the way it rolls, moving that way at surfSpeedMin of top speed or more (forgiving, so a
+   * child who turns and paddles with the wave gets it). Then the wave carries the
+   * duck at surfSpeed (the wave's own speed, WAVES.speed), nudged faster when it rides up near the crest
+   * and slower when it slips down the face so it stays seated about surfSeat high. Steering across the face
+   * turns at surfTurn of the usual rate. It drops off when the wave is under surfDrop high, when it turns
+   * more than 90 degrees from the wave, after surfGrace seconds on the back, or when it hits a side.
+   */
+  surfCatch: 0.12,
+  surfAngle: 45,
+  surfSpeedMin: 0,
+  surfSpeed: 3,
+  surfSeat: 0.25,
+  surfHold: 4,
+  surfDrop: 0.06,
+  surfTurn: 0.5,
+  surfGrace: 0.2,
+  /** Slowest flow (units/s) that still tells which way a wave is rolling. */
+  surfFlow: 0.1,
 };
 /** Stick tilts shorter than this (0..1) are ignored. */
 export const STICK_DEAD_ZONE = 0.15;
@@ -106,6 +128,14 @@ export class DuckSim {
   releaseHeading = 0;
   /** Seconds since the duck was last paddling flat out. */
   private offPace = 0;
+  /** True while riding a big wave (see TUNING.surf*). */
+  surfing = false;
+  /** True for the one step in which the duck caught a wave. */
+  caught = false;
+  /** Seconds the surfing duck has spent behind the crest. */
+  private onBack = 0;
+  /** Seconds before the duck can catch a wave again after a side ended its ride. */
+  private surfBlocked = 0;
   /** Seconds since the duck stopped paddling and came to rest on the water (drifting with it still counts). */
   stillFor = 0;
   private strokePhase = 0;
@@ -148,7 +178,7 @@ export class DuckSim {
    * Advance `dt` seconds. `flow` is the water's movement under the duck (units/s): drag and the keel act
    * on the duck's speed through the water, so when it stops paddling it drifts along with the water.
    */
-  step(dt: number, flow?: { flowX: number; flowY: number }) {
+  step(dt: number, flow?: { flowX: number; flowY: number; height?: number; slopeX?: number; slopeY?: number }) {
     dt = Math.min(Math.max(dt, 0), MAX_DT);
     const prevFlow = this.flow.clone();
     this.flow.set(flow?.flowX ?? 0, flow?.flowY ?? 0);
@@ -174,7 +204,8 @@ export class DuckSim {
       // Turn toward the pressed direction: quick on the spot, wider arcs at speed
       const target = Math.atan2(wish.y, wish.x);
       const d = Math.atan2(Math.sin(target - this.heading), Math.cos(target - this.heading));
-      const maxTurn = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(TUNING.turnStill, TUNING.turnFast, Math.min(1, speed / TUNING.topSpeed))) * dt;
+      const maxTurn = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(TUNING.turnStill, TUNING.turnFast, Math.min(1, speed / TUNING.topSpeed)))
+        * (this.surfing ? TUNING.surfTurn : 1) * dt;
       this.heading += THREE.MathUtils.clamp(d * Math.min(1, 10 * dt), -maxTurn, maxTurn);
       fwd.set(Math.cos(this.heading), Math.sin(this.heading));
       // Paddle the way the beak points; little thrust until roughly facing the right way
@@ -200,12 +231,13 @@ export class DuckSim {
     const through = this.vel.clone().sub(this.flow);
     const side = through.addScaledVector(fwd, -through.dot(fwd));
     this.vel.addScaledVector(side, -(1 - Math.exp(-TUNING.keel * dt)));
+    this.surf(dt, fwd, wish.lengthSq() > 0, flow?.height ?? 0, flow?.slopeX ?? 0, flow?.slopeY ?? 0);
 
     this.heading = Math.atan2(Math.sin(this.heading), Math.cos(this.heading));
     const turned = Math.atan2(Math.sin(this.heading - prevHeading), Math.cos(this.heading - prevHeading));
     this.turnRate = dt > 0 ? turned / dt : 0;
     // Run-up: the bow wave builds while paddling flat out in a straight line, and rolls on ahead when that stops
-    const flatOut = wish.lengthSq() > 0 && this.vel.distanceTo(this.flow) >= TUNING.runUpSpeed * TUNING.topSpeed
+    const flatOut = !this.surfing && wish.lengthSq() > 0 && this.vel.distanceTo(this.flow) >= TUNING.runUpSpeed * TUNING.topSpeed
       && Math.abs(THREE.MathUtils.radToDeg(this.turnRate)) < TUNING.runUpTurn;
     this.release = 0;
     this.offPace = flatOut ? 0 : this.offPace + dt;
@@ -217,6 +249,37 @@ export class DuckSim {
     this.bump = Math.max(0, this.bump - dt * 3);
     this.keepInside();
     this.squeak = Math.max(0, this.squeak - dt * 2.5);
+  }
+
+  /**
+   * Catch, ride and drop off a big wave. The wave rolls the way its water flows; its front face is where
+   * the water gets lower ahead. Riding, the duck goes along the wave at the wave's speed and across it the
+   * way its beak points.
+   */
+  private surf(dt: number, fwd: THREE.Vector2, paddling: boolean, height: number, slopeX: number, slopeY: number) {
+    this.caught = false;
+    const t = TUNING, flowSpeed = this.flow.length();
+    this.surfBlocked = Math.max(0, this.surfBlocked - dt);
+    if (!(flowSpeed >= t.surfFlow)) { this.surfing = false; return; }
+    const dir = this.flow.clone().divideScalar(flowSpeed);
+    const facing = fwd.dot(dir);
+    const front = slopeX * dir.x + slopeY * dir.y < 0;
+    if (!this.surfing) {
+      if (!(this.surfBlocked === 0 && paddling && front && height >= t.surfCatch && facing >= Math.cos(THREE.MathUtils.degToRad(t.surfAngle))
+        && this.vel.dot(dir) >= t.surfSpeedMin * t.topSpeed)) return;
+      this.surfing = this.caught = true;
+      this.onBack = 0;
+      this.runUp = 0; // the water heaped at the beak joins the wave
+      this.squeakNow(); // a happy squeak
+    }
+    this.onBack = front ? 0 : this.onBack + dt;
+    if (height < t.surfDrop || facing < 0 || this.onBack > t.surfGrace) { this.surfing = false; return; }
+    const along = THREE.MathUtils.clamp(t.surfSpeed + t.surfHold * (height - t.surfSeat), 0.7 * t.surfSpeed, 1.15 * t.surfSpeed);
+    const across = fwd.x * -dir.y + fwd.y * dir.x; // sin of the angle from the wave
+    const cross = THREE.MathUtils.clamp((along * across) / Math.max(facing, 1e-3), -0.75 * t.topSpeed, 0.75 * t.topSpeed);
+    this.vel.set(dir.x * along - dir.y * cross, dir.y * along + dir.x * cross);
+    this.resting = false;
+    this.stillFor = 0;
   }
 
   /** Slow the duck's speed through the water by `keep` (0..1); with no flow this simply slows it. */
@@ -259,6 +322,7 @@ export class DuckSim {
   private hitSide(axis: "x" | "y", away: 1 | -1) {
     const into = -away * this.vel[axis];
     // Hitting a side stops the duck and lets its bow wave go. Drifting into it with the water is no bump.
+    if (this.surfing) { this.surfing = false; this.surfBlocked = TUNING.surfGrace * 3; } // a side ends the ride
     if (into > 0 && !this.resting) {
       const hit = Math.min(1, into / TUNING.topSpeed);
       this.bump = Math.max(this.bump, hit);
@@ -276,7 +340,9 @@ export class DuckSim {
     this.stillFor = 0;
     this.resting = false;
     this.flow.set(0, 0);
-    this.runUp = this.release = this.offPace = 0;
+    this.runUp = this.release = this.offPace = this.onBack = 0;
+    this.surfing = this.caught = false;
+    this.surfBlocked = 0;
     this.strokePhase = 0;
     if (headingDeg !== undefined) this.heading = THREE.MathUtils.degToRad(headingDeg);
     this.keepInside();
@@ -286,7 +352,7 @@ export class DuckSim {
     return {
       x: this.pos.x, y: this.pos.y, vx: this.vel.x, vy: this.vel.y, speed: this.vel.length(),
       heading: THREE.MathUtils.radToDeg(this.heading), squeak: this.squeak, paddle: this.paddle,
-      bump: this.bump, turnRate: this.turnRate, still: this.isStill, runUp: this.runUp, flowX: this.flow.x, flowY: this.flow.y, t: this.t, keys: [...this.keys], stickX: this.stick.x, stickY: this.stick.y,
+      bump: this.bump, turnRate: this.turnRate, still: this.isStill, runUp: this.runUp, surfing: this.surfing, flowX: this.flow.x, flowY: this.flow.y, t: this.t, keys: [...this.keys], stickX: this.stick.x, stickY: this.stick.y,
     };
   }
 }
