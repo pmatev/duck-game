@@ -10,7 +10,7 @@ How a character is made:
   - Small details that must stay crisp (eyes, moustache) are added as they are.
 Each fused region keeps its own material, so the game's cel shader still swaps in by name.
 """
-import math, bpy
+import math, bpy, bmesh
 from mathutils import Vector
 
 
@@ -21,6 +21,7 @@ class Sculpt:
         self.regions = {}       # palette key -> [objects to fuse]
         self.crisp = []         # objects added as they are
         self.voxel = 0.004      # remesh detail; smaller characters use a finer one
+        self.smooth = 40        # smoothing after the remesh; less keeps swept shapes' flat sides firmer
 
     # ---- rough forms --------------------------------------------------------------
 
@@ -99,6 +100,74 @@ class Sculpt:
         o.modifiers.new("sub", "SUBSURF").levels = 2
         return self._take(o, key, fuse)
 
+    def sweep(self, key, path, w, h, n=2.5, off=None, fuse=True, segs=28, steps=6, subdiv=1):
+        """Sweep a shaped cross-section along a curved spine: the main tool for bodies and limbs.
+
+        path: spine points (metres), smoothed with a Catmull-Rom curve.
+        w:    half-width at each point, measured sideways (along X; characters are symmetric).
+        h:    half-depth at each point, across the spine in the other direction (front-back for a
+              vertical leg, up-down for a horizontal body).
+        n:    cross-section shape: 2 is an ellipse, 3-4 a rounded square (flat sides, firm edges).
+        off:  shifts each section's centre along the depth direction (e.g. a deep chest hangs low).
+        Ends are closed with a fan, so give the end sections small sizes for a soft tip."""
+        P = [Vector(p) for p in path]
+        k = len(P)
+        off = off or [0.0] * k
+
+        def at(seg, t):
+            p0, p1, p2, p3 = P[max(seg - 1, 0)], P[seg], P[min(seg + 1, k - 1)], P[min(seg + 2, k - 1)]
+            t2, t3 = t * t, t * t * t
+            return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+
+        samples = []  # (position, w, h, off)
+        for seg in range(k - 1):
+            for i in range(steps):
+                t = i / steps
+                lerp = lambda a: a[seg] + (a[seg + 1] - a[seg]) * t
+                samples.append((at(seg, t), lerp(w), lerp(h), lerp(off)))
+        samples.append((P[-1], w[-1], h[-1], off[-1]))
+        side = Vector((1, 0, 0))
+        verts, faces = [], []
+        for i, (c, sw, sh, so) in enumerate(samples):
+            a, b = samples[max(i - 1, 0)][0], samples[min(i + 1, len(samples) - 1)][0]
+            T = (b - a).normalized()
+            X = (side - T * side.dot(T)).normalized()
+            D = T.cross(X).normalized()
+            for j in range(segs):
+                ang = 2 * math.pi * j / segs
+                ca, sa = math.cos(ang), math.sin(ang)
+                x = sw * math.copysign(abs(ca) ** (2 / n), ca)
+                d = sh * math.copysign(abs(sa) ** (2 / n), sa)
+                verts.append(tuple(c + X * x + D * (d + so)))
+        m = len(samples)
+        for i in range(m - 1):
+            for j in range(segs):
+                jj = (j + 1) % segs
+                faces.append((i * segs + j, i * segs + jj, (i + 1) * segs + jj, (i + 1) * segs + j))
+        for i, rev in ((0, True), (m - 1, False)):
+            ctr = len(verts)
+            c, sw, sh, so = samples[i]
+            T = (samples[min(i + 1, m - 1)][0] - samples[max(i - 1, 0)][0]).normalized()
+            X = (side - T * side.dot(T)).normalized()
+            verts.append(tuple(c + T.cross(X).normalized() * so + T * (-0.35 if rev else 0.35) * min(sw, sh)))
+            for j in range(segs):
+                jj = (j + 1) % segs
+                f = (i * segs + j, i * segs + jj, ctr)
+                faces.append(tuple(reversed(f)) if rev else f)
+        me = bpy.data.meshes.new("sweep")
+        me.from_pydata(verts, [], faces)
+        me.validate()
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.to_mesh(me)
+        bm.free()
+        o = bpy.data.objects.new("sweep", me)
+        bpy.context.collection.objects.link(o)
+        if subdiv:
+            o.modifiers.new("sub", "SUBSURF").levels = subdiv
+        return self._take(o, key, fuse)
+
     def ring(self, key, c, major, minor, rot=(0, 0, 0), squash_y=1.0, fuse=True):
         bpy.ops.mesh.primitive_torus_add(major_segments=48, minor_segments=12, major_radius=major, minor_radius=minor, location=c)
         o = bpy.context.object
@@ -124,11 +193,12 @@ class Sculpt:
             bpy.ops.object.join()
         return bpy.context.object
 
-    def fuse(self, key, voxel=None, smooth=40, keep=0.06):
+    def fuse(self, key, voxel=None, smooth=None, keep=0.06):
         """Fuse a region into one surface, then decimate it to a game budget while keeping the
         smooth normals of the dense surface (transferred as custom normals), so the cel
         shader's hard light/shadow edge runs cleanly instead of wobbling over facets."""
         voxel = voxel or self.voxel
+        smooth = self.smooth if smooth is None else smooth
         o = self._join(self.regions[key])
         rm = o.modifiers.new("remesh", "REMESH")
         rm.mode = "VOXEL"
@@ -370,28 +440,38 @@ def biscuit(S):
 
 
 def duchess(S):
-    """Duchess: a slim, upright, sitting cat, 45 cm to the ear tips, tail curling up, bell collar."""
+    """Duchess: a slim, upright, sitting cat, 45 cm to the ear tips, tail curling round, bell collar.
+    Body and limbs are swept shapes (shaped cross-sections along curved spines), not balls."""
     S.voxel = 0.0025
-    S.limb("catCoat", [(0, 0.04, 0.1), (0, -0.02, 0.2), (0, -0.05, 0.31)], [0.115, 0.09, 0.065])                 # body
-    S.limb("catCoat", [(0, -0.03, 0.3), (0, -0.045, 0.37), (0, -0.045, 0.4)], [0.062, 0.055, 0.05])             # neck, up into the head
+    S.smooth = 20
+    # Torso: a pear from the side, wide and deep at the rump, narrowing up through the chest into the neck
+    S.sweep("catCoat", [(0, 0.12, 0.03), (0, 0.06, 0.12), (0, -0.005, 0.22), (0, -0.04, 0.31), (0, -0.05, 0.4)],
+            w=[0.05, 0.095, 0.075, 0.058, 0.048], h=[0.05, 0.1, 0.075, 0.06, 0.05], n=2.6, off=[0.0, 0.025, 0.0, 0.0, 0.0])
     for s in (-1, 1):
-        # Folded hind leg: a teardrop thigh running from the hip down to a forward knee, then the shin tucked back underneath
-        S.limb("catCoat", [(s * 0.075, 0.075, 0.17), (s * 0.085, 0.03, 0.115), (s * 0.09, -0.035, 0.075)], [0.065, 0.075, 0.042], squash=(0.6, 1.0, 1.0))
-        S.limb("catCoat", [(s * 0.092, -0.035, 0.07), (s * 0.097, 0.04, 0.042), (s * 0.1, 0.075, 0.032)], [0.034, 0.03, 0.027])
-        S.limb("catCoat", [(s * 0.045, -0.08, 0.22), (s * 0.045, -0.1, 0.12), (s * 0.045, -0.105, 0.07)], [0.03, 0.026, 0.024])  # front legs
-        # White socks: wrap the bottom of each leg and run on into the paw, so they read as part of the leg
-        S.limb("catBib", [(s * 0.045, -0.104, 0.085), (s * 0.045, -0.11, 0.035), (s * 0.045, -0.14, 0.02)], [0.026, 0.027, 0.025])
-        # Hind feet: tucked under the haunch, grey, with white toes peeking out at the front
-        S.limb("catCoat", [(s * 0.1, 0.07, 0.035), (s * 0.1, -0.01, 0.024)], [0.03, 0.026])
-        S.limb("catBib", [(s * 0.1, -0.005, 0.024), (s * 0.1, -0.055, 0.02)], [0.027, 0.025])
-    # Tail: grows out of the base of the back, sweeps along the floor, then rises in a soft S with a curl at the tip
-    S.limb("catCoat", [(0, 0.12, 0.07), (0.03, 0.19, 0.045), (0.07, 0.235, 0.09), (0.085, 0.245, 0.2),
-                       (0.065, 0.235, 0.31), (0.025, 0.21, 0.39), (-0.015, 0.185, 0.415), (-0.035, 0.17, 0.4)],
-           [0.032, 0.03, 0.028, 0.026, 0.024, 0.022, 0.02, 0.017])
-    S.blob("catBib", (0, -0.085, 0.24), (0.055, 0.04, 0.1), fuse=False)                                            # white bib
+        # Hind leg, folded: a broad, flat thigh plate on the side of the rump (thin sideways, long front-to-back)
+        S.sweep("catCoat", [(s * 0.075, 0.1, 0.17), (s * 0.088, 0.045, 0.11), (s * 0.093, -0.035, 0.06)],
+                w=[0.03, 0.04, 0.026], h=[0.05, 0.075, 0.03], n=2.4)
+        # Shin running back to the hock, then the foot forward along the floor with white toes
+        S.sweep("catCoat", [(s * 0.094, -0.035, 0.055), (s * 0.098, 0.04, 0.03), (s * 0.1, 0.085, 0.025)], w=[0.026, 0.024, 0.022], h=[0.024, 0.02, 0.018], n=2.6)
+        S.sweep("catCoat", [(s * 0.1, 0.085, 0.022), (s * 0.1, 0.02, 0.02), (s * 0.1, -0.01, 0.02)], w=[0.022, 0.025, 0.026], h=[0.018, 0.018, 0.019], n=2.6)
+        S.sweep("catBib", [(s * 0.1, -0.005, 0.02), (s * 0.1, -0.04, 0.019), (s * 0.1, -0.06, 0.017)], w=[0.027, 0.028, 0.018], h=[0.02, 0.018, 0.01], n=2.6, fuse=False)
+        # Front legs: shoulder, elbow, a straight foreleg; deeper than wide, firm-edged
+        S.sweep("catCoat", [(s * 0.04, -0.045, 0.27), (s * 0.045, -0.075, 0.18), (s * 0.045, -0.095, 0.1), (s * 0.045, -0.1, 0.07)],
+                w=[0.032, 0.026, 0.022, 0.021], h=[0.045, 0.032, 0.024, 0.023], n=2.4)
+        # White sock and paw: up the lower foreleg, then a flat, wide paw on the floor
+        S.sweep("catBib", [(s * 0.045, -0.1, 0.085), (s * 0.045, -0.104, 0.035)], w=[0.024, 0.025], h=[0.026, 0.027], n=2.4, fuse=False)
+        S.sweep("catBib", [(s * 0.045, -0.095, 0.02), (s * 0.045, -0.125, 0.018), (s * 0.045, -0.15, 0.016)], w=[0.026, 0.029, 0.02], h=[0.02, 0.018, 0.01], n=2.6, fuse=False)
+    # Neck into the head
+    S.sweep("catCoat", [(0, -0.035, 0.32), (0, -0.045, 0.37), (0, -0.05, 0.41)], w=[0.05, 0.045, 0.042], h=[0.045, 0.04, 0.04], n=2.4)
+    # Tail: grows from the base of the back, sweeps round on the floor, rises in a soft S and curls at the tip
+    S.sweep("catCoat", [(0, 0.12, 0.05), (0.03, 0.19, 0.035), (0.07, 0.235, 0.08), (0.085, 0.245, 0.2),
+                        (0.065, 0.235, 0.31), (0.025, 0.21, 0.39), (-0.015, 0.185, 0.415), (-0.035, 0.17, 0.4)],
+            w=[0.03, 0.028, 0.026, 0.024, 0.022, 0.02, 0.018, 0.012], h=[0.03, 0.028, 0.026, 0.024, 0.022, 0.02, 0.018, 0.012], n=2.0)
+    # White bib: a thin plate down the front of the chest
+    S.sweep("catBib", [(0, -0.085, 0.33), (0, -0.095, 0.26), (0, -0.08, 0.17)], w=[0.03, 0.048, 0.035], h=[0.012, 0.014, 0.01], n=2.2, off=[-0.0, -0.0, -0.0], fuse=False)
     head_c, head_r = (0, -0.06, 0.42), (0.085, 0.074, 0.072)
     S.blob("catCoat", head_c, head_r, fuse=False, seg=64)
-    S.blob("catBib", (0, -0.118, 0.4), (0.042, 0.026, 0.026), fuse=False)                                          # muzzle
+    S.sweep("catBib", [(0, -0.09, 0.405), (0, -0.12, 0.4), (0, -0.14, 0.398)], w=[0.04, 0.042, 0.03], h=[0.026, 0.025, 0.016], n=2.6, fuse=False)  # muzzle
     S.blob("mat", (0, -0.142, 0.414), (0.01, 0.007, 0.008), fuse=False)                                            # pink nose
     for s in (-1, 1):
         # Ears: flattened front-to-back triangles, leaning out a little, with a pink inside
@@ -399,8 +479,8 @@ def duchess(S):
         S.limb("mat", [(s * 0.047, -0.067, 0.475), (s * 0.057, -0.066, 0.515)], [0.018, 0.002], fuse=False, squash=(1.0, 0.35, 1.0))
         e = on_front(head_c, head_r, s * 0.03, 0.432)
         S.blob("ink", e, (0.016, 0.008, 0.006), fuse=False)                                                        # half-closed lids
-    S.ring("collarRed", (0, -0.06, 0.36), 0.05, 0.01, rot=(75, 0, 0), fuse=False)
-    S.blob("bell", (0, -0.113, 0.335), (0.016, 0.016, 0.016), fuse=False)
+    S.ring("collarRed", (0, -0.045, 0.365), 0.056, 0.01, rot=(75, 0, 0), fuse=False)
+    S.blob("bell", (0, -0.104, 0.338), (0.016, 0.016, 0.016), fuse=False)
 
 
 def bubbles(S):
