@@ -73,6 +73,20 @@ test.describe("showcase", () => {
     ]);
   });
 
+  test("bump the tap on, float down the current, then paddle back up it", async ({ game }) => {
+    const left = await game.keysToward(-1, 0), into = await game.keysToward(0.5, -1), upstream = await game.keysToward(-1, 0);
+    const b = await game.bounds();
+    await game.teleport(b.minX + 3.5, 1.5, 180);
+    await game.play([
+      { seconds: 0.4 },
+      { hold: left, seconds: 1.8 }, // paddle into the red handle: the tap turns on
+      { hold: into, seconds: 1.6 }, // out into the stream
+      { seconds: 4.0 }, // let go: the current carries the duck down the tub, bubbles drifting alongside
+      { hold: upstream, seconds: 3.5 }, // paddle back up against it, slowly
+      { seconds: 0.8 },
+    ]);
+  });
+
   test("paddle, stop dead, freeze, then turn round", async ({ game }) => {
     await game.play([
       { seconds: 0.5 },

@@ -131,8 +131,8 @@ export function buildBathroom(scene: THREE.Scene, b: ToThree): void {
   // The water surface itself is drawn by water.ts
   const footX = TUB.length / 2 - 0.12 * M, footY = TUB.width / 2 - 0.06 * M;
   for (const fx of [-footX, footX]) for (const fy of [-footY, footY]) sphere([fx, fy, TUB.base * 0.8], [0.5, 0.5, 0.4], C("feet"), 16);
-  // A 9 x 6 cm bar of soap on the rim at the tap end
-  box([-(TUB.length / 2 - TUB.rim / 2), 0, TUB.top + 0.15], [0.3, 0.45, 0.15], C("soap"), 0.1, 3);
+  // A 9 x 6 cm bar of soap on the back rim near the tap end (the tap itself is drawn by tapView.ts)
+  box([-(TUB.length / 2 - 0.2 * M), TUB.width / 2 - TUB.rim / 2, TUB.top + 0.15], [0.45, 0.3, 0.15], C("soap"), 0.1, 3);
 
   // --- Props --------------------------------------------------------------------
   // Bath mat (80 x 50 cm) in front of the tub

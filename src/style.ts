@@ -32,6 +32,10 @@ export const PALETTE = {
   pot: "#D98B6A",
   leaf: "#7DB07A",
   sink: "#F6F2EA",
+  /** The bath tap: a pale chrome spout, and red (hot) and blue (cold) handle caps. */
+  chrome: "#CFDDE6",
+  hotTap: "#E8796B",
+  coldTap: "#6FA8DC",
   studio: "#F3E6D6",
   spot: "#EADACB",
   // NPCs (art/scenes/export_npcs.py; look sheets in the NPC visual design doc)
@@ -67,7 +71,7 @@ export type PaletteKey = keyof typeof PALETTE;
 /** Highlight strength per material (0 = no highlight blob). */
 const HIGHLIGHT: Partial<Record<PaletteKey, number>> = {
   duck: 0.7, beak: 0.5, eye: 1.0, bubble: 0.9, tub: 0.5, sink: 0.5,
-  pot: 0.45, leaf: 0.45, soap: 0.5, feet: 0.4, frame: 0.5,
+  pot: 0.45, leaf: 0.45, soap: 0.5, feet: 0.4, frame: 0.5, chrome: 0.9, hotTap: 0.6, coldTap: 0.6,
   ink: 1.0, welly: 0.5, teal: 0.5, bell: 0.8, fish: 0.6, collarRed: 0.4,
 };
 
