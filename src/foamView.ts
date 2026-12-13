@@ -25,7 +25,12 @@ interface Ctx {
   /** Water surface height (Blender z). */
   z: number;
 }
-export interface FoamView { update(): void }
+export interface FoamView {
+  /** Follow the foam simulation (cheap, runs every update). */
+  update(): void;
+  /** Work that only matters for a drawn frame, done just before it is drawn. */
+  beforeRender?(): void;
+}
 
 export function makeFoamView(look: FoamLook, ctx: Ctx): FoamView {
   switch (look) {
@@ -284,6 +289,9 @@ function sudsView(ctx: Ctx): FoamView {
       splatGeo.setDrawRange(0, P.length);
       splatGeo.attributes.position.needsUpdate = true;
       splatGeo.attributes.size.needsUpdate = true;
+    },
+    beforeRender() {
+      // Re-draw the density only for frames that are shown, not every simulation step
       const r = ctx.renderer;
       const prevTarget = r.getRenderTarget();
       const prevAlpha = r.getClearAlpha();

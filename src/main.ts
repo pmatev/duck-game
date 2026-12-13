@@ -14,7 +14,7 @@ import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { FLOAT, Float } from "./float";
 import { GamepadInput, TouchStick } from "./input";
 import { Foam } from "./foam";
-import { FOAM_LOOKS, makeFoamView, type FoamLook } from "./foamView";
+import { FOAM_LOOKS, makeFoamView, type FoamLook, type FoamView } from "./foamView";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "bath";
@@ -42,6 +42,13 @@ let follow: FollowCam | undefined;
 let duckModel: Duck | undefined;
 let float: Float | undefined;
 let foam: Foam | undefined;
+let foamDraw: FoamView | undefined;
+
+/** Draw a frame (the foam may need to prepare its textures first, once per drawn frame rather than per update). */
+function draw() {
+  foamDraw?.beforeRender?.();
+  renderer.render(scene, camera);
+}
 
 if (view === "poses") {
   camera = setupPoseSheet();
@@ -130,7 +137,7 @@ function setupBath(): THREE.Camera {
   // Soap foam: drifts, clumps and merges, and gets pushed out of the duck's way. ?foam= picks the look.
   const fm = (foam = new Foam(TUB_WATER, 7, s.pos));
   const look = (FOAM_LOOKS as readonly string[]).includes(params.get("foam") ?? "") ? params.get("foam") as FoamLook : "suds";
-  const foamView = makeFoamView(look, { scene, renderer, b, foam: fm, z: TUB_WATER.z });
+  const foamView = (foamDraw = makeFoamView(look, { scene, renderer, b, foam: fm, z: TUB_WATER.z }));
   foamView.update();
 
   // Ripple rings on the water, reused from a small pool
@@ -224,7 +231,7 @@ if (params.has("test")) {
     /** Advance n fixed frames (or one frame of a given length) and render the last one. */
     step(n = 1, dt = FIXED_DT) {
       for (let i = 0; i < n; i++) { update(dt); frame++; }
-      renderer.render(scene, camera);
+      draw();
       return game.state();
     },
     /** Advance n frames, grabbing the picture every `every` frames as a JPEG data URL (for play test videos). */
@@ -233,11 +240,11 @@ if (params.has("test")) {
       for (let i = 1; i <= n; i++) {
         update(FIXED_DT); frame++;
         if (i % every === 0) {
-          renderer.render(scene, camera);
+          draw();
           shots.push(renderer.domElement.toDataURL("image/jpeg", 0.85));
         }
       }
-      renderer.render(scene, camera);
+      draw();
       return { state: game.state(), shots };
     },
     state() {
@@ -281,7 +288,7 @@ if (params.has("test")) {
   renderer.setAnimationLoop((now) => {
     timer.update(now);
     update(timer.getDelta());
-    renderer.render(scene, camera);
+    draw();
   });
 }
 (window as unknown as { __ready: boolean }).__ready = true;
