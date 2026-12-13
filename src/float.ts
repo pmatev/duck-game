@@ -26,7 +26,7 @@ export const FLOAT = {
    * The duck rides big waves through a spring (natural frequency rad/s, damping ratio) and turns to
    * their slope over swellTiltFollow seconds, so it rides up and over them rather than snapping.
    */
-  swellFreq: 8,
+  swellFreq: 12,
   swellDamping: 0.8,
   swellTiltFollow: 0.15,
   /**
@@ -84,6 +84,7 @@ export class Float {
 
   update(dt: number, vel: THREE.Vector2, heading: number, bump: number, squeak: number, still: boolean) {
     if (!(dt > 0)) return;
+    dt = Math.min(dt, 0.05); // long gaps (a hidden tab) would fling the springs
     this.t += dt;
     const f = FLOAT;
 

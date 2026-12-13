@@ -123,7 +123,7 @@ export class Waves {
    * `across` the other (`angle` = direction of `along`, radians), with shallow troughs either side
    * holding the same water, so the tub's water level doesn't creep up.
    */
-  splash(x: number, y: number, height: number, along = 1, across = 1, angle = 0) {
+  splash(x: number, y: number, height: number, along = 3, across = 0.6, angle = 0) {
     if (!(height !== 0)) return;
     const { nx, ny, h } = this;
     const c = Math.cos(angle), s = Math.sin(angle);
@@ -201,7 +201,7 @@ export class Waves {
     const left = this.heightAt(x - fy * halfWidth, y + fx * halfWidth), right = this.heightAt(x + fy * halfWidth, y - fx * halfWidth);
     const along = (beak - tail) / (2 * halfLength), side = (left - right) / (2 * halfWidth);
     return {
-      height: (beak + tail + this.heightAt(x, y)) / 3,
+      height: 0.5 * this.heightAt(x, y) + 0.25 * (beak + tail), // centre-weighted, so it sits on a narrow crest
       slopeX: along * fx - side * fy,
       slopeY: along * fy + side * fx,
       ...this.flowAt(x, y),

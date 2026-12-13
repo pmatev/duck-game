@@ -267,4 +267,13 @@ describe("DuckSim feel", () => {
     for (let i = 0; i < 30; i++) { sim.step(1 / 60); released = Math.max(released, sim.release); }
     expect(released).toBe(0);
   });
+
+  it("keeps its run-up when it only grazes a side", () => {
+    const sim = new DuckSim({ minX: -50, maxX: 50, minY: -2, maxY: 2 }, new THREE.Vector2(0, 1), new THREE.Vector2(-40, 2 - EDGE_PAD), 0);
+    sim.keyDown("ArrowRight");
+    let released = 0;
+    for (let i = 0; i < 240; i++) { sim.step(1 / 60); sim.vel.y += 0.02; released = Math.max(released, sim.release); } // drifting into the long side
+    expect(released).toBe(0);
+    expect(sim.runUp).toBe(1);
+  });
 });

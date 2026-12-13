@@ -67,6 +67,8 @@ export const TUNING = {
   runUpMin: 0.15,
   /** Seconds the run-up survives a dip (a slow paddle stroke, a wobble) before the bow wave is let go. */
   runUpGrace: 0.2,
+  /** Softest hit on a side (0..1 of top speed into it) that lets the bow wave go; grazes keep it. */
+  runUpHit: 0.25,
 };
 /** Stick tilts shorter than this (0..1) are ignored. */
 export const STICK_DEAD_ZONE = 0.15;
@@ -208,7 +210,8 @@ export class DuckSim {
     this.release = 0;
     this.offPace = flatOut ? 0 : this.offPace + dt;
     if (flatOut) this.runUp = Math.min(1, this.runUp + dt / TUNING.runUpTime);
-    else if (this.offPace > TUNING.runUpGrace || wish.lengthSq() === 0) this.letGoOfBowWave();
+    else if (this.offPace > TUNING.runUpGrace || wish.lengthSq() === 0
+      || Math.abs(THREE.MathUtils.radToDeg(this.turnRate)) > 2 * TUNING.runUpTurn) this.letGoOfBowWave();
     this.cushionSides(dt);
     this.pos.addScaledVector(this.vel, dt);
     this.bump = Math.max(0, this.bump - dt * 3);
@@ -235,7 +238,8 @@ export class DuckSim {
 
   /** The water heaped at the beak keeps moving when the duck stops pushing it (or fizzles out if small). */
   private letGoOfBowWave() {
-    if (this.runUp >= TUNING.runUpMin) { this.release = this.runUp; this.releaseHeading = Math.atan2(this.vel.y - this.flow.y, this.vel.x - this.flow.x); }
+    // It rolls on the way the duck was heading (a run-up is a straight line, so the beak points along it)
+    if (this.runUp >= TUNING.runUpMin) { this.release = this.runUp; this.releaseHeading = this.heading; }
     this.runUp = 0;
   }
 
@@ -256,8 +260,9 @@ export class DuckSim {
     const into = -away * this.vel[axis];
     // Hitting a side stops the duck and lets its bow wave go. Drifting into it with the water is no bump.
     if (into > 0 && !this.resting) {
-      this.bump = Math.max(this.bump, Math.min(1, into / TUNING.topSpeed));
-      if (this.release === 0) this.letGoOfBowWave();
+      const hit = Math.min(1, into / TUNING.topSpeed);
+      this.bump = Math.max(this.bump, hit);
+      if (hit >= TUNING.runUpHit && this.release === 0) this.letGoOfBowWave();
     }
     this.vel[axis] = away * Math.abs(this.vel[axis]) * TUNING.bounce;
   }
