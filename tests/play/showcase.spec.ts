@@ -1,7 +1,7 @@
 /** Short clips of normal play for a human to watch after each change (recorded with PLAYTEST_VIDEO=1). */
 import { test } from "./game";
 
-test.use({ viewport: { width: 1280, height: 720 } });
+test.use({ viewport: { width: 1280, height: 720 }, ripples: true });
 
 test.describe("showcase", () => {
   test("a lap of the tub", async ({ game }) => {
@@ -55,7 +55,7 @@ test.describe("showcase", () => {
 });
 
 test.describe("showcase on a phone", () => {
-  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, ripples: true });
   test("drag to paddle, tap to squeak", async ({ game }) => {
     await game.seconds(0.5);
     // Drag left, then curl round to the right, lift, and tap twice
@@ -65,8 +65,7 @@ test.describe("showcase on a phone", () => {
     await game.finger("pointerup", 1, 260, 600);
     await game.seconds(1);
     for (let i = 0; i < 2; i++) {
-      await game.finger("pointerdown", 2, 200, 300);
-      await game.finger("pointerup", 2, 200, 300);
+      await game.tapFinger(2, 200, 300);
       await game.seconds(0.6);
     }
     await game.seconds(0.8);
