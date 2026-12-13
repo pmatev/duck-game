@@ -8,7 +8,7 @@
 import * as THREE from "three";
 import { Duck } from "./duck";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
-import { CHAMBER, DAMS, OUTFALL, PIPES, PLUGHOLE, PipesLevel, type Pipe } from "./pipes";
+import { CHAMBER, DAMS, LEDGE, OUTFALL, PIPES, PLUGHOLE, PipesLevel, type Pipe } from "./pipes";
 import { GamepadInput, TouchStick } from "./input";
 import { PALETTE } from "./style";
 
@@ -194,8 +194,8 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   const room = new THREE.Mesh(new THREE.BoxGeometry(cw, c.wall + 2, cd), new THREE.MeshLambertMaterial({ color: COLOURS.brick, side: THREE.BackSide }));
   room.position.copy(b((c.minX + c.maxX) / 2, (c.minY + c.maxY) / 2, c.z + (c.wall - 2) / 2));
   scene.add(room);
-  const hole = (x: number, y: number, z: number, normal: THREE.Vector3) => {
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(PIPES.radius * 0.9, 24), new THREE.MeshBasicMaterial({ color: "#14232A" }));
+  const hole = (x: number, y: number, z: number, normal: THREE.Vector3, r = PIPES.radius * 0.9) => {
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ color: "#14232A" }));
     disc.position.copy(b(x, y, z)).add(normal.clone().multiplyScalar(0.02));
     disc.lookAt(disc.position.clone().add(normal));
     scene.add(disc);
@@ -203,12 +203,20 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   const spoutEnd = level.pipes[level.pipeIndex("spout")].samples.at(-1)!;
   hole(c.minX, spoutEnd.pos.y, spoutEnd.pos.z - 0.6, new THREE.Vector3(1, 0, 0));
   hole(c.maxX, OUTFALL.y, c.z + 0.6, new THREE.Vector3(-1, 0, 0));
+  // The high ledge: a brick shelf along the south wall, above the gutter sock
+  {
+    const L = LEDGE, thick = 0.3;
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(L.maxX - L.minX, thick, L.maxY - L.minY), new THREE.MeshLambertMaterial({ color: new THREE.Color(COLOURS.brick).multiplyScalar(1.15) }));
+    shelf.position.copy(b((L.minX + L.maxX) / 2, (L.minY + L.maxY) / 2, L.z - thick / 2));
+    scene.add(shelf);
+  }
   // The loose sock: floats on the chamber water until it's pushed into the outfall's mouth
   const looseSock = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 0.8, 4, 12), new THREE.MeshLambertMaterial({ color: COLOURS.sock }));
   scene.add(looseSock);
   const socks = DAMS.map((d) => {
     const into = d.away > 0 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 0, 1); // Blender +y is three -z
-    if (!level.pipes.some((p) => p.spec.name === d.name)) hole(d.x, d.y, c.z + 0.6, into); // a stub, until it leads somewhere
+    // A stub, until it leads somewhere (the gutter's downpipe is narrower, tucked under the high ledge)
+    if (!level.pipes.some((p) => p.spec.name === d.name)) hole(d.x, d.y, c.z + 0.5, into, d.name === "gutter" ? 0.85 : PIPES.radius * 0.9);
     const sock = new THREE.Mesh(new THREE.CapsuleGeometry(0.6, 1.1, 4, 12), new THREE.MeshLambertMaterial({ color: COLOURS.sock }));
     sock.rotation.z = Math.PI / 2;
     sock.position.copy(b(d.x, d.y, c.z + 0.5)).add(into.clone().multiplyScalar(0.25));
@@ -409,7 +417,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     duck.setPose({
       squash: 1 - 0.18 * sq + 0.03 * Math.sin(t * 2.1),
       beak_open: 26 * sq + (flying ? 20 : 0),
-      eyes: flying ? "wide" : surfing || sq > 0.3 ? "happy" : "open",
+      eyes: flying ? "wide" : surfing || sq > 0.3 || level.mode === "ledge" ? "happy" : "open",
       head_pitch: -10 * sq,
       tail_lift: 12 * sq + (surfing ? 15 : 0),
       lean: surfing ? 8 : 3,

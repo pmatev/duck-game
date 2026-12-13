@@ -2,12 +2,12 @@
 import { expect, test, type Game } from "./game";
 
 interface PipesState {
-  mode: "fall" | "pipe" | "air" | "chamber" | "daylight"; pipe: string; s: number; speed: number; water: number; angle: number;
+  mode: "fall" | "pipe" | "air" | "chamber" | "ledge" | "daylight"; pipe: string; s: number; speed: number; water: number; angle: number;
   surfing: boolean; waiting: boolean; level: number; x: number; y: number; z: number; chamberPeak: number;
   dams: { name: string; popped: boolean }[]; landings: number; exits: number; t: number; spinRate: number; fallHeight: number;
   flood: number; sock: { x: number; y: number; plugged: boolean }; washerReached: boolean; facing: number;
   setCatches: number; setLive: boolean; setSurfed: boolean;
-  kitchenReached: boolean; lifting: boolean; peeking: boolean; echo: string[];
+  kitchenReached: boolean; lifting: boolean; peeking: boolean; echo: string[]; monsterWave: boolean;
 }
 
 const state = (game: Game) => game.page.evaluate(() => (window as any).__game.state()) as Promise<PipesState>;
@@ -162,6 +162,41 @@ test.describe("pipes: the kitchen pipe", () => {
   });
 });
 
+/** Steer by state: every 3 frames, hold whatever keys `decide` picks for the current state. */
+async function drive(game: Game, seconds: number, decide: (s: PipesState) => string[]) {
+  let held: string[] = [];
+  let s = await state(game);
+  for (let i = 0; i < seconds * 20; i++) {
+    const keys = decide(s);
+    for (const k of held) if (!keys.includes(k)) await game.page.keyboard.up(k);
+    for (const k of keys) if (!held.includes(k)) await game.page.keyboard.down(k);
+    held = keys;
+    await game.step(3);
+    s = await state(game);
+  }
+  for (const k of held) await game.page.keyboard.up(k);
+  return s;
+}
+
+/** Bump out the kitchen sock, surf its wave south into the gutter sock: the stacked burst throws the duck onto the ledge. */
+const monsterRun = (game: Game) => {
+  let popped = false;
+  return drive(game, 6, (s) => {
+    popped ||= s.dams.find((d) => d.name === "kitchen")!.popped;
+    if (s.mode !== "chamber") return [];
+    return popped ? ["ArrowDown", "ArrowLeft"] : ["ArrowUp", "ArrowRight"];
+  });
+};
+
+test.describe("pipes: monster wave", () => {
+  test("surf the kitchen's wave into the gutter sock and the stacked burst throws the duck onto the high ledge", async ({ game }) => {
+    await place(game, "chamber", 33, 3);
+    const s = await monsterRun(game);
+    expect(s.monsterWave).toBe(true);
+    expect(s.mode).toBe("ledge");
+  });
+});
+
 test.describe("pipes showcase", () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
@@ -191,6 +226,12 @@ test.describe("pipes showcase", () => {
     await game.play([{ seconds: 0.5 }, { tap: "Space", seconds: 2 }]);
     await game.page.evaluate(() => (window as any).__game.pipes.popDam("kitchen"));
     await game.play([{ seconds: 0.8 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 2.2 }, { hold: ["ArrowUp"], seconds: 6 }, { seconds: 3 }]);
+  });
+
+  test("stack a monster wave and land on the high ledge", async ({ game }) => {
+    await place(game, "chamber", 33, 3);
+    await monsterRun(game);
+    await game.play([{ seconds: 1 }, { hold: ["ArrowUp"], seconds: 1.5 }, { seconds: 1 }]);
   });
 
   test("ride from the plughole down the big drop into the chamber", async ({ game }) => {

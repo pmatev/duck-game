@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { CHAMBER, DAMS, OUTFALL, PIPES, PIPE_SPECS, PipesLevel, KITCHEN, SOCK_START, WASHER, surgeShape } from "../../src/pipes";
+import { CHAMBER, DAMS, LEDGE, OUTFALL, PIPES, PIPE_SPECS, PipesLevel, KITCHEN, SOCK_START, WASHER, surgeShape } from "../../src/pipes";
 import { EDGE_PAD } from "../../src/sim";
 
 const FORWARD = new THREE.Vector2(-7.2, 8.7);
@@ -477,5 +477,53 @@ describe("pipes: echo squeak", () => {
     l.place("drop", 3);
     l.keyDown("Space");
     expect(run(l, 0.1).echo).toEqual([]);
+  });
+});
+
+describe("pipes: stacking a monster wave", () => {
+  it("a big wave reaching a sock knocks it out, but the kitchen's wave alone is too small by the time it gets across", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", 29, 0);
+    l.popDam("kitchen");
+    let s = run(l, 5);
+    expect(s.dams.find((d) => d.name === "gutter")!.popped).toBe(false);
+    l.chamberWaves.launch(33, CHAMBER.minY + 3, -Math.PI / 2, 1);
+    s = run(l, 1.5);
+    expect(s.dams.find((d) => d.name === "gutter")!.popped).toBe(true);
+    expect(s.mode).toBe("chamber"); // nobody riding it, nobody thrown
+    expect(s.monsterWave).toBe(false);
+  });
+
+  it("surfing the kitchen's wave into the gutter sock, the stacked burst throws the duck up onto the high ledge", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", KITCHEN.x, 3);
+    let popped = false, flew = false;
+    const s = run(l, 6, (x) => {
+      popped ||= x.dams[0].popped;
+      flew ||= x.monsterWave && x.mode === "air";
+      if (x.mode === "chamber") stickToward(x, 0, popped ? -1 : 1); else x.setStick(0, 0);
+    });
+    expect(flew).toBe(true);
+    expect(s.monsterWave).toBe(true);
+    expect(s.mode).toBe("ledge");
+    expect(s.z).toBeCloseTo(LEDGE.z);
+  });
+
+  it("sits on the ledge until a fresh push hops it back down", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", KITCHEN.x, 3);
+    let popped = false;
+    run(l, 6, (x) => {
+      popped ||= x.dams[0].popped;
+      if (x.mode === "chamber") stickToward(x, 0, popped ? -1 : 1);
+    });
+    // Still holding the stick from the ride: stays put
+    let s = run(l, 1);
+    expect(s.mode).toBe("ledge");
+    l.setStick(0, 0);
+    run(l, 0.2);
+    stickToward(l, 0, 1);
+    s = run(l, 1.5);
+    expect(s.mode).toBe("chamber");
   });
 });

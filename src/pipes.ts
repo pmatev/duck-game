@@ -121,6 +121,18 @@ export const PIPES = {
   peekTime: 2,
   /** Echo squeak: a squeak in the chamber runs down every pipe; ones that lead somewhere new glow for echoTime seconds. */
   echoTime: 2.5,
+  /**
+   * Stacking a monster wave: a wave at least chainPop high reaching a sock knocks it out, and its burst meets
+   * the wave head-on. A duck surfing that wave (or off it under surfedAgo seconds) within monsterReach of the
+   * sock is thrown up by the stacked peak at monsterUp units/s (and monsterOn towards the wall), up onto the
+   * high ledge above the sock. Any push on the stick hops it back down after ledgeSettle seconds.
+   */
+  chainPop: 0.5,
+  monsterReach: 2.2,
+  surfedAgo: 0.6,
+  monsterUp: 11,
+  monsterOn: 1.2,
+  ledgeSettle: 0.6,
   /** Seconds out in the daylight before the ride starts again from the plughole. */
   daylight: 2,
 } as const;
@@ -162,6 +174,9 @@ export const OUTFALL = { y: 2, halfWidth: 1.1 };
  */
 export const WASHER = { x: 29.5, mouthZ: 3.6, halfWidth: 1.1 };
 export const SOCK_START = { x: 34.5, y: -1.75 };
+/** The high ledge: a brick shelf along the south wall above the gutter sock, its top at z. */
+export const LEDGE = { minX: 31.2, maxX: 34.8, minY: CHAMBER.minY, maxY: CHAMBER.minY + 1.1, z: 1.6 };
+
 /** The kitchen pipe's mouth: behind the kitchen sock on the north wall, at water level. */
 export const KITCHEN = { x: 33, halfWidth: 1.1 };
 
@@ -252,7 +267,7 @@ export class Pipe {
 
 export interface Surge { pipe: number; front: number; height: number; speed: number; length: number }
 
-export type Mode = "fall" | "pipe" | "air" | "chamber" | "daylight";
+export type Mode = "fall" | "pipe" | "air" | "chamber" | "ledge" | "daylight";
 
 export interface PipesState {
   mode: Mode;
@@ -285,6 +300,8 @@ export interface PipesState {
   /** The washing machine set: catches so far in the running set, whether one is running, and whether three have been caught in one. */
   setCatches: number;
   setLive: boolean;
+  /** Thrown onto the high ledge by a stacked monster wave. */
+  monsterWave: boolean;
   /** The kitchen pipe: reached the sink, riding a burp up, peeking out of the sink; and which mouths glow after an echo squeak. */
   kitchenReached: boolean;
   lifting: boolean;
@@ -331,6 +348,12 @@ export class PipesLevel {
   lift = 0;
   peek = 0;
   kitchenReached = false;
+  /** Stacked a monster wave (thrown onto the ledge by it), and how long the duck has sat on the ledge. */
+  monsterWave = false;
+  ledgeFor = 0;
+  private ledgeArmed = false;
+  /** Seconds since the duck last surfed in the chamber. */
+  private sinceSurf = Infinity;
   /** The last echo squeak: seconds since, and which pipes' mouths glow back (they lead somewhere not yet found). */
   echo = { age: Infinity, glowing: [] as string[] };
   private wasSurfing = false;
@@ -441,6 +464,7 @@ export class PipesLevel {
     if (this.mode === "fall") this.fall(dt);
     else if (this.mode === "pipe") this.ridePipe(dt, input);
     else if (this.mode === "air") this.fly(dt);
+    else if (this.mode === "ledge") this.sitOnLedge(dt, input);
     else if (this.mode === "chamber") this.paddleChamber(dt);
     else if ((this.daylightFor += dt) >= PIPES.daylight) this.restart();
     if (this.mode !== "chamber") this.stepChamberWater(dt);
@@ -665,6 +689,19 @@ export class PipesLevel {
     this.air.vel.z -= PIPES.jumpGravity * dt;
     this.air.pos.addScaledVector(this.air.vel, dt);
     const c = CHAMBER;
+    // Coming down on the high ledge
+    const a = this.air.pos;
+    if (this.air.vel.z < 0 && a.z <= LEDGE.z && a.z > LEDGE.z - 0.5 && a.x >= LEDGE.minX && a.x <= LEDGE.maxX && a.y >= LEDGE.minY && a.y <= LEDGE.maxY) {
+      a.z = LEDGE.z;
+      a.y = Math.max(a.y, LEDGE.minY + 0.5);
+      this.air.vel.set(0, 1, 0); // (facing out over the chamber)
+      this.mode = "ledge";
+      this.ledgeFor = 0;
+      this.ledgeArmed = false;
+      this.landings++;
+      this.squeakNow();
+      return;
+    }
     if (this.air.pos.z > this.chamberWaterZ(this.air.pos.x, this.air.pos.y)) return;
     // Splash down: the duck keeps some of its speed on the water, and the splash makes a wave
     const fall = -this.air.vel.z;
@@ -674,6 +711,7 @@ export class PipesLevel {
     this.chamberSim.vel.set(this.air.vel.x, this.air.vel.y).multiplyScalar(PIPES.landKeep);
     this.chamberWaves.splash(x, y, PIPES.splashPerSpeed * fall, 0.8, 0.8);
     this.splashed = fall;
+    this.sinceSurf = Infinity;
     this.mode = "chamber";
     this.landings++;
   }
@@ -682,6 +720,7 @@ export class PipesLevel {
     const sim = this.chamberSim, w = this.chamberWaves;
     const here = w.sample(sim.pos.x, sim.pos.y);
     sim.step(dt, here);
+    this.sinceSurf = sim.surfing ? 0 : this.sinceSurf + dt;
     if (sim.release > 0) w.launch(sim.pos.x, sim.pos.y, sim.releaseHeading, sim.release);
     const hit = sim.hit;
     if (hit) {
@@ -738,8 +777,20 @@ export class PipesLevel {
     }
   }
 
+  /** Sitting on the high ledge; a push on the stick hops back down into the chamber. */
+  private sitOnLedge(dt: number, input: { x: number; y: number }) {
+    this.ledgeFor += dt;
+    // (a fresh push: the stick held from the ride up doesn't hop straight back off)
+    const pushing = Math.hypot(input.x, input.y) >= 0.3;
+    if (!pushing) this.ledgeArmed = true;
+    if (this.ledgeFor < PIPES.ledgeSettle || !pushing || !this.ledgeArmed) return;
+    this.mode = "air";
+    this.air.pos.y = LEDGE.maxY + 0.05; // steps off the edge
+    this.air.vel.set(0, 2.5, 3);
+  }
+
   /** Bump a sock out of a side pipe: the water behind it bursts into the chamber as a wave. */
-  popDam(name: string) {
+  popDam(name: string, byWave = false) {
     const d = this.dams.find((x) => x.name === name);
     if (!d || d.popped) return;
     d.popped = true;
@@ -748,9 +799,23 @@ export class PipesLevel {
     // Starts a little inside the wall so the whole crest rolls into the chamber
     this.chamberWaves.launch(d.x - 0.6 * Math.cos(heading), d.y - 0.6 * Math.sin(heading), heading, PIPES.damWave);
     this.popped = name;
-    // A duck that bumped it out is spun round and shoved ahead of the burst, ready to surf it
     const sim = this.chamberSim;
-    if (Math.hypot(sim.pos.x - d.x, sim.pos.y - d.y) < PIPES.damShove) {
+    const near = Math.hypot(sim.pos.x - d.x, sim.pos.y - d.y);
+    // Knocked out by a wave (whether the wave or the duck surfing it hit the sock first): its burst slams into that
+    // wave head-on, and the duck riding it is thrown up by the stacked peak onto the ledge
+    const riding = this.mode === "chamber" && near < PIPES.monsterReach && this.sinceSurf < PIPES.surfedAgo;
+    if (byWave || riding) {
+      if (riding) {
+        this.mode = "air";
+        this.air.pos.set(sim.pos.x, sim.pos.y, this.chamberWaterZ(sim.pos.x, sim.pos.y));
+        this.air.vel.set(-Math.cos(heading) * PIPES.monsterOn, -Math.sin(heading) * PIPES.monsterOn, PIPES.monsterUp);
+        if (!this.monsterWave) this.monsterWave = true;
+        this.squeakNow();
+      }
+      return;
+    }
+    // A duck that bumped it out is spun round and shoved ahead of the burst, ready to surf it
+    if (near < PIPES.damShove) {
       sim.heading = heading;
       sim.vel.set(Math.cos(heading), Math.sin(heading)).multiplyScalar(PIPES.damKick);
     }
@@ -759,6 +824,12 @@ export class PipesLevel {
   private stepChamberWater(dt: number) {
     this.chamberWaves.update(dt);
     for (const d of this.dams) if (d.popped && (d.refill -= dt) <= 0) d.popped = false;
+    // A big enough wave reaching a sock knocks it out
+    for (const d of this.dams) {
+      if (d.popped) continue;
+      const inX = d.axis === "x" ? d.away * 0.8 : 0, inY = d.axis === "y" ? d.away * 0.8 : 0;
+      if (this.chamberWaves.heightAt(d.x + inX, d.y + inY) >= PIPES.chainPop) this.popDam(d.name, true);
+    }
     // Rising water: the plugged chamber fills; unplugged, it drains back down the outfall
     const sock = this.sock;
     if (sock.plugged) {
@@ -841,6 +912,7 @@ export class PipesLevel {
     this.daylightFor = 0;
     this.facing = 1;
     this.lift = this.peek = 0;
+    this.sinceSurf = Infinity;
     // A fresh chamber: drained, the sock back where it lay (goals like washerReached stay done)
     this.flood = 0;
     this.sock.plugged = false;
@@ -888,6 +960,7 @@ export class PipesLevel {
       const up = out.negate();
       return { pos, forward: spun(p.tangent.clone().multiplyScalar(this.facing), up), up };
     }
+    if (this.mode === "ledge") return { pos: this.air.pos.clone(), forward: new THREE.Vector3(0, 1, 0), up: new THREE.Vector3(0, 0, 1) };
     if (this.mode === "air") {
       const f = this.air.vel.clone().normalize();
       return { pos: this.air.pos.clone(), forward: f, up: new THREE.Vector3(0, 0, 1) };
@@ -909,7 +982,7 @@ export class PipesLevel {
       x: pos.x, y: pos.y, z: pos.z, heading: THREE.MathUtils.radToDeg(Math.atan2(forward.y, forward.x)), squeak: this.squeak,
       chamberPeak: this.chamberWaves.peak(), dams: this.dams.map((d) => ({ name: d.name, popped: d.popped })),
       landings: this.landings, exits: this.exits, t: this.t, facing: this.facing,
-      kitchenReached: this.kitchenReached, lifting: this.lift > 0, peeking: this.peek > 0, echo: this.echo.age < PIPES.echoTime ? this.echo.glowing : [],
+      monsterWave: this.monsterWave, kitchenReached: this.kitchenReached, lifting: this.lift > 0, peeking: this.peek > 0, echo: this.echo.age < PIPES.echoTime ? this.echo.glowing : [],
       setCatches: this.set.catches, setLive: this.set.live > 0 || this.set.left > 0, setSurfed: this.setSurfed,
       flood: this.flood, sock: { x: this.sock.pos.x, y: this.sock.pos.y, plugged: this.sock.plugged }, washerReached: this.washerReached, spinRate: this.spinRate, fallHeight: this.mode === "fall" ? this.fallHeight : 0,
     };
