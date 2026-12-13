@@ -447,7 +447,7 @@ if (params.has("test")) {
     npcs() {
       return npcs.map((n) => ({
         name: n.name, clip: n.clip, clips: n.clipNames, walkSpeed: n.walkSpeed,
-        yaw: THREE.MathUtils.radToDeg(n.look.yaw), pitch: THREE.MathUtils.radToDeg(n.look.pitch),
+        yaw: THREE.MathUtils.radToDeg(n.look.yaw), pitch: THREE.MathUtils.radToDeg(n.look.pitch), headTurn: n.headTurn,
         x: n.object.position.x, y: -n.object.position.z, turn: THREE.MathUtils.radToDeg(n.object.rotation.y),
       }));
     },

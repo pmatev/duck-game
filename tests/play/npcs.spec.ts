@@ -70,6 +70,21 @@ test.describe("NPCs watching the duck", () => {
   });
 });
 
+test.describe("NPCs reacting to a squeak", () => {
+  test.use({ query: "cast&zoom=3" });
+  test("heads stay on: no spinning while they watch the duck through the notice clip", async ({ game }) => {
+    // A held pose in a clip used to let the head-turn build up frame after frame until heads spun round
+    await game.seconds(1);
+    await game.play([{ tap: "Space", seconds: 0.1 }]);
+    let worst = 0;
+    for (let i = 0; i < 40; i++) {
+      const all = await game.step(6, undefined).then(() => game.npcs());
+      for (const n of all) worst = Math.max(worst, n.headTurn);
+    }
+    expect(worst).toBeLessThan(75);
+  });
+});
+
 test.describe("walk cycles", () => {
   test.use({ query: "view=walks" });
   test("the walkers go round their circles, facing the way they walk", async ({ game }) => {

@@ -83,6 +83,8 @@ export class Npc {
   private yaw = 0;
   private pitch = 0;
   private readonly base = [new THREE.Quaternion(), new THREE.Quaternion()]; // neck and head as the clip posed them
+  /** The head's rest orientation relative to the character, to measure how far it has turned. */
+  private readonly headRest = new THREE.Quaternion();
   private clock = 0;
   private shown = 0;
   /** Seconds each drawing is held (0 = smooth; 1/12 = on twos). */
@@ -118,6 +120,7 @@ export class Npc {
     this.mixer.addEventListener("finished", (e) => {
       if (e.action === this.current && this.actions.has("idle")) this.play("idle", 0.4);
     });
+    if (this.head) this.headRest.copy(this.headTurnNow());
     this.play(this.actions.has("idle") ? "idle" : this.clipNames[0], 0);
     this.mixer.update(0);
     if (this.neck && this.head) { this.base[0].copy(this.neck.quaternion); this.base[1].copy(this.head.quaternion); }
@@ -152,10 +155,23 @@ export class Npc {
     return { yaw: this.yaw, pitch: this.pitch };
   }
 
+  /** How far the head is turned from its rest pose, in degrees, clip and look together (0 for characters without one). */
+  get headTurn(): number {
+    return this.head ? THREE.MathUtils.radToDeg(this.headRest.angleTo(this.headTurnNow())) : 0;
+  }
+
+  private headTurnNow(): THREE.Quaternion {
+    this.object.updateMatrixWorld(true);
+    const q = this.head!.getWorldQuaternion(new THREE.Quaternion());
+    return q.premultiply(this.object.getWorldQuaternion(new THREE.Quaternion()).invert());
+  }
+
   update(dt: number): void {
     this.clock += dt;
     const t = steppedTime(this.clock, this.step);
     if (t !== this.shown) {
+      // Take the look back off first: the mixer only writes bones it animates, and must never build on last frame's look
+      if (this.neck && this.head) { this.neck.quaternion.copy(this.base[0]); this.head.quaternion.copy(this.base[1]); }
       this.mixer.update(t - this.shown);
       this.shown = t;
       if (this.neck && this.head) { this.base[0].copy(this.neck.quaternion); this.base[1].copy(this.head.quaternion); }

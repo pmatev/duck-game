@@ -25,7 +25,7 @@ const MAX_CLIP_SECONDS = 20;
 export interface Move { hold?: string[]; seconds: number; tap?: string; click?: boolean }
 
 /** One NPC as the game reports it (see __game.npcs in src/main.ts). Angles in degrees, positions in Blender units. */
-export interface NpcState { name: string; clip?: string; clips: string[]; walkSpeed: number; yaw: number; pitch: number; x: number; y: number; turn: number }
+export interface NpcState { name: string; clip?: string; clips: string[]; walkSpeed: number; yaw: number; pitch: number; headTurn: number; x: number; y: number; turn: number }
 
 export class Game {
   private frames = 0;
