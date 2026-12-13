@@ -350,7 +350,9 @@ export class PipesLevel {
     }
     // Round the wall: bends throw the duck to the outside, steering pushes it round, gravity pulls it back down
     const here = pipe.at(this.s);
-    const throwOut = -this.v * this.v * here.bend; // bending right throws it up the left wall
+    let throwOut = -this.v * this.v * here.bend; // bending right throws it up the left wall
+    // Steering beats bends (Peter's pick): steering against the throw cancels it, so either wall can be ridden anywhere
+    if (input.x * throwOut < 0) throwOut *= 1 - Math.min(1, Math.abs(input.x));
     const a = THREE.MathUtils.degToRad(this.angle);
     const acc = throwOut * Math.cos(a) - P.wallGravity * Math.sin(a) + input.x * P.steer - P.wallDamp * this.angleVel * P.radius;
     this.angleVel += (acc / P.radius) * dt;

@@ -121,6 +121,16 @@ describe("pipes: carving", () => {
     expect(most).toBeGreaterThan(25);
   });
 
+  it("steering beats bends: in the big drop the duck can climb the inside wall too", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("drop", 3);
+    l.keyDown("ArrowUp");
+    l.keyDown("ArrowLeft");
+    let least = 0;
+    run(l, 2, (x) => { least = Math.min(least, x.angle); });
+    expect(least).toBeLessThan(-25);
+  });
+
   it("steering climbs the wall that way, and letting go slides back down", () => {
     const l = new PipesLevel(FORWARD);
     l.place("outfall", 1, 0, 2);

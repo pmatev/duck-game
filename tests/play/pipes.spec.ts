@@ -52,13 +52,13 @@ test.describe("pipes", () => {
     expect(await camera(game)).toEqual({ kind: "fixed", blend: 1 });
   });
 
-  test("carving: the big drop throws the duck up its outside wall, and steering in pulls it back down", async ({ game }) => {
+  test("carving: the big drop throws the duck up its outside wall, and steering climbs either wall", async ({ game }) => {
     await place(game, "drop", 3);
-    let right = 0;
+    let right = 0, left = 0;
     await hold(game, ["ArrowUp", "ArrowRight"], 1.5, (s) => { right = Math.max(right, s.angle); });
-    const back = await hold(game, ["ArrowUp", "ArrowLeft"], 1.5);
+    await hold(game, ["ArrowUp", "ArrowLeft"], 2, (s) => { left = Math.min(left, s.angle); });
     expect(right).toBeGreaterThan(45);
-    expect(back.angle).toBeLessThan(right - 30);
+    expect(left).toBeLessThan(-25);
   });
 
   test("socks: bump one out and its wave rolls across the chamber", async ({ game }) => {
