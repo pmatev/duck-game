@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 export interface State {
   x: number; y: number; vx: number; vy: number; speed: number;
-  heading: number; squeak: number; paddle: number; bump: number; turnRate: number; still: boolean; pitch: number; height: number; t: number;
+  heading: number; squeak: number; paddle: number; bump: number; runUp: number; turnRate: number; still: boolean; pitch: number; height: number; t: number;
   /** Big wave under the duck (units), the duck's tilt along it (degrees), and the water's flow there (units/s). */
   wave: number; wavePitch: number; waveRoll: number; flowX: number; flowY: number;
   /** Ripples under the hull the duck is following (units): rise, and slope along the beak and to the left. */

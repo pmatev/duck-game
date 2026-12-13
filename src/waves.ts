@@ -28,6 +28,9 @@ export const WAVES = {
   maxStepsPerFrame: 4,
   /** Hump heaped against the side by a full-speed bump (units; about 0.35 is left by mid-tub), and the softest bump that raises any. */
   bumpHeight: 1.8,
+  /** The run-up scales the wave: this much with none, this much with a full one (2.5 s flat out). */
+  runUpLow: 0.6,
+  runUpHigh: 1.4,
   bumpMin: 0.25,
   /** Hump shape: spread along the side it hit, and out from it (units). */
   bumpAlong: 3,
@@ -139,14 +142,16 @@ export class Waves {
 
   /**
    * The duck hit a side at (x, y) with strength 0..1: a hard bump heaps water against that side,
-   * which rolls back out across the tub as a big wave. `axis` is the side's facing ("x" = an end).
+   * which rolls back out across the tub as a big wave. `axis` is the side's facing ("x" = an end), and
+   * `runUp` (0..1) how long the duck paddled flat out first: a long run-up makes a much bigger wave.
    */
-  bump(x: number, y: number, strength: number, axis: "x" | "y") {
+  bump(x: number, y: number, strength: number, axis: "x" | "y", runUp = 0) {
     // Heap it right against the side, so the half that runs into the side bounces straight back on top of the rest
     const b = this.bounds;
     if (axis === "x") x = x > (b.minX + b.maxX) / 2 ? b.maxX : b.minX;
     else y = y > (b.minY + b.maxY) / 2 ? b.maxY : b.minY;
-    this.splash(x, y, bumpWaveHeight(strength), WAVES.bumpAlong, WAVES.bumpAcross, axis === "x" ? Math.PI / 2 : 0);
+    const scale = WAVES.runUpLow + (WAVES.runUpHigh - WAVES.runUpLow) * Math.min(Math.max(runUp, 0), 1);
+    this.splash(x, y, bumpWaveHeight(strength) * scale, WAVES.bumpAlong, WAVES.bumpAcross, axis === "x" ? Math.PI / 2 : 0);
   }
 
   /** What the water is doing at (x, y): height, slope and flow, smoothly interpolated. */

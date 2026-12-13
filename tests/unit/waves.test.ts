@@ -97,12 +97,19 @@ describe("Waves", () => {
 
   it("a hard bump against an end sends a big wave back along the tub", () => {
     const w = new Waves(TUB);
-    w.bump(7.15, 0, 1, "x"); // the duck at the right end
+    w.bump(7.15, 0, 1, "x", 1); // the duck at the right end, after a full run-up
     let best = 0;
     run(w, 2.5, () => { best = Math.max(best, w.heightAt(0, 0)); });
     expect(best).toBeGreaterThan(0.2); // still a big swell by the middle of the tub
     const soft = new Waves(TUB);
     soft.bump(7.15, 0, 0.2, "x");
     expect(soft.peak()).toBe(0);
+  });
+
+  it("a longer run-up makes a much bigger wave from the same bump", () => {
+    const short = new Waves(TUB), long = new Waves(TUB);
+    short.bump(7.15, 0, 1, "x", 0);
+    long.bump(7.15, 0, 1, "x", 1);
+    expect(long.peak()).toBeCloseTo(short.peak() * (WAVES.runUpHigh / WAVES.runUpLow), 3);
   });
 });

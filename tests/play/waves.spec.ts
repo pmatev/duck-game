@@ -40,6 +40,25 @@ test.describe("big waves", () => {
     expect(mid).toBeGreaterThan(0.2);
   });
 
+  test("a long run-up makes a much bigger wave than a short dash", async ({ game }) => {
+    const b = await game.bounds(), pad = await game.edgePad();
+    const right = await game.keysToward(1, 0);
+    /** Paddle flat out at the right end from `from` units away; the biggest wave just after the bump. */
+    const ram = async (from: number) => {
+      await game.teleport(b.maxX - pad - from, 0, 0);
+      for (const k of right) await game.page.keyboard.down(k);
+      let s = await game.state(), runUp = 0;
+      for (let i = 0; i < 600 && s.bump === 0; i++) { runUp = s.runUp; s = await game.step(1, undefined, false); }
+      for (const k of right) await game.page.keyboard.up(k);
+      await game.step(6, undefined, false);
+      return { runUp, wave: await game.wavePeak() };
+    };
+    const short = await ram(1.5), long = await ram(9);
+    expect(short.runUp).toBeLessThan(0.4);
+    expect(long.runUp).toBe(1);
+    expect(long.wave).toBeGreaterThan(short.wave * 1.6);
+  });
+
   test("a gentle bump makes no big wave", async ({ game }) => {
     const b = await game.bounds();
     await game.teleport(b.maxX - (await game.edgePad()) - 0.02, 0, 0); // right by the side

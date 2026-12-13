@@ -231,4 +231,38 @@ describe("DuckSim feel", () => {
     sim.step(1 / 60);
     expect(sim.hitAxis).toBe("x");
   });
+
+  it("builds a run-up while paddling flat out in a straight line, and loses it when it stops", () => {
+    const sim = new DuckSim({ minX: -50, maxX: 50, minY: -5, maxY: 5 }, new THREE.Vector2(0, 1), new THREE.Vector2(-40, 0), 0);
+    sim.keyDown("ArrowRight");
+    run(sim, 1);
+    const early = sim.runUp;
+    run(sim, 3);
+    expect(early).toBeGreaterThan(0);
+    expect(early).toBeLessThan(0.5);
+    expect(sim.runUp).toBe(1);
+    sim.keyUp("ArrowRight");
+    run(sim, TUNING.runUpFade + 0.1);
+    expect(sim.runUp).toBe(0);
+  });
+
+  it("loses its run-up when it turns hard", () => {
+    const sim = new DuckSim({ minX: -50, maxX: 50, minY: -50, maxY: 50 }, new THREE.Vector2(0, 1), new THREE.Vector2(-40, 0), 0);
+    sim.keyDown("ArrowRight");
+    run(sim, 3);
+    const charged = sim.runUp;
+    sim.keyUp("ArrowRight");
+    sim.keyDown("ArrowUp");
+    run(sim, 0.3);
+    expect(sim.runUp).toBeLessThan(charged - 0.3);
+  });
+
+  it("remembers the run-up it hit a side with, and starts again from nothing", () => {
+    const sim = new DuckSim({ minX: -2, maxX: 12, minY: -2, maxY: 2 }, new THREE.Vector2(0, 1), new THREE.Vector2(-1, 0), 0);
+    sim.keyDown("ArrowRight");
+    let hit = 0;
+    for (let i = 0; i < 600 && !hit; i++) { sim.step(1 / 60); if (sim.bump > 0) hit = sim.hitRunUp; }
+    expect(hit).toBeGreaterThan(0.9);
+    expect(sim.runUp).toBe(0);
+  });
 });

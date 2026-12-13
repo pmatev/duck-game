@@ -18,6 +18,8 @@ export interface DuckState {
   bump: number;
   turnRate: number;
   still: boolean;
+  /** 0..1 run-up charge (see TUNING.runUpTime). */
+  runUp: number;
   /** The water's flow under the duck (units/s): big waves and currents carry it along. */
   flowX: number;
   flowY: number;
@@ -46,6 +48,14 @@ export const TUNING = {
   settle: 10,
   /** Seconds stopped before the duck counts as frozen (goes stiff like a toy). */
   stillAfter: 0.25,
+  /**
+   * Run-up for making big waves: paddling at this fraction of top speed or more, turning slower than
+   * runUpTurn degrees/s, charges it fully in runUpTime seconds; slowing or turning loses it in runUpFade seconds.
+   */
+  runUpSpeed: 0.85,
+  runUpTurn: 60,
+  runUpTime: 2.5,
+  runUpFade: 0.5,
 };
 /** Stick tilts shorter than this (0..1) are ignored. */
 export const STICK_DEAD_ZONE = 0.15;
@@ -72,6 +82,10 @@ export class DuckSim {
   bump = 0;
   /** Which way the side it last hit faces: "x" for the tub's ends, "y" for its long sides. */
   hitAxis: "x" | "y" = "x";
+  /** 0..1, how long the duck has been paddling flat out in a straight line: a bigger run-up makes a bigger wave. */
+  runUp = 0;
+  /** The run-up it had when it last hit a side (0..1). */
+  hitRunUp = 0;
   /** Turning speed in radians per second (positive = anticlockwise), for leaning into turns. */
   turnRate = 0;
   /** The water's flow under the duck (units/s), from big waves and currents; set each step. */
@@ -176,6 +190,10 @@ export class DuckSim {
     this.heading = Math.atan2(Math.sin(this.heading), Math.cos(this.heading));
     const turned = Math.atan2(Math.sin(this.heading - prevHeading), Math.cos(this.heading - prevHeading));
     this.turnRate = dt > 0 ? turned / dt : 0;
+    // Run-up: builds while paddling flat out in a straight line, drains when slowing or turning
+    const flatOut = wish.lengthSq() > 0 && this.vel.clone().sub(this.flow).length() >= TUNING.runUpSpeed * TUNING.topSpeed
+      && Math.abs(THREE.MathUtils.radToDeg(this.turnRate)) < TUNING.runUpTurn;
+    this.runUp = THREE.MathUtils.clamp(this.runUp + (flatOut ? dt / TUNING.runUpTime : -dt / TUNING.runUpFade), 0, 1);
     this.pos.addScaledVector(this.vel, dt);
     this.bump = Math.max(0, this.bump - dt * 3);
     this.keepInside();
@@ -205,6 +223,8 @@ export class DuckSim {
     if (into > 0) {
       this.bump = Math.max(this.bump, Math.min(1, into / TUNING.topSpeed));
       this.hitAxis = axis;
+      this.hitRunUp = this.runUp;
+      this.runUp = 0;
     }
     this.vel[axis] = away * Math.abs(this.vel[axis]) * 0.4;
   }
@@ -218,6 +238,7 @@ export class DuckSim {
     this.stillFor = 0;
     this.resting = false;
     this.flow.set(0, 0);
+    this.runUp = this.hitRunUp = 0;
     this.strokePhase = 0;
     if (headingDeg !== undefined) this.heading = THREE.MathUtils.degToRad(headingDeg);
     this.keepInside();
@@ -227,7 +248,7 @@ export class DuckSim {
     return {
       x: this.pos.x, y: this.pos.y, vx: this.vel.x, vy: this.vel.y, speed: this.vel.length(),
       heading: THREE.MathUtils.radToDeg(this.heading), squeak: this.squeak, paddle: this.paddle,
-      bump: this.bump, turnRate: this.turnRate, still: this.isStill, flowX: this.flow.x, flowY: this.flow.y, t: this.t, keys: [...this.keys], stickX: this.stick.x, stickY: this.stick.y,
+      bump: this.bump, turnRate: this.turnRate, still: this.isStill, runUp: this.runUp, flowX: this.flow.x, flowY: this.flow.y, t: this.t, keys: [...this.keys], stickX: this.stick.x, stickY: this.stick.y,
     };
   }
 }

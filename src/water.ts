@@ -37,6 +37,9 @@ export const WATER = {
   bobPush: 0.8,
   bumpPush: 6,
   squeakPush: 3,
+  /** On a full run-up the bow wave pushes this much harder (1 = twice as hard), and froths this much at the beak. */
+  runUpBow: 1.5,
+  runUpFoam: 0.35,
   /** Simulated height above which a crest turns white. */
   foamCrest: 0.55,
   /** Big waves: crest height (units) where their tops turn white, and how strongly their slopes band the light. */
@@ -58,6 +61,8 @@ export interface WaterInput {
   bump: number;
   /** True on the frame a squeak starts. */
   squeak: boolean;
+  /** 0..1 run-up charge: the bow wave heaps up bigger and froths at the beak. */
+  runUp?: number;
 }
 
 /**
@@ -65,8 +70,8 @@ export interface WaterInput {
  * Foam drops lay foam instead of moving the water.
  */
 export interface Drop { kind: DropKind; x: number; y: number; radius: number; amount: number; foam?: boolean }
-export type DropKind = "bow" | "stern" | "bob" | "bump" | "squeak" | "foamL" | "foamR";
-const KINDS: DropKind[] = ["bow", "stern", "bob", "bump", "squeak", "foamL", "foamR"];
+export type DropKind = "bow" | "stern" | "bob" | "bump" | "squeak" | "foamL" | "foamR" | "foamBow";
+const KINDS: DropKind[] = ["bow", "stern", "bob", "bump", "squeak", "foamL", "foamR", "foamBow"];
 export const MAX_DROPS = KINDS.length;
 /** Cells read back around the duck each way: enough to cover its hull (about 1.4 units long) at any heading. */
 const HULL_PATCH = 40;
@@ -82,8 +87,11 @@ export function waterDrops(w: WaterInput, dt: number): Drop[] {
   const fx = Math.cos(w.heading), fy = Math.sin(w.heading);
   const ahead = w.vel.x * fx + w.vel.y * fy;
   if (ahead > 0.05) {
-    // Paddling forwards: water heaps up at the beak and dips behind the tail
-    drops.push({ kind: "bow", x: w.pos.x + fx * 0.22, y: w.pos.y + fy * 0.22, radius: 0.2, amount: WATER.bowPush * ahead * per });
+    // Paddling forwards: water heaps up at the beak (bigger, further out and frothing on a run-up) and dips behind the tail
+    const r = Math.min(Math.max(w.runUp ?? 0, 0), 1);
+    const reach = 0.22 + 0.12 * r;
+    drops.push({ kind: "bow", x: w.pos.x + fx * reach, y: w.pos.y + fy * reach, radius: 0.2 + 0.12 * r, amount: WATER.bowPush * (1 + WATER.runUpBow * r) * ahead * per });
+    if (r > 0.2) drops.push({ kind: "foamBow", x: w.pos.x + fx * (reach + 0.08), y: w.pos.y + fy * (reach + 0.08), radius: 0.16 + 0.1 * r, amount: WATER.runUpFoam * r * ahead * per, foam: true });
     drops.push({ kind: "stern", x: w.pos.x - fx * 0.3, y: w.pos.y - fy * 0.3, radius: 0.2, amount: -WATER.sternPull * ahead * per });
     // ...and foam peels off both flanks, leaving a trail
     for (const [kind, side] of [["foamL", 1], ["foamR", -1]] as const) {

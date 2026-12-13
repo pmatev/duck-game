@@ -93,3 +93,16 @@ describe("hullFit", () => {
     expect(fit(() => 0, 1)).toEqual({ height: 0, along: 0, side: 0 });
   });
 });
+
+describe("run-up bow wave", () => {
+  const input = (runUp: number): WaterInput => ({
+    pos: new THREE.Vector2(0, 0), vel: new THREE.Vector2(2, 0), heading: 0, heaveVel: 0, bump: 0, squeak: false, runUp,
+  });
+  it("heaps up bigger and froths at the beak on a run-up", () => {
+    const calm = waterDrops(input(0), DT), charged = waterDrops(input(1), DT);
+    const bow = (d: ReturnType<typeof waterDrops>) => d.find((x) => x.kind === "bow")!;
+    expect(bow(charged).amount).toBeGreaterThan(bow(calm).amount * 2);
+    expect(calm.some((d) => d.kind === "foamBow")).toBe(false);
+    expect(charged.find((d) => d.kind === "foamBow")?.foam).toBe(true);
+  });
+});

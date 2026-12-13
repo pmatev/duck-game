@@ -277,7 +277,7 @@ function setupBath(): THREE.Camera {
     foamView.update();
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
     // A hard bump heaps water against the side, which rolls back across the tub as a big wave
-    if (dt > 0 && bump > lastBump + 1e-6) wv.bump(s.pos.x, s.pos.y, bump, s.hitAxis);
+    if (dt > 0 && bump > lastBump + 1e-6) wv.bump(s.pos.x, s.pos.y, bump, s.hitAxis, s.hitRunUp);
     wv.update(dt);
     const under = wv.sample(s.pos.x, s.pos.y);
     fl.ride({ ...under, height: shownSwell(under.height, s.pos.x, s.pos.y) }, heading, w.underHull);
@@ -292,7 +292,7 @@ function setupBath(): THREE.Camera {
     fl.update(dt, through, heading, bump, squeak, s.isStill);
     w.update(t, dt, {
       pos: s.pos, vel: through, heading, heaveVel: fl.heaveVel,
-      bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6,
+      bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6, runUp: s.runUp,
     });
     w.showSwell(wv);
     if (dt > 0) { lastBump = bump; lastSqueak = squeak; } // like Float, only real frames count
@@ -304,7 +304,7 @@ function setupBath(): THREE.Camera {
       eyes: sq > 0.3 ? "happy" : "open",
       head_pitch: -10 * sq + Math.sin(t * 1.3) * 3 * alive,
       tail_lift: 12 * sq + paddle * 10 * Math.sin(t * 14),
-      lean: Math.min(5, speed * 2.5) + fl.pitch + fl.wavePitch,
+      lean: Math.min(5, speed * 2.5) + 4 * s.runUp + fl.pitch + fl.wavePitch, // leans in harder on a run-up
       wing_flap: 22 * sq,
     });
     duck.object.position.copy(b(s.pos.x, s.pos.y, TUB_WATER.z - 0.06 + fl.height));
