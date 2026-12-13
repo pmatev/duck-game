@@ -21,7 +21,7 @@ OUT_DIR = sys.argv[1] if len(sys.argv) > 1 else "npcs"
 ONLY = set(sys.argv[2:])
 
 PALETTE = {
-    "eye": "#3B3734", "mat": "#EBA1A0",
+    "eye": "#3B3734", "mat": "#EBA1A0", "ink": "#3B3734", "inkBrow": "#3E2A22",
     "skin": "#B97A57", "skinGran": "#C48A66",
     "hairPip": "#5A3A2E", "hairDad": "#3E2A22", "hairGran": "#D8D8E2",
     "pipShirt": "#A893D9", "denim": "#5E8CCB", "welly": "#D95B5B",

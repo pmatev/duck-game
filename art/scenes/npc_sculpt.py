@@ -42,14 +42,14 @@ class Sculpt:
         o.modifiers.new("sub", "SUBSURF").levels = 2
         return self._take(o, key, fuse)
 
-    def blob(self, key, c, r, rot=(0, 0, 0), fuse=True):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=1, location=c)
+    def blob(self, key, c, r, rot=(0, 0, 0), fuse=True, seg=32):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=seg, ring_count=seg // 2, radius=1, location=c)
         o = bpy.context.object
         o.scale = r
         o.rotation_euler = [math.radians(a) for a in rot]
         return self._take(o, key, fuse)
 
-    def lathe(self, key, profile, c=(0, 0, 0), squash_y=1.0, fuse=True):
+    def lathe(self, key, profile, c=(0, 0, 0), squash_y=1.0, fuse=True, subdiv=0):
         """Spin a side outline [(radius, z), ...] round the vertical axis; squash_y flattens front to back."""
         segs = 48
         verts, faces = [], []
@@ -66,6 +66,8 @@ class Sculpt:
         me.from_pydata(verts, [], faces)
         o = bpy.data.objects.new("lathe", me)
         bpy.context.collection.objects.link(o)
+        if subdiv:
+            o.modifiers.new("sub", "SUBSURF").levels = subdiv
         return self._take(o, key, fuse)
 
     def ring(self, key, c, major, minor, rot=(0, 0, 0), squash_y=1.0, fuse=True):
@@ -93,7 +95,10 @@ class Sculpt:
             bpy.ops.object.join()
         return bpy.context.object
 
-    def fuse(self, key, voxel=0.005, smooth=25, keep=0.08):
+    def fuse(self, key, voxel=0.004, smooth=40, keep=0.06):
+        """Fuse a region into one surface, then decimate it to a game budget while keeping the
+        smooth normals of the dense surface (transferred as custom normals), so the cel
+        shader's hard light/shadow edge runs cleanly instead of wobbling over facets."""
         o = self._join(self.regions[key])
         rm = o.modifiers.new("remesh", "REMESH")
         rm.mode = "VOXEL"
@@ -102,9 +107,21 @@ class Sculpt:
         sm.iterations = smooth
         sm.lambda_factor = 1.0
         sm.use_volume_preserve = True
+        self._apply_all(o)
+        for p in o.data.polygons:
+            p.use_smooth = True
+        dense = o.copy()
+        dense.data = o.data.copy()
+        bpy.context.collection.objects.link(dense)
         dec = o.modifiers.new("decimate", "DECIMATE")
         dec.ratio = keep
+        dt = o.modifiers.new("normals", "DATA_TRANSFER")
+        dt.object = dense
+        dt.use_loop_data = True
+        dt.data_types_loops = {"CUSTOM_NORMAL"}
+        dt.loop_mapping = "POLYINTERP_NEAREST"
         self._apply_all(o)
+        bpy.data.objects.remove(dense)
         o.data.materials.clear()
         o.data.materials.append(self.mat(key))
         for p in o.data.polygons:
@@ -134,10 +151,13 @@ def dad(S):
     """Dad, 1.8 m: tall, long flared dressing gown with a shawl collar, bed-head hair, round glasses."""
     # Gown: a lathed outline, flaring to the hem and nipped at the belt, flattened front to back
     S.lathe("gown", [(0.0, 0.13), (0.29, 0.13), (0.3, 0.16), (0.27, 0.45), (0.235, 0.8), (0.215, 0.9),
-                     (0.235, 1.05), (0.25, 1.2), (0.235, 1.3), (0.17, 1.37), (0.09, 1.41), (0.0, 1.42)], squash_y=0.72)
+                     (0.235, 1.05), (0.25, 1.2), (0.235, 1.3), (0.17, 1.37), (0.09, 1.41), (0.0, 1.42)], squash_y=0.72,
+            fuse=False, subdiv=2)  # kept as one clean lathed surface; only the sleeves are fused
     # Shawl collar: a rolled band from behind the neck down to the belt, on each side
     for s in (-1, 1):
-        S.limb("gown", [(s * 0.07, 0.05, 1.43), (s * 0.12, -0.08, 1.38), (s * 0.07, -0.17, 1.17), (s * 0.02, -0.17, 0.97)], [0.035, 0.04, 0.035, 0.03])
+        # Shawl collar: a separate smooth roll lying on the gown, so its edge reads crisply
+        S.limb("gown", [(s * 0.075, 0.06, 1.43), (s * 0.12, -0.06, 1.4), (s * 0.1, -0.15, 1.27), (s * 0.06, -0.175, 1.12), (s * 0.02, -0.18, 0.96)],
+               [0.03, 0.038, 0.036, 0.032, 0.026], fuse=False)
         # Sleeves: shoulder, elbow (slightly bent forward), wide cuff
         S.limb("gown", [(s * 0.2, 0, 1.3), (s * 0.29, 0.0, 1.12), (s * 0.3, -0.05, 0.95), (s * 0.29, -0.1, 0.84), (s * 0.29, -0.105, 0.8)], [0.075, 0.068, 0.07, 0.08, 0.085])
     # Belt and its hanging knot
@@ -148,13 +168,12 @@ def dad(S):
 
     # Skin: head with a softly squared jaw, nose and ears, the V of the chest, hands, ankles
     head_c, head_r = (0, -0.01, 1.62), (0.175, 0.17, 0.2)
-    S.blob("skin", head_c, head_r)
-    S.blob("skin", (0, -0.035, 1.52), (0.14, 0.13, 0.09))                      # jaw and chin
-    S.limb("skin", [(0, 0.0, 1.36), (0, -0.01, 1.5)], [0.07, 0.072])           # neck
+    S.blob("skin", head_c, head_r, fuse=False, seg=64)                         # one clean shape: no lumps on the face
+    S.limb("skin", [(0, 0.0, 1.36), (0, -0.01, 1.5)], [0.07, 0.072], fuse=False)  # neck, hidden under the jaw
     nose = on_front(head_c, head_r, 0, 1.595)
-    S.limb("skin", [nose + Vector((0, 0.02, 0.03)), nose + Vector((0, -0.015, -0.005))], [0.018, 0.026])
+    S.limb("skin", [nose + Vector((0, 0.02, 0.03)), nose + Vector((0, -0.015, -0.005))], [0.018, 0.026], fuse=False)
     for s in (-1, 1):
-        S.blob("skin", (s * 0.17, 0.0, 1.61), (0.03, 0.04, 0.05), rot=(0, 0, s * 20))  # ears
+        S.blob("skin", (s * 0.17, 0.0, 1.61), (0.03, 0.04, 0.05), rot=(0, 0, s * 20), fuse=False)  # ears
         # Mitten hand: palm and a thumb, coming out of the cuff
         S.limb("skin", [(s * 0.29, -0.105, 0.84), (s * 0.29, -0.11, 0.77), (s * 0.285, -0.12, 0.71)], [0.04, 0.05, 0.042])
         S.limb("skin", [(s * 0.28, -0.12, 0.78), (s * 0.262, -0.15, 0.75)], [0.02, 0.018])
@@ -171,13 +190,14 @@ def dad(S):
     # Crisp details: eyes, brows, mouth, round glasses
     for s in (-1, 1):
         e = on_front(head_c, head_r, s * 0.068, 1.63)
-        S.blob("eye", e, (0.02, 0.012, 0.03), fuse=False)
-        S.limb("hairDad", [e + Vector((-s * 0.03, -0.012, 0.055)), e + Vector((s * 0.03, -0.012, 0.06))], [0.009, 0.007], fuse=False)
+        # Modelled features use the "ink" keys so the game can hide them and draw the face instead (?face=drawn)
+        S.blob("ink", e, (0.02, 0.012, 0.03), fuse=False)
+        S.limb("inkBrow", [e + Vector((-s * 0.03, -0.012, 0.055)), e + Vector((s * 0.03, -0.012, 0.06))], [0.009, 0.007], fuse=False)
         S.ring("eye", e + Vector((0, -0.022, 0)), 0.045, 0.006, rot=(90, 0, 0), fuse=False)
         S.limb("eye", [e + Vector((s * 0.045, -0.02, 0.005)), Vector((s * 0.172, -0.02, 1.63))], [0.005, 0.005], fuse=False)  # arms
     S.limb("eye", [on_front(head_c, head_r, -0.023, 1.635) + Vector((0, -0.03, 0)), on_front(head_c, head_r, 0.023, 1.635) + Vector((0, -0.03, 0))], [0.006, 0.006], fuse=False)
-    m = on_front((0, -0.035, 1.52), (0.14, 0.13, 0.09), 0, 1.53)
-    S.limb("eye", [m + Vector((-0.03, 0.006, 0.006)), m + Vector((0, -0.002, -0.002)), m + Vector((0.03, 0.006, 0.006))], [0.007, 0.008, 0.007], fuse=False)
+    m = on_front(head_c, head_r, 0, 1.535)
+    S.limb("ink", [m + Vector((-0.03, 0.006, 0.006)), m + Vector((0, -0.002, -0.002)), m + Vector((0.03, 0.006, 0.006))], [0.007, 0.008, 0.007], fuse=False)
 
 
 SCULPTED = {"dad": dad}

@@ -57,6 +57,9 @@ export const PALETTE = {
   bell: "#E0B44C",
   fish: "#F2954A",
   fin: "#F7C08A",
+  /** Modelled facial features; hidden when the face is drawn on instead (src/faces.ts). */
+  ink: "#3B3734",
+  inkBrow: "#3E2A22",
 } as const;
 
 export type PaletteKey = keyof typeof PALETTE;
@@ -65,7 +68,7 @@ export type PaletteKey = keyof typeof PALETTE;
 const HIGHLIGHT: Partial<Record<PaletteKey, number>> = {
   duck: 0.7, beak: 0.5, eye: 1.0, bubble: 0.9, tub: 0.5, sink: 0.5,
   pot: 0.45, leaf: 0.45, soap: 0.5, feet: 0.4, frame: 0.5,
-  welly: 0.5, teal: 0.5, bell: 0.8, fish: 0.6, collarRed: 0.4,
+  ink: 1.0, welly: 0.5, teal: 0.5, bell: 0.8, fish: 0.6, collarRed: 0.4,
 };
 
 export const AMBIENT = 0.66; // flat base brightness (shadow level)

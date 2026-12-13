@@ -24,6 +24,14 @@ test.describe("looks", () => {
     });
   });
 
+  test.describe("Dad close-up with a drawn face", () => {
+    test.use({ query: "view=cast&focus=dad&face=drawn" });
+    test("the drawn face matches the approved picture", async ({ game, page }) => {
+      await game.step(1);
+      await expect(page.locator("canvas")).toHaveScreenshot("dad-drawn-face.png", { mask: [page.locator("#hint")] });
+    });
+  });
+
   test.describe("NPCs in the bathroom", () => {
     test.use({ query: "cast&zoom=4.5" });
     test("the family stands around the tub and the duck still paddles", async ({ game, page }) => {
