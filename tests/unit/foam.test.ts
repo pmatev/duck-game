@@ -124,3 +124,58 @@ describe("Foam", () => {
     expect(s.splits).toBeGreaterThan(0);
   });
 });
+
+describe("Foam mixed with loose bubbles", () => {
+  /** A mixed foam holding only the given clusters: [x, y, r, bubbly]. */
+  const mixed = (puffs: [number, number, number, boolean][]) => {
+    const f = new Foam(B, 1, undefined, puffs.length, { bubbles: 0.5 });
+    puffs.forEach(([x, y, r, bubbly], i) => Object.assign(f.puffs[i], { x, y, r, shown: r, vx: 0, vy: 0, bubbly }));
+    return f;
+  };
+
+  it("starts with about the asked-for share of bubble clusters; plain foam has none", () => {
+    const f = new Foam(B, 7, undefined, FOAM.count, { bubbles: 0.4 });
+    expect(f.state().bubbly / FOAM.count).toBeGreaterThan(0.25);
+    expect(f.state().bubbly / FOAM.count).toBeLessThan(0.55);
+    expect(new Foam(B, 7).state().bubbly).toBe(0);
+  });
+
+  it("the duck pops bubbles it touches, but only pushes foam", () => {
+    const f = mixed([[0, 0.5, 0.25, true], [0, -0.5, 0.25, false]]);
+    run(f, 0.7, { x: -1.5, y: 0, vx: 2, vy: 0 }); // reaches them after about half a second
+    expect(f.popped).toBe(1);
+    expect(f.puffs.filter((p) => p.bubbly)).toHaveLength(0);
+    expect(f.puffs.filter((p) => !p.bubbly)).toHaveLength(1); // the foam got shoved, not popped
+    expect(f.pops).toHaveLength(1); // a burst to show...
+    run(f, FOAM.popLife + 0.1);
+    expect(f.pops).toHaveLength(0); // ...that fades
+  });
+
+  it("bubbles drift right past the duck without popping until it actually touches them", () => {
+    const f = mixed([[0, 0, 0.25, true]]);
+    run(f, 1, { x: 0, y: FOAM.duckR + 0.25 + 0.3, vx: 0, vy: 0 });
+    expect(f.popped).toBe(0);
+  });
+
+  it("popped bubbles froth back up off the foam, away from the duck", () => {
+    const f = new Foam(B, 7, undefined, FOAM.count, { bubbles: 0.4 });
+    const target = f.state().bubbly;
+    f.puffs.splice(0, f.puffs.length, ...f.puffs.filter((p) => !p.bubbly)); // pop them all
+    const duck = { x: 0, y: 0, vx: 0, vy: 0 };
+    let nearDuck = 0;
+    for (let i = 0; i < 120 * 60; i++) {
+      const before = new Set(f.puffs.map((p) => p.id));
+      f.step(DT, duck);
+      for (const p of f.puffs) if (!before.has(p.id) && Math.hypot(p.x - duck.x, p.y - duck.y) < FOAM.duckR + 0.5) nearDuck++;
+    }
+    expect(f.state().bubbly).toBeGreaterThan(target * 0.8);
+    expect(f.state().bubbly).toBeLessThanOrEqual(target);
+    expect(nearDuck).toBe(0);
+  });
+
+  it("bubbles and foam clump together but never merge into each other", () => {
+    const f = mixed([[0, 0, 0.2, true], [0.3, 0, 0.2, false]]);
+    for (let i = 0; i < 20; i++) run(f, 30);
+    expect(f.merges).toBe(0);
+  });
+});

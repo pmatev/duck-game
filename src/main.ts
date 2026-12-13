@@ -2,7 +2,7 @@
  * First playable: the rubber duck floating in the bathroom tub.
  *   index.html               the bathroom, playable
  *   index.html?view=poses    model sheet, for comparing against the Blender render
- *   index.html?foam=suds     soap foam look: suds (default), puffs, bubbles, balls (the old look) or none
+ *   index.html?foam=suds     soap foam look: suds (default), mix (puffs + popping bubbles), puffs, bubbles, balls (the old look) or none
  *   index.html?zoom=3        camera pulled back (3x as far) to see the whole room
  */
 import * as THREE from "three";
@@ -14,7 +14,7 @@ import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { FLOAT, Float } from "./float";
 import { GamepadInput, TouchStick } from "./input";
 import { Foam } from "./foam";
-import { FOAM_LOOKS, makeFoamView, type FoamLook, type FoamView } from "./foamView";
+import { FOAM_LOOKS, foamOptions, makeFoamView, type FoamLook, type FoamView } from "./foamView";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? "bath";
@@ -135,8 +135,8 @@ function setupBath(): THREE.Camera {
   }
 
   // Soap foam: drifts, clumps and merges, and gets pushed out of the duck's way. ?foam= picks the look.
-  const fm = (foam = new Foam(TUB_WATER, 7, s.pos));
   const look = (FOAM_LOOKS as readonly string[]).includes(params.get("foam") ?? "") ? params.get("foam") as FoamLook : "suds";
+  const fm = (foam = new Foam(TUB_WATER, 7, s.pos, undefined, foamOptions(look)));
   const foamView = (foamDraw = makeFoamView(look, { scene, renderer, b, foam: fm, z: TUB_WATER.z }));
   foamView.update();
 
@@ -260,7 +260,7 @@ if (params.has("test")) {
     },
     /** The soap foam: counts, total area, clumps and how close it is to the duck (see FoamState). */
     foam() {
-      return foam ? { ...foam.state(sim?.pos), puffs: foam.puffs.map((p) => ({ x: p.x, y: p.y, r: p.r })) } : null;
+      return foam ? { ...foam.state(sim?.pos), puffs: foam.puffs.map((p) => ({ x: p.x, y: p.y, r: p.r, bubbly: p.bubbly })) } : null;
     },
     /** Which way the drawn duck's beak points, in degrees (Blender xy), to check it matches the sim. */
     modelHeading() {

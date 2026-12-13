@@ -38,6 +38,11 @@ export const FOAM = {
   splitR: 0.3,
   /** Water drag on the puffs, and how far they keep from the tub sides. */
   drag: 1.6,
+  /** Mixed foam (bubbles > 0): how many of the clusters are loose soap bubbles that pop at a touch,
+   * how fast new bubble clusters froth up off the foam (per second), and how long a pop shows. */
+  bubbleSize: 0.26,
+  bubbleRate: 0.5,
+  popLife: 0.45,
   wallPad: 0.12,
   maxSpeed: 3,
 };
@@ -56,6 +61,16 @@ export interface Puff {
   cooldown: number;
   /** Random 0..1 for per-puff variety in the looks. */
   seed: number;
+  /** A cluster of loose soap bubbles rather than foam: pops when the duck touches it. */
+  bubbly: boolean;
+}
+
+/** A bubble cluster that just popped, for the looks to show a little burst. */
+export interface Pop { x: number; y: number; r: number; age: number }
+
+export interface FoamOptions {
+  /** Share of the starting clusters that are loose bubbles (0 = all foam, the default). */
+  bubbles?: number;
 }
 
 export interface FoamState {
@@ -68,6 +83,9 @@ export interface FoamState {
   duckGap: number;
   merges: number;
   splits: number;
+  /** Bubble clusters popped by the duck so far, and how many are on the water now. */
+  popped: number;
+  bubbly: number;
   /** Largest puff radius. */
   biggest: number;
   /** Whether every puff is on the water, edges included. */
@@ -89,11 +107,16 @@ export class Foam {
   t = 0;
   merges = 0;
   splits = 0;
+  popped = 0;
+  /** Recent pops, newest last; each lasts FOAM.popLife seconds. */
+  readonly pops: Pop[] = [];
   private nextId = 0;
   private readonly rand: () => number;
 
   /** `avoid` keeps the starting clumps clear of the duck's starting spot. */
-  constructor(readonly bounds: Bounds, seed = 7, avoid?: { x: number; y: number }, count = FOAM.count) {
+  private readonly bubbleTarget: number;
+
+  constructor(readonly bounds: Bounds, seed = 7, avoid?: { x: number; y: number }, count = FOAM.count, readonly options: FoamOptions = {}) {
     this.rand = mulberry32(seed);
     const r = this.rand;
     const b = bounds;
@@ -111,13 +134,16 @@ export class Foam {
       const [cx, cy] = centres[i % centres.length];
       const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 1.1;
       const rad = FOAM.minR + (FOAM.maxR * 0.7 - FOAM.minR) * r() * r();
-      this.add(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.8, rad, 0, 0);
+      const p = this.add(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.8, rad, 0, 0);
+      // Mixed foam: some clusters in each clump are loose bubbles
+      if (options.bubbles && r() < options.bubbles) { p.bubbly = true; p.r = p.shown = FOAM.bubbleSize * (0.7 + 0.6 * r()); }
     }
+    this.bubbleTarget = this.puffs.filter((p) => p.bubbly).length;
     for (const p of this.puffs) this.keepInside(p);
   }
 
   private add(x: number, y: number, r: number, vx: number, vy: number): Puff {
-    const p: Puff = { id: this.nextId++, x, y, vx, vy, r, shown: r, squish: 0, cooldown: 0, seed: this.rand() };
+    const p: Puff = { id: this.nextId++, x, y, vx, vy, r, shown: r, squish: 0, cooldown: 0, seed: this.rand(), bubbly: false };
     this.puffs.push(p);
     return p;
   }
@@ -169,7 +195,7 @@ export class Foam {
         a.vx += rvx * s * (mb / m) * 2; a.vy += rvy * s * (mb / m) * 2;
         b.vx -= rvx * s * (ma / m) * 2; b.vy -= rvy * s * (ma / m) * 2;
         // Resting together: now and then two puffs become one bigger one
-        if (mergeA < 0 && gap < 0 && Math.hypot(rvx, rvy) < 0.25 && Math.hypot(a.r, b.r) <= FOAM.maxR
+        if (mergeA < 0 && gap < 0 && a.bubbly === b.bubbly && Math.hypot(rvx, rvy) < 0.25 && Math.hypot(a.r, b.r) <= FOAM.maxR
           && this.rand() < FOAM.mergeRate * dt) { mergeA = i; mergeB = j; }
       }
     }
@@ -177,6 +203,7 @@ export class Foam {
 
     // The duck: a soft but firm push out of its way, carrying puffs along ahead of it
     let split: Puff | undefined;
+    const popping: Puff[] = [];
     if (duck) {
       for (const p of P) {
         const dx = p.x - duck.x, dy = p.y - duck.y;
@@ -184,6 +211,7 @@ export class Foam {
         const clear = FOAM.duckR + p.r * 0.6; // foam squashes against the duck a little
         const d = Math.hypot(dx, dy);
         if (d >= clear) continue;
+        if (p.bubbly) { popping.push(p); continue; } // loose bubbles pop at a touch
         const nx = d > 1e-6 ? dx / d : 1, ny = d > 1e-6 ? dy / d : 0;
         const over = clear - d;
         p.vx += nx * FOAM.duckPush * over * dt;
@@ -202,11 +230,19 @@ export class Foam {
         if (d < minD) { p.x = duck.x + nx * minD; p.y = duck.y + ny * minD; }
       }
     }
+    for (const p of popping) {
+      P.splice(P.indexOf(p), 1);
+      this.pops.push({ x: p.x, y: p.y, r: p.shown, age: 0 });
+      this.popped++;
+    }
+    for (const q of this.pops) q.age += dt;
+    while (this.pops.length && this.pops[0].age > FOAM.popLife) this.pops.shift();
+    if (this.options.bubbles) this.froth(dt, duck);
     if (split && P.length < FOAM.maxCount) this.split(split, -(split.y - duck!.y), split.x - duck!.x, 0.6);
     // Fizz: now and then a full-size puff breaks in two by itself
     for (const p of P) {
       if (P.length >= FOAM.maxCount) break;
-      if (p.r > FOAM.maxR * 0.9 && p.cooldown <= 0 && this.rand() < FOAM.fizzRate * dt) {
+      if (!p.bubbly && p.r > FOAM.maxR * 0.9 && p.cooldown <= 0 && this.rand() < FOAM.fizzRate * dt) {
         const a = this.rand() * Math.PI * 2;
         this.split(p, Math.cos(a), Math.sin(a), 0.15);
         break;
@@ -225,6 +261,25 @@ export class Foam {
       p.squish = Math.max(0, p.squish - dt * 2.2);
       p.cooldown = Math.max(0, p.cooldown - dt);
     }
+  }
+
+  /**
+   * Mixed foam: popped bubbles slowly come back, frothing up beside a foam puff that is well away
+   * from the duck, so the bath never runs out of bubbles to pop.
+   */
+  private froth(dt: number, duck?: { x: number; y: number }) {
+    const P = this.puffs;
+    if (P.length >= FOAM.maxCount) return;
+    const bubbly = P.reduce((n, p) => n + (p.bubbly ? 1 : 0), 0);
+    if (bubbly >= this.bubbleTarget || this.rand() >= FOAM.bubbleRate * dt) return;
+    const foam = P.filter((p) => !p.bubbly && (!duck || Math.hypot(p.x - duck.x, p.y - duck.y) > FOAM.duckR + 1.2));
+    if (!foam.length) return;
+    const host = foam[Math.floor(this.rand() * foam.length)];
+    const a = this.rand() * Math.PI * 2, r = FOAM.bubbleSize * (0.7 + 0.6 * this.rand());
+    const p = this.add(host.x + Math.cos(a) * (host.r + r) * 0.8, host.y + Math.sin(a) * (host.r + r) * 0.8, r, host.vx, host.vy);
+    p.bubbly = true;
+    p.shown = 0.01; // swells up from nothing
+    this.keepInside(p);
   }
 
   /** Two puffs become one, keeping their area, at their area-weighted middle. */
@@ -306,6 +361,6 @@ export class Foam {
       const e = p.r * 0.7; // its edge, not just its middle
       if (!(p.x - e >= b.minX && p.x + e <= b.maxX && p.y - e >= b.minY && p.y + e <= b.maxY)) inside = false;
     }
-    return { count: this.puffs.length, area, clumps: this.clumpCount(), duckGap: gap, merges: this.merges, splits: this.splits, biggest, inside };
+    return { count: this.puffs.length, area, clumps: this.clumpCount(), duckGap: gap, merges: this.merges, splits: this.splits, popped: this.popped, bubbly: this.puffs.filter((p) => p.bubbly).length, biggest, inside };
   }
 }

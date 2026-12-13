@@ -1,5 +1,7 @@
 /**
  * Draws the soap foam from src/foam.ts in one of a few looks, picked with ?foam=:
+ *   mix      cloud puffs mixed with clusters of loose bubbles that pop when the duck touches them
+ *            (the foam is made with { bubbles } for this look: see foamOptions)
  *   suds     (default) suds blanket: the puffs melt into one soft foam surface (2D metaballs) that thins
  *            into lacy bubbles at its edges
  *   puffs    cloud puffs: lumpy little meringue domes with soft shading and pale see-through edges
@@ -10,10 +12,10 @@
  */
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { FOAM, mulberry32, type Foam } from "./foam";
+import { FOAM, mulberry32, type Foam, type FoamOptions, type Puff } from "./foam";
 import { AMBIENT, SUN, celMaterial } from "./style";
 
-export const FOAM_LOOKS = ["puffs", "suds", "bubbles", "balls", "none"] as const;
+export const FOAM_LOOKS = ["mix", "suds", "puffs", "bubbles", "balls", "none"] as const;
 export type FoamLook = (typeof FOAM_LOOKS)[number];
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
@@ -32,8 +34,20 @@ export interface FoamView {
   beforeRender?(): void;
 }
 
+/** Settings for the foam simulation that a look needs. */
+export function foamOptions(look: FoamLook): FoamOptions {
+  return look === "mix" ? { bubbles: 0.4 } : {};
+}
+
+type Filter = (p: Puff) => boolean;
+const all: Filter = () => true;
+
 export function makeFoamView(look: FoamLook, ctx: Ctx): FoamView {
   switch (look) {
+    case "mix": {
+      const views = [puffsView(ctx, (p) => !p.bubbly), bubblesView(ctx, (p) => p.bubbly), popsView(ctx)];
+      return { update() { for (const v of views) v.update(); } };
+    }
     case "puffs": return puffsView(ctx);
     case "bubbles": return bubblesView(ctx);
     case "balls": return ballsView(ctx);
@@ -104,7 +118,7 @@ const softVertex = /* glsl */ `
   }
 `;
 
-function puffsView(ctx: Ctx): FoamView {
+function puffsView(ctx: Ctx, show: Filter = all): FoamView {
   const mat = new THREE.ShaderMaterial({
     name: "foam-puffs",
     vertexShader: softVertex,
@@ -142,6 +156,7 @@ function puffsView(ctx: Ctx): FoamView {
       const counts = [0, 0, 0];
       const t = ctx.foam.t;
       for (const p of ctx.foam.puffs) {
+        if (!show(p)) continue;
         const k = p.id % 3;
         variants[k].setMatrixAt(counts[k]++, placePuff(ctx, p.x, p.y, p.shown * 1.05, p.squish, p.seed, t));
       }
@@ -308,7 +323,7 @@ function sudsView(ctx: Ctx): FoamView {
 
 // --- C: airy bubbles ---------------------------------------------------------------------------
 
-function bubblesView(ctx: Ctx): FoamView {
+function bubblesView(ctx: Ctx, show: Filter = all): FoamView {
   const MAX_PER = 12;
   const mat = new THREE.ShaderMaterial({
     name: "foam-bubbles",
@@ -361,6 +376,7 @@ function bubblesView(ctx: Ctx): FoamView {
       const t = ctx.foam.t;
       let n = 0;
       for (const p of ctx.foam.puffs) {
+        if (!show(p)) continue;
         if (layouts.size > 400) layouts.clear();
         const many = Math.min(MAX_PER, Math.round(3 + 9 * (p.shown / FOAM.maxR) ** 2));
         const l = layout(p.seed);
@@ -373,6 +389,54 @@ function bubblesView(ctx: Ctx): FoamView {
       }
       mesh.count = n;
       mesh.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
+// --- Pops: a flash ring and a spray of droplets where a bubble cluster burst ---------------------
+
+function popsView(ctx: Ctx): FoamView {
+  const MAX = 12, DROPS = 10;
+  const ringGeo = new THREE.RingGeometry(0.72, 1, 40).rotateX(-Math.PI / 2);
+  const rings = Array.from({ length: MAX }, () => {
+    const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: "#FFFFFF", transparent: true, depthWrite: false }));
+    m.visible = false;
+    m.renderOrder = 3;
+    ctx.scene.add(m);
+    return m;
+  });
+  const drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ color: "#FFFFFF" }), MAX * DROPS);
+  drops.frustumCulled = false;
+  ctx.scene.add(drops);
+  return {
+    update() {
+      const pops = ctx.foam.pops.slice(-MAX);
+      let n = 0;
+      rings.forEach((m, i) => {
+        const q = pops[i];
+        m.visible = !!q;
+        if (!q) return;
+        const k = q.age / FOAM.popLife; // 0..1
+        m.position.copy(ctx.b(q.x, q.y, ctx.z + 0.01));
+        m.scale.setScalar(q.r * (1.1 + 2.4 * Math.sqrt(k)));
+        (m.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k) * (1 - k);
+        // Droplets fly out and up, then fall back
+        const rand = mulberry32(Math.round(q.x * 1000 + q.y * 7919));
+        for (let j = 0; j < DROPS; j++) {
+          const a = (j / DROPS) * Math.PI * 2 + rand() * 0.5, sp = 0.9 + rand() * 0.8;
+          const t = q.age;
+          const out = q.r * 0.6 + sp * t;
+          const up = (1.4 + rand()) * t - 6 * t * t;
+          if (up < -0.02) continue;
+          dummy.position.copy(ctx.b(q.x + Math.cos(a) * out, q.y + Math.sin(a) * out, ctx.z + 0.05 + up));
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.setScalar(0.055 * (1 - 0.5 * k));
+          dummy.updateMatrix();
+          drops.setMatrixAt(n++, dummy.matrix);
+        }
+      });
+      drops.count = n;
+      drops.instanceMatrix.needsUpdate = true;
     },
   };
 }

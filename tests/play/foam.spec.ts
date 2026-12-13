@@ -1,7 +1,7 @@
 /** Soap foam: it gets shoved softly out of the duck's way, and every look draws. Clips of each look for comparing. */
 import { test, expect, type Game } from "./game";
 
-interface FoamInfo { count: number; area: number; clumps: number; duckGap: number; inside: boolean; puffs: { x: number; y: number; r: number }[] }
+interface FoamInfo { count: number; area: number; clumps: number; duckGap: number; inside: boolean; popped: number; bubbly: number; puffs: { x: number; y: number; r: number; bubbly: boolean }[] }
 const foam = (game: Game): Promise<FoamInfo> => game.page.evaluate(() => (window as any).__game.foam());
 
 /** Share of the picture that is foam-white (nothing else in the bathroom is that white). */
@@ -18,9 +18,10 @@ const whiteShare = (game: Game) => game.page.evaluate(() => {
   return white / (px.length / 4);
 });
 
-/** Put the duck a few lengths from the biggest clump, so that pressing right paddles straight into it. */
-async function lineUpOnClump(game: Game) {
+/** Put the duck a few lengths from the biggest clump (or of bubbles), so that pressing right paddles straight into it. */
+async function lineUpOnClump(game: Game, bubbles = false) {
   const f = await foam(game);
+  if (bubbles) f.puffs = f.puffs.filter((p) => p.bubbly);
   const fwd = (await game.forward())!;
   const right = { x: fwd.y, y: -fwd.x };
   // The clump: the puff with the most foam around it
@@ -65,13 +66,30 @@ test.describe("no foam", () => {
   });
 });
 
-for (const look of ["puffs", "suds", "bubbles", "balls"]) {
+test.describe("foam mixed with bubbles", () => {
+  test.use({ query: "foam=mix", viewport: { width: 1280, height: 720 } });
+  test("paddling into bubbles pops them, and they froth back later", async ({ game }) => {
+    await game.seconds(0.5);
+    const start = await foam(game);
+    expect(start.bubbly).toBeGreaterThan(10);
+    expect(start.count - start.bubbly).toBeGreaterThan(10); // and plenty of foam
+    await lineUpOnClump(game, true);
+    await game.play([{ seconds: 0.4 }, { hold: ["ArrowRight"], seconds: 2.0 }]);
+    const popped = await foam(game);
+    expect(popped.popped).toBeGreaterThan(0);
+    expect(popped.bubbly).toBeLessThan(start.bubbly);
+    await game.seconds(30);
+    expect((await foam(game)).bubbly).toBeGreaterThan(popped.bubbly);
+  });
+});
+
+for (const look of ["mix", "puffs", "suds", "bubbles", "balls"]) {
   test.describe(`foam look ${look}`, () => {
     test.use({ query: `foam=${look}`, viewport: { width: 1280, height: 720 } });
     test("paddling through the foam", async ({ game }) => {
       await game.seconds(0.3);
       expect(await whiteShare(game), "foam is drawn").toBeGreaterThan(NO_FOAM_WHITE + 0.003);
-      await lineUpOnClump(game);
+      await lineUpOnClump(game, look === "mix");
       await game.play([
         { seconds: 0.6 },
         { hold: ["ArrowRight"], seconds: 2.2 },
