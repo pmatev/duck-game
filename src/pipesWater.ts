@@ -20,7 +20,7 @@
  * functions, so unit tests can check it. Positions are Blender xy unless named otherwise.
  */
 import * as THREE from "three";
-import { CHAMBER, OUTFALL, PIPES, radiusOf, type Pipe, type PipesLevel, type Surge } from "./pipes";
+import { CHAMBER, OUTFALL, PIPES, PIPE_SPECS, radiusOf, type Pipe, type PipesLevel, type Surge } from "./pipes";
 import { Float } from "./float";
 import { Foam } from "./foam";
 import { foamOptions, makeFoamView, type FoamView } from "./foamView";
@@ -509,7 +509,8 @@ export interface PipesWaterOptions { ripples: boolean; sync: boolean }
 export class PipesWater {
   readonly pool: THREE.Mesh;
   readonly float = new Float();
-  private readonly sheets: Sheet[] = [];
+  /** Each pipe's sheet, by its index in level.pipes (none for the long pipe's pieces not drawn, or no longer drawn). */
+  private readonly sheets: (Sheet | undefined)[] = [];
   private readonly falls: Fall[] = [];
   private readonly materials: THREE.ShaderMaterial[] = [];
   private readonly poolMat: THREE.ShaderMaterial;
@@ -529,54 +530,10 @@ export class PipesWater {
   private last = { bump: 0, squeak: 0, mode: "" };
   time = 0;
 
-  constructor(private readonly level: PipesLevel, scene: THREE.Scene, renderer: THREE.WebGLRenderer, private readonly b: ToThree, lights: BakedLight[], opts: PipesWaterOptions) {
+  constructor(private readonly level: PipesLevel, private readonly scene: THREE.Scene, renderer: THREE.WebGLRenderer, private readonly b: ToThree, lights: BakedLight[], opts: PipesWaterOptions) {
     const water = new THREE.Color(GLOW.water);
-    // --- The sheets down each pipe ---
-    level.pipes.forEach((pipe, index) => {
-      const halfWidth = sheetHalf(pipe), wr = waterRadius(pipe);
-      const rows = Math.ceil(pipe.length / FLOW.rowEvery) + 1, n = FLOW.across;
-      const frames: Sheet["frames"] = [];
-      const speeds: number[] = [];
-      for (let r = 0; r < rows; r++) {
-        const s = Math.min(pipe.length, r * FLOW.rowEvery), p = pipe.at(s);
-        frames.push({ pos: p.pos, up: p.up, right: p.right, s, bank: THREE.MathUtils.degToRad(bankAngle(p.bend, p.water)) });
-        speeds.push(p.water);
-      }
-      // Smooth the banking so the water rolls into and out of a bend rather than snapping
-      for (let pass = 0; pass < 3; pass++) for (let r = 1; r < rows - 1; r++) frames[r].bank = (frames[r - 1].bank + 2 * frames[r].bank + frames[r + 1].bank) / 4;
-      const phase = flowPhase(speeds, FLOW.rowEvery);
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(rows * n * 3), 3));
-      const flow = new Float32Array(rows * n * 3), row = new Float32Array(rows * n * 3), cols = new Float32Array(rows * n * 3);
-      const up = new THREE.Vector3(), col = new THREE.Color();
-      for (let r = 0; r < rows; r++) {
-        const p = pipe.at(frames[r].s);
-        const at = p.pos.clone().addScaledVector(p.up, -wr);
-        litWater(lightAt(b(at.x, at.y, at.z), up.set(p.up.x, p.up.z, -p.up.y), 1, lights, col), water, col);
-        for (let c = 0; c < n; c++) {
-          const i = r * n + c;
-          flow.set([(c / (n - 1) - 0.5) * 2 * halfWidth, phase[r], frames[r].s], i * 3);
-          row.set([0, rapids(p.water) + Math.min(0.3, Math.abs(frames[r].bank) * 0.4), 1], i * 3);
-          cols.set([col.r, col.g, col.b], i * 3);
-        }
-      }
-      geo.setAttribute("aFlow", new THREE.BufferAttribute(flow, 3));
-      geo.setAttribute("aRow", new THREE.BufferAttribute(row, 3));
-      geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
-      const idx: number[] = [];
-      for (let r = 0; r < rows - 1; r++) for (let c = 0; c < n - 1; c++) {
-        const a = r * n + c;
-        idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
-      }
-      geo.setIndex(idx);
-      const mat = waterMaterial(PIPE_VERTEX, PIPE_FRAGMENT, { uRef: { value: FLOW.refSpeed }, uHalf: { value: halfWidth } });
-      this.materials.push(mat);
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.frustumCulled = false;
-      mesh.renderOrder = 1;
-      scene.add(mesh);
-      this.sheets.push({ pipe, index, mesh, rows, frames, laid: new Float32Array(rows * 3).fill(NaN) });
-    });
+    // --- The sheets down each fixed pipe (the long pipe's pieces get theirs as they're drawn: addPipe) ---
+    for (let i = 0; i < PIPE_SPECS.length; i++) this.addPipe(i, lights);
 
     // --- Falls: wherever a pipe pours out above the chamber's water ---
     level.pipes.forEach((pipe, index) => {
@@ -662,7 +619,8 @@ export class PipesWater {
       this.chamberRipples = new RippleLayer(renderer, CHAMBER, opts.sync);
       this.chamberRipples.attach(this.poolMat, new THREE.Vector2(0.45, 0.9).normalize()); // lit from the far wall, towards the camera
       // One simulation sized for the longest pipe; a shorter one uses its start (the rest is never drawn)
-      const longest = Math.max(...level.pipes.map((p) => p.length));
+      // (and for the longest piece the long pipe might make)
+      const longest = Math.max(40, ...level.pipes.map((p) => p.length));
       const rows = Math.ceil(longest / FLOW.rippleCell);
       const data = new Uint16Array(rows * 4);
       const tex = new THREE.DataTexture(data, 1, rows, THREE.RGBAFormat, THREE.HalfFloatType);
@@ -687,6 +645,72 @@ export class PipesWater {
     this.pipeFoamView = makeFoamView("mix", this.pipeFoamCtx as Parameters<typeof makeFoamView>[1]);
   }
 
+  /** Lay a sheet of water down pipe `index`, lit by `lights`. */
+  addPipe(index: number, lights: BakedLight[]) {
+    const pipe = this.level.pipes[index], b = this.b, scene = this.scene;
+    const water = new THREE.Color(GLOW.water);
+      const halfWidth = sheetHalf(pipe), wr = waterRadius(pipe);
+    const rows = Math.ceil(pipe.length / FLOW.rowEvery) + 1, n = FLOW.across;
+    const frames: Sheet["frames"] = [];
+    const speeds: number[] = [];
+    for (let r = 0; r < rows; r++) {
+      const s = Math.min(pipe.length, r * FLOW.rowEvery), p = pipe.at(s);
+      frames.push({ pos: p.pos, up: p.up, right: p.right, s, bank: THREE.MathUtils.degToRad(bankAngle(p.bend, p.water)) });
+      speeds.push(p.water);
+    }
+    // Smooth the banking so the water rolls into and out of a bend rather than snapping
+    for (let pass = 0; pass < 3; pass++) for (let r = 1; r < rows - 1; r++) frames[r].bank = (frames[r - 1].bank + 2 * frames[r].bank + frames[r + 1].bank) / 4;
+    const phase = flowPhase(speeds, FLOW.rowEvery);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(rows * n * 3), 3));
+    const flow = new Float32Array(rows * n * 3), row = new Float32Array(rows * n * 3), cols = new Float32Array(rows * n * 3);
+    const up = new THREE.Vector3(), col = new THREE.Color();
+    for (let r = 0; r < rows; r++) {
+      const p = pipe.at(frames[r].s);
+      const at = p.pos.clone().addScaledVector(p.up, -wr);
+      litWater(lightAt(b(at.x, at.y, at.z), up.set(p.up.x, p.up.z, -p.up.y), 1, lights, col), water, col);
+      for (let c = 0; c < n; c++) {
+        const i = r * n + c;
+        flow.set([(c / (n - 1) - 0.5) * 2 * halfWidth, phase[r], frames[r].s], i * 3);
+        row.set([0, rapids(p.water) + Math.min(0.3, Math.abs(frames[r].bank) * 0.4), 1], i * 3);
+        cols.set([col.r, col.g, col.b], i * 3);
+      }
+    }
+    geo.setAttribute("aFlow", new THREE.BufferAttribute(flow, 3));
+    geo.setAttribute("aRow", new THREE.BufferAttribute(row, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+    const idx: number[] = [];
+    for (let r = 0; r < rows - 1; r++) for (let c = 0; c < n - 1; c++) {
+      const a = r * n + c;
+      idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
+    }
+    geo.setIndex(idx);
+    const mat = waterMaterial(PIPE_VERTEX, PIPE_FRAGMENT, { uRef: { value: FLOW.refSpeed }, uHalf: { value: halfWidth } });
+    this.materials.push(mat);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 1;
+    scene.add(mesh);
+    this.sheets[index] = { pipe, index, mesh, rows, frames, laid: new Float32Array(rows * 3).fill(NaN) };
+    }
+
+  /** Take away pipe `index`'s sheet (a piece of the long pipe no longer drawn). */
+  removePipe(index: number) {
+    const w = this.sheets[index];
+    if (!w) return;
+    this.scene.remove(w.mesh);
+    w.mesh.geometry.dispose();
+    const m = w.mesh.material as THREE.ShaderMaterial;
+    m.dispose();
+    this.materials.splice(this.materials.indexOf(m), 1);
+    this.sheets[index] = undefined;
+    if (this.ripplePipe === index) this.ripplePipe = -1;
+    if (this.pipeFoamFor === index) {
+      this.pipeFoamFor = 0;
+      this.pipeFoam = this.pipeFoamCtx.foam = this.makePipeFoam(0);
+    }
+  }
+
   /** Foam for a pipe, spread along it: x across the middle of its water, y along. */
   private makePipeFoam(index: number) {
     const pipe = this.level.pipes[index], w = sheetHalf(pipe) * 0.55;
@@ -696,7 +720,7 @@ export class PipesWater {
 
   /** A point on pipe `index`'s water (x across from the sheet's centre, y along), `z` above the surface, in three.js space. */
   private onSheet(index: number, x: number, y: number, z: number) {
-    const w = this.sheets[index], n = w.rows;
+    const w = this.sheets[index]!, n = w.rows;
     const f = w.frames[THREE.MathUtils.clamp(Math.round(y / FLOW.rowEvery), 0, n - 1)];
     const p = w.pipe.at(y);
     const rad = waterRadius(w.pipe) - this.level.levelAt(index, y) + 0.05 - z;
@@ -743,7 +767,8 @@ export class PipesWater {
   /** The duck on the water: its pushes on the ripples, the foam it shoves aside, and its bob on the ripples. */
   private stepDuckWater(dt: number) {
     const level = this.level;
-    const inPipe = level.mode === "pipe", inChamber = level.mode === "chamber";
+    // (in a pipe with its water drawn: the long pipe's pieces get theirs a frame after they're made)
+    const inPipe = level.mode === "pipe" && !!this.sheets[level.pipe], inChamber = level.mode === "chamber";
     const squeak = level.squeak > this.last.squeak + 1e-6;
     // Landing on the water (from the plughole or the spout) is a splash
     const landed = (inPipe || inChamber) && (this.last.mode === "fall" || this.last.mode === "air");
@@ -752,7 +777,7 @@ export class PipesWater {
     // In a pipe: the duck's place and motion on its water laid flat, relative to the drifting surface
     let pipeDuck: WaterInput | null = null, foamDuck: { x: number; y: number; vx: number; vy: number } | undefined;
     if (inPipe) {
-      const sheet = this.sheets[level.pipe];
+      const sheet = this.sheets[level.pipe]!;
       const f = sheet.frames[THREE.MathUtils.clamp(Math.round(level.s / FLOW.rowEvery), 0, sheet.rows - 1)];
       const x = acrossAt(level.angle, f.bank, waterRadius(sheet.pipe));
       const across = level.angleVel * waterRadius(sheet.pipe);
@@ -790,12 +815,12 @@ export class PipesWater {
         this.advect.data[r * 4] = THREE.DataUtils.toHalfFloat(v / WATER.stepsPerSecond / len);
       }
       this.advect.tex.needsUpdate = true;
-      this.sheets.forEach((w, i) => { if (i === level.pipe) this.pipeRipples!.attach(w.mesh.material as THREE.ShaderMaterial, new THREE.Vector2(0.3, -1).normalize()); else (w.mesh.material as THREE.ShaderMaterial).uniforms.uRipOn.value = 0; });
+      this.sheets.forEach((w, i) => { if (!w) return; if (i === level.pipe) this.pipeRipples!.attach(w.mesh.material as THREE.ShaderMaterial, new THREE.Vector2(0.3, -1).normalize()); else (w.mesh.material as THREE.ShaderMaterial).uniforms.uRipOn.value = 0; });
     }
     if (this.pipeRipples && this.ripplePipe >= 0) this.pipeRipples.step(dt, pipeDuck);
     // Keep the drawn textures current (the simulation ping-pongs between two)
     if (this.chamberRipples) this.poolMat.uniforms.uRip.value = this.chamberRipples.sim.texture;
-    if (this.pipeRipples && this.ripplePipe >= 0) (this.sheets[this.ripplePipe].mesh.material as THREE.ShaderMaterial).uniforms.uRip.value = this.pipeRipples.sim.texture;
+    if (this.pipeRipples && this.ripplePipe >= 0) (this.sheets[this.ripplePipe]!.mesh.material as THREE.ShaderMaterial).uniforms.uRip.value = this.pipeRipples.sim.texture;
 
     // Soap foam: the chamber's drifts with the pool, the pipe's with its water; the duck shoves it aside
     const drain = !level.sock.plugged, spots = this.fallSpots(), out = new THREE.Vector2();
@@ -831,6 +856,7 @@ export class PipesWater {
   private laySheets() {
     const level = this.level, n = FLOW.across, spread = THREE.MathUtils.degToRad(FLOW.sheet);
     for (const w of this.sheets) {
+      if (!w) continue;
       const pos = w.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
       const row = w.mesh.geometry.getAttribute("aRow") as THREE.BufferAttribute;
       let first = -1, last = -1;
