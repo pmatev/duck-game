@@ -1,7 +1,7 @@
 /** Level 2's long pipe (?level=pipes): it winds on, made up as the duck rides, until five lost buttons are caught. */
 import { expect, test, type Game } from "./game";
 
-interface PipesState { mode: string; pipe: string; s: number; angle: number; buttons: number; buttonsNeeded: number; homeward: boolean; goalsDone: string[] }
+interface PipesState { mode: string; pipe: string; s: number; angle: number; buttons: number; buttonsNeeded: number; homeward: boolean; goalsDone: string[]; rideOver: boolean }
 interface Wind { drawn: string[]; buttons: { pipe: string; s: number; angle: number; taken: boolean; shown: boolean }[] }
 
 const state = (game: Game) => game.page.evaluate(() => (window as any).__game.state()) as Promise<PipesState>;
@@ -11,25 +11,30 @@ const place = (game: Game, pipe: string, s: number, angle = 0) =>
 
 /**
  * A player who holds paddle and steers up the wall for the next button ahead in the pipe, `seconds` long
- * or until it lands in the chamber (deciding every `every` frames, even so filming keeps every frame it should; drawing now and then unless filming). `each` sees every state.
+ * or until it shoots out of the spout (the end of the ride level) (deciding every `every` frames, even so filming keeps every frame it should; drawing now and then unless filming). `each` sees every state.
  */
 async function chaseButtons(game: Game, seconds: number, each?: (s: PipesState, w: Wind) => void, every = 4) {
   await game.page.keyboard.down("ArrowUp");
   let held: string | null = null;
   let s = await state(game);
-  for (let i = 0; i < (seconds * 60) / every && s.mode !== "chamber"; i++) {
-    const w = await wind(game);
-    each?.(s, w);
-    const next = w.buttons.find((b) => !b.taken && b.pipe === s.pipe && b.s > s.s - 0.3 && b.s - s.s < 8);
-    const want = s.mode === "pipe" && next ? next.angle : 0;
-    const key = want > s.angle + 4 ? "ArrowRight" : want < s.angle - 4 ? "ArrowLeft" : null;
-    if (key !== held) {
-      if (held) await game.page.keyboard.up(held);
-      if (key) await game.page.keyboard.down(key);
-      held = key;
+  try {
+    for (let i = 0; i < (seconds * 60) / every && !s.rideOver; i++) {
+      const w = await wind(game);
+      each?.(s, w);
+      const next = w.buttons.find((b) => !b.taken && b.pipe === s.pipe && b.s > s.s - 0.3 && b.s - s.s < 8);
+      const want = s.mode === "pipe" && next ? next.angle : 0;
+      const key = want > s.angle + 4 ? "ArrowRight" : want < s.angle - 4 ? "ArrowLeft" : null;
+      if (key !== held) {
+        if (held) await game.page.keyboard.up(held);
+        if (key) await game.page.keyboard.down(key);
+        held = key;
+      }
+      await game.step(every, undefined, game.recording || i % 10 === 9);
+      s = await state(game);
     }
-    await game.step(every, undefined, game.recording || i % 10 === 9);
-    s = await state(game);
+  } catch (e) {
+    // (out of the spout the page leaves for the hub level, part way through a step)
+    if (!/context was destroyed|navigation|Target closed/i.test(String(e))) throw e;
   }
   if (held) await game.page.keyboard.up(held);
   await game.page.keyboard.up("ArrowUp");
@@ -43,6 +48,7 @@ test.describe("pipes: the long pipe", () => {
     await place(game, "wind", 1);
     const pieces = new Set<string>(), counts: string[] = [];
     let mostDrawn = 0, homeAt = -1;
+    const hub = game.page.waitForURL(/level=hub/, { timeout: 120_000 });
     const counter = game.page.locator("#buttons");
     await expect(counter).toHaveText("Buttons 0 / 5");
     let i = 0;
@@ -50,6 +56,7 @@ test.describe("pipes: the long pipe", () => {
       if (s.pipe.startsWith("wind")) pieces.add(s.pipe);
       mostDrawn = Math.max(mostDrawn, w.drawn.length);
       if (homeAt < 0 && s.homeward) homeAt = i;
+      if (s.pipe === "drop") pieces.add("drop");
       i++;
       if (counts.at(-1) !== String(s.buttons)) counts.push(String(s.buttons));
     }, 6);
@@ -57,9 +64,9 @@ test.describe("pipes: the long pipe", () => {
     expect(pieces.size, "rode through many pieces of pipe").toBeGreaterThan(6);
     expect(mostDrawn, "only the pieces near the duck are drawn").toBeLessThanOrEqual(4);
     expect(homeAt).toBeGreaterThan(0);
-    expect(s.mode).toBe("chamber");
-    expect(s.goalsDone).toEqual(expect.arrayContaining(["buttons", "bigDrop"]));
-    await expect(game.page.locator("#todo")).toContainText("☑ Catch 5 lost buttons on the long pipe");
+    expect(s.goalsDone).toContain("buttons");
+    expect(pieces.has("drop"), "went home down the big drop").toBe(true);
+    await hub; // and out of the spout into the hub level
   });
 
   test("the counter ticks up as a button is caught, and buttons show ahead in the pipe", async ({ game }) => {

@@ -373,6 +373,8 @@ export interface PipesState {
   buttons: number;
   buttonsNeeded: number;
   homeward: boolean;
+  /** The ride level is over: the duck has shot out of the spout (the hub level loads). */
+  rideOver: boolean;
 }
 
 const UP_KEYS = ["ArrowUp", "KeyW"], DOWN_KEYS = ["ArrowDown", "KeyS"], LEFT_KEYS = ["ArrowLeft", "KeyA"], RIGHT_KEYS = ["ArrowRight", "KeyD"];
@@ -467,14 +469,33 @@ export class PipesLevel {
 
   /**
    * `forward`: which way screen-up points on the chamber's water (Blender xy), for paddling there. `need`: buttons to
-   * catch on the long pipe before it turns for home (0: straight home); `seed`: its twists and turns.
+   * catch on the long pipe before it turns for home (0: straight home); `seed`: its twists and turns. `part`: which of
+   * the two levels this is (Peter's split): the ride, from the plughole until the duck shoots out of the spout, or the
+   * hub, the chamber with its socks and side pipes, which starts with the duck flying in from the spout. Left out,
+   * the whole route in one (for tests).
    */
-  constructor(forward: THREE.Vector2, opts: { need?: number; seed?: number } = {}) {
+  constructor(forward: THREE.Vector2, opts: { need?: number; seed?: number; part?: Part } = {}) {
     this.pipes = PIPE_SPECS.map((p) => new Pipe({ ...p }));
     this.chamberSim = new DuckSim(CHAMBER, forward, new THREE.Vector2((CHAMBER.minX + CHAMBER.maxX) / 2, 0), 0);
     this.need = opts.need ?? WIND.need;
     this.seed = opts.seed ?? 1;
-    this.startWind();
+    this.part = opts.part;
+    if (this.part === "hub") this.flyIn();
+    else this.startWind();
+  }
+  readonly part?: Part;
+  /** The ride is over: the duck has shot out of the spout (the hub level takes over from here). */
+  rideOver = false;
+
+  /** The hub's start: shot out of the spout's mouth, flying into the chamber. */
+  private flyIn() {
+    this.mode = "pipe";
+    this.pipe = this.pipeIndex("spout");
+    this.s = this.current.length;
+    this.v = this.current.at(this.s).water;
+    this.angle = this.angleVel = 0;
+    this.spinRate = this.spinAngle = 0;
+    this.leavePipe();
   }
 
   /** A fresh long pipe for a new ride: new twists and turns, no buttons caught yet. */
@@ -531,6 +552,7 @@ export class PipesLevel {
    * next is always drawn, lit to match where they join), and forget old ones.
    */
   private windAhead() {
+    if (!this.route) return; // (the hub has no long pipe)
     const k = this.windPieces.indexOf(this.pipe);
     if (k > this.reached) this.reached = k;
     while (!this.windDone && this.windPieces.length < this.reached + 3) this.addPiece();
@@ -547,7 +569,7 @@ export class PipesLevel {
   windPiece(index = this.pipe) { return this.windPieces.indexOf(index); }
 
   pipeIndex(name: string) {
-    if (name === "wind") return this.windPieces[0];
+    if (name === "wind") return this.windPieces[0] ?? -1;
     // (the newest of that name: a long pipe's piece made again heading home keeps its name)
     for (let i = this.pipes.length - 1; i >= 0; i--) if (this.pipes[i].spec.name === name) return i;
     return -1;
@@ -869,7 +891,10 @@ export class PipesLevel {
   private leavePipe() {
     const pipe = this.current, next = pipe.spec.next;
     this.facing = 1;
-    if (pipe.spec.name === "spout") this.rodeDrop = true;
+    if (pipe.spec.name === "spout") {
+      this.rodeDrop = true;
+      if (this.part === "ride") this.rideOver = true;
+    }
     if (next === "chamber") {
       const end = pipe.samples[pipe.samples.length - 1];
       this.mode = "air";
@@ -1045,7 +1070,7 @@ export class PipesLevel {
         }
       }
     }
-    for (const l of LOST) {
+    for (const l of this.lost) {
       if (this.found.has(l.name)) continue;
       const here = l.ledge ? this.mode === "ledge"
         : this.mode === "pipe" && this.current.spec.name === l.pipe && Math.abs(this.s - l.s!) <= LOST_REACH && Math.abs(this.angle - l.angle!) <= 20;
@@ -1056,15 +1081,18 @@ export class PipesLevel {
     }
   }
 
+  /** The lost things in this level: the ride's (in its pipes) or the hub's (the rest). */
+  get lost() { return this.part ? LOST.filter((l) => RIDE_PIPES.includes(l.pipe ?? "") === (this.part === "ride")) : LOST; }
+
   /** The to-do list: each goal and whether it's done (lost things: how many of them found). */
   goals(): { name: string; label: string; done: boolean; count?: string }[] {
     const done: Record<string, boolean> = {
       uBend: this.passedUBend, buttons: this.buttonsDone, bigDrop: this.rodeDrop, monster: this.monsterWave, set: this.setSurfed, washer: this.washerReached,
-      kitchen: this.kitchenReached, gutter: this.gutterReached, daylight: this.exits > 0, lost: this.found.size === LOST.length,
+      kitchen: this.kitchenReached, gutter: this.gutterReached, daylight: this.exits > 0, lost: this.found.size === this.lost.length,
     };
-    return GOALS.filter((g) => g.name !== "buttons" || this.need > 0).map((g) => ({
+    return GOALS.filter((g) => (g.name !== "buttons" || this.need > 0) && (!this.part || g.part === this.part || g.name === "lost")).map((g) => ({
       ...g, label: g.name === "buttons" ? `Catch ${this.need} lost buttons on the long pipe` : g.label, done: done[g.name],
-      ...(g.name === "lost" ? { count: `${this.found.size}/${LOST.length}` } : g.name === "buttons" && !this.buttonsDone ? { count: `${this.caught}/${this.need}` } : {}),
+      ...(g.name === "lost" ? { count: `${this.found.size}/${this.lost.length}` } : g.name === "buttons" && !this.buttonsDone ? { count: `${this.caught}/${this.need}` } : {}),
     }));
   }
 
@@ -1194,6 +1222,7 @@ export class PipesLevel {
 
   /** Back to the top, under the plughole. */
   restart() {
+    this.rideOver = false;
     this.mode = "fall";
     this.fallHeight = PIPES.fallFrom;
     this.fallSpeed = 0;
@@ -1217,8 +1246,9 @@ export class PipesLevel {
     this.sock.cool = 0;
     this.sock.pos.set(SOCK_START.x, SOCK_START.y);
     this.sock.vel.set(0, 0);
-    // A new long pipe, with new buttons to catch
-    this.startWind();
+    // A new long pipe, with new buttons to catch (or, in the hub, back in through the spout)
+    if (this.part === "hub") this.flyIn();
+    else this.startWind();
   }
 
   /** Put the duck somewhere in a pipe (for tests), or on the chamber water with `pipe` = "chamber". */
@@ -1300,6 +1330,7 @@ export class PipesLevel {
       setCatches: this.set.catches, setLive: this.set.live > 0 || this.set.left > 0, setSurfed: this.setSurfed,
       flood: this.flood, sock: { x: this.sock.pos.x, y: this.sock.pos.y, plugged: this.sock.plugged }, washerReached: this.washerReached, afloat: this.mode === "daylight" && this.garden.afloat, finished: this.finished, spinRate: this.spinRate, fallHeight: this.mode === "fall" ? this.fallHeight : 0,
       buttons: this.caught, buttonsNeeded: this.need, homeward: this.caught >= this.need,
+      rideOver: this.rideOver,
     };
   }
 }
@@ -1356,15 +1387,20 @@ export const LOST_REACH = 0.7;
 export interface Button { pipe: number; s: number; angle: number; colour: number; taken: boolean }
 
 /** The loose to-do list for the pipes (any order after the first two). */
-export const GOALS: { name: string; label: string }[] = [
-  { name: "uBend", label: "Get past the U-bend" },
-  { name: "buttons", label: "Catch the lost buttons on the long pipe" },
-  { name: "bigDrop", label: "Ride the big drop" },
-  { name: "monster", label: "Stack a monster wave" },
-  { name: "set", label: "Surf the washing machine set" },
-  { name: "washer", label: "Float up the washing machine pipe" },
-  { name: "kitchen", label: "Peek into the kitchen" },
-  { name: "gutter", label: "Peek out into the garden" },
-  { name: "daylight", label: "Ride out to the garden stream" },
-  { name: "lost", label: "Find the lost things" },
+export const GOALS: { name: string; label: string; part: Part }[] = [
+  { name: "uBend", label: "Get past the U-bend", part: "ride" },
+  { name: "buttons", label: "Catch the lost buttons on the long pipe", part: "ride" },
+  { name: "bigDrop", label: "Ride the big drop", part: "ride" },
+  { name: "monster", label: "Stack a monster wave", part: "hub" },
+  { name: "set", label: "Surf the washing machine set", part: "hub" },
+  { name: "washer", label: "Float up the washing machine pipe", part: "hub" },
+  { name: "kitchen", label: "Peek into the kitchen", part: "hub" },
+  { name: "gutter", label: "Peek out into the garden", part: "hub" },
+  { name: "daylight", label: "Ride out to the garden stream", part: "hub" },
+  { name: "lost", label: "Find the lost things", part: "hub" },
 ];
+
+/** The two levels the pipes are split into: the ride down from the plughole, and the chamber hub. */
+export type Part = "ride" | "hub";
+/** The ride's pipes (lost things in them belong to the ride; the rest to the hub). */
+export const RIDE_PIPES = ["bath", "chute", "drop", "spout"];

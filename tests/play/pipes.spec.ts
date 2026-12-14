@@ -23,32 +23,51 @@ async function hold(game: Game, keys: string[], seconds: number, each?: (s: Pipe
   return state(game);
 }
 
-// (no lost buttons to catch on the long pipe: these ride straight through it; tests/play/pipesWind.spec.ts covers it)
-test.use({ query: "level=pipes&buttons=0" });
+// The pipes are two levels (Peter's split): ?level=pipes is the ride from the plughole to the spout, ?level=hub the
+// chamber. Most of these are the hub's; the ride's are below. (Any pipe can be placed into in either level.)
+// (no lost buttons to catch on the long pipe: the ride's tests go straight through it; tests/play/pipesWind.spec.ts covers it)
+test.use({ query: "level=hub" });
 
-test.describe("pipes", () => {
-  test("the ride: through the U-bend and down the big drop into the chamber", async ({ game }) => {
+test.describe("pipes: the ride level", () => {
+  test.use({ query: "level=pipes&buttons=0" });
+
+  test("the ride: through the U-bend, down the big drop and out of the spout into the hub level", async ({ game }) => {
     const seen = new Set<string>();
-    let waited = false, surfed = false, flew = false;
-    const s = await hold(game, ["ArrowUp"], 25, (s) => {
-      seen.add(s.pipe);
-      waited ||= s.waiting;
-      surfed ||= s.surfing;
-      flew ||= s.mode === "air";
-    });
+    let waited = false, surfed = false, note = "", found: string[] = [];
+    const hub = game.page.waitForURL(/level=hub/);
+    await game.page.keyboard.down("ArrowUp");
+    try {
+      for (let i = 0; i < 250; i++) {
+        await game.step(6, undefined, i % 10 === 9);
+        const s = await state(game);
+        seen.add(s.pipe);
+        waited ||= s.waiting;
+        surfed ||= s.surfing;
+        found = s.found;
+        if (s.pipe === "drop" && !note) note = (await game.page.locator("#todo").textContent()) ?? "";
+      }
+    } catch {
+      // (the page leaves for the hub part way through a step)
+    }
+    await hub;
+    await game.page.keyboard.up("ArrowUp");
     expect(waited, "waited at the U-bend for a glug").toBe(true);
     expect(surfed, "caught a surge").toBe(true);
     expect([...seen]).toEqual(expect.arrayContaining(["bath", "wind1.0", "chute", "drop", "spout"]));
-    expect(flew, "flew out of the spout").toBe(true);
-    expect(s.mode).toBe("chamber");
-    expect(await camera(game)).toEqual({ kind: "fixed", blend: 1 });
-    // The to-do note ticks what the ride did, and the razor cap waiting in the U-bend was picked up
-    const note = await game.page.locator("#todo").textContent();
+    // The ride's to-do note ticks what the ride did (only the ride's goals), and the razor cap in the U-bend was picked up
     expect(note).toContain("☑ Get past the U-bend");
-    expect(note).toContain("☑ Ride the big drop");
-    expect(note).toContain("☐ Stack a monster wave");
-    expect(s.found).toContain("razor");
-    expect(note).toContain(`Find the lost things (${s.found.length}/4)`);
+    expect(note).not.toContain("Stack a monster wave");
+    expect(found).toContain("razor");
+    expect(note).toContain(`Find the lost things (1/2)`);
+    // The hub starts with the duck flying in from the spout and splashing down in the chamber
+    await game.page.waitForFunction(() => (window as any).__game);
+    expect((await state(game)).mode).toBe("air");
+    expect(await camera(game)).toEqual({ kind: "fixed", blend: 1 });
+    await game.seconds(2);
+    expect((await state(game)).mode).toBe("chamber");
+    const hubNote = await game.page.locator("#todo").textContent();
+    expect(hubNote).toContain("☐ Stack a monster wave");
+    expect(hubNote).not.toContain("U-bend");
   });
 
   test("the flush: the duck drops spinning down the plughole and the camera follows it into the pipe", async ({ game }) => {
@@ -69,7 +88,9 @@ test.describe("pipes", () => {
     expect(blended, "the camera blended from the drop into the chase").toBe(true);
     expect(await camera(game)).toEqual({ kind: "chase", blend: 1 });
   });
+});
 
+test.describe("pipes", () => {
   test("the camera chases in the pipes and blends to the fixed view over the chamber", async ({ game }) => {
     await place(game, "spout", 3);
     expect((await camera(game)).kind).toBe("chase");
@@ -204,10 +225,13 @@ test.describe("pipes: the garden stream finale", () => {
     expect(s.finished).toBe(true);
     await expect(game.page.locator("#finale")).toBeVisible();
     await expect(game.page.locator("#finale")).toContainText("☑ Ride out to the garden stream");
+    // "Ride again" goes back up to the plughole: the ride level
+    const ride = game.page.waitForURL(/level=pipes/);
     await game.page.locator("#ride-again").dispatchEvent("pointerdown");
+    await ride;
+    await game.page.waitForFunction(() => (window as any).__game);
     s = await state(game);
     expect(s.mode).toBe("fall");
-    await game.step(1);
     await expect(game.page.locator("#finale")).toBeHidden();
   });
 });
@@ -248,11 +272,36 @@ test.describe("pipes: monster wave", () => {
 });
 
 test.describe("pipes showcase", () => {
-  test.use({ viewport: { width: 1280, height: 720 } });
+  test.use({ viewport: { width: 1280, height: 720 }, query: "level=pipes&buttons=0" });
 
   test("flushed down the plughole, spinning", async ({ game }) => {
     await game.play([{ seconds: 3.5 }]);
   });
+
+  test("ride from the plughole down the big drop", async ({ game }) => {
+    // (the U-bend, the long pipe's straight run home with no buttons to catch, and the big drop, to just before the spout)
+    await game.play([{ hold: ["ArrowUp"], seconds: 17 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 1.5 }]);
+  });
+
+  test("carve up the big drop's wall for the lost teaspoon", async ({ game }) => {
+    await place(game, "drop", 3);
+    await game.play([{ hold: ["ArrowUp", "ArrowRight"], seconds: 5 }, { hold: ["ArrowUp"], seconds: 1.5 }]);
+    expect((await state(game)).found).toContain("teaspoon");
+  });
+
+  test("carving the walls of the big drop", async ({ game }) => {
+    await place(game, "drop", 2);
+    await game.play([
+      { hold: ["ArrowUp"], seconds: 1.5 },
+      { hold: ["ArrowUp", "ArrowRight"], seconds: 2 },
+      { hold: ["ArrowUp", "ArrowLeft"], seconds: 2.5 },
+      { hold: ["ArrowUp"], seconds: 2.5 },
+    ]);
+  });
+});
+
+test.describe("pipes showcase", () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
 
   test("push the sock into the outfall and the chamber fills", async ({ game }) => {
     await place(game, "chamber", 33.3, -2.75);
@@ -296,25 +345,8 @@ test.describe("pipes showcase", () => {
     await game.play([{ seconds: 1 }, { hold: ["ArrowUp"], seconds: 1.5 }, { seconds: 1 }]);
   });
 
-  test("carve up the big drop's wall for the lost teaspoon", async ({ game }) => {
-    await place(game, "drop", 3);
-    await game.play([{ hold: ["ArrowUp", "ArrowRight"], seconds: 5 }, { hold: ["ArrowUp"], seconds: 1.5 }]);
-    expect((await state(game)).found).toContain("teaspoon");
-  });
-
-  test("ride from the plughole down the big drop into the chamber", async ({ game }) => {
-    // (the clip keeps the first 20 s: the U-bend, the long pipe's straight run home, and the big drop)
-    await game.play([{ hold: ["ArrowUp"], seconds: 18 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 1.5 }, { seconds: 2.5 }]);
-  });
-
-  test("carving the walls of the big drop", async ({ game }) => {
-    await place(game, "drop", 2);
-    await game.play([
-      { hold: ["ArrowUp"], seconds: 1.5 },
-      { hold: ["ArrowUp", "ArrowRight"], seconds: 2 },
-      { hold: ["ArrowUp", "ArrowLeft"], seconds: 2.5 },
-      { hold: ["ArrowUp"], seconds: 2.5 },
-    ]);
+  test("the hub level starts: flying in from the spout and splashing down in the chamber", async ({ game }) => {
+    await game.play([{ seconds: 3 }, { hold: ["ArrowUp"], seconds: 2 }]);
   });
 
   test("bump out a sock and surf its wave across the chamber", async ({ game }) => {

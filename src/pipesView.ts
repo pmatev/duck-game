@@ -148,7 +148,18 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   // The long pipe: ?buttons=N to catch (0: straight home), ?seed=N for its twists (fixed in test mode, new each visit otherwise)
   const need = params.has("buttons") ? Number(params.get("buttons")) : undefined;
   const seed = params.has("seed") ? Number(params.get("seed")) : params.has("test") ? 1 : Math.floor(Math.random() * 1e6);
-  const level = new PipesLevel(new THREE.Vector2(-offset.x, offset.z), { need, seed });
+  // Two levels (Peter's split): ?level=pipes is the ride, from the plughole to the spout; ?level=hub the chamber
+  const part = params.get("level") === "hub" ? "hub" : "ride";
+  const level = new PipesLevel(new THREE.Vector2(-offset.x, offset.z), { need, seed, part });
+  /** Off to the other level, keeping the rest of the address (test mode, water, seed...). */
+  const goTo = (to: "pipes" | "hub") => {
+    const next = new URLSearchParams(location.search);
+    next.set("level", to);
+    location.search = next.toString();
+  };
+  // At the hub's finale, "Ride again" goes back up to the plughole: the ride level
+  const rideAgain = () => (part === "hub" ? goTo("pipes") : level.rideAgain());
+  let leaving = false;
 
   // --- The lights: the bathroom down the plughole, the glowing water all along, daylight at the outfall ---
   const c = CHAMBER;
@@ -472,11 +483,11 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     color: "#5a4636", font: "700 16px system-ui, sans-serif", cursor: "pointer",
   });
   // (pointerdown, so the click doesn't also squeak)
-  again.addEventListener("pointerdown", (e) => { e.stopPropagation(); level.rideAgain(); });
-  again.addEventListener("click", () => { if (level.finished) level.rideAgain(); });
+  again.addEventListener("pointerdown", (e) => { e.stopPropagation(); rideAgain(); });
+  again.addEventListener("click", () => { if (level.finished) rideAgain(); });
   finale.append(finaleTitle, finaleList, again);
   document.body.appendChild(finale);
-  addEventListener("keydown", (e) => { if ((e.code === "Enter" || e.code === "NumpadEnter") && level.finished) level.rideAgain(); });
+  addEventListener("keydown", (e) => { if ((e.code === "Enter" || e.code === "NumpadEnter") && level.finished) rideAgain(); });
   let finaleText = "";
   const showFinale = () => {
     const on = level.finished;
@@ -582,7 +593,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   addEventListener("keyup", (e) => level.keyUp(e.code));
   const touch = new TouchStick(document.body, () => level.squeakAloud());
   // (at the finale, the pad's squeak button rides again)
-  const pad = new GamepadInput(() => (level.finished ? level.rideAgain() : level.squeakAloud()));
+  const pad = new GamepadInput(() => (level.finished ? rideAgain() : level.squeakAloud()));
   addEventListener("blur", () => { level.releaseAll(); touch.release(); });
   addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") level.squeakAloud(); });
   const hint = document.getElementById("hint");
@@ -592,7 +603,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   // --- The mixed camera ---
   const cam = new THREE.PerspectiveCamera(PIPE_CAM.chaseFov, innerWidth / innerHeight, 0.05, 200);
   const follow = new FollowCam(new THREE.Vector2(c.minX + 2, 0));
-  let kind: CamKind = "drop", blend = 1;
+  let kind: CamKind = level.mode === "fall" ? "drop" : "fixed", blend = 1;
   const from = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: PIPE_CAM.chaseFov };
   const aim = new THREE.PerspectiveCamera(); // a camera, so lookAt points its -z (the view direction) at the target
   const ease = (dt: number, secs: number) => (dt <= 0 ? 1 : 1 - Math.exp(-dt / secs));
@@ -766,6 +777,8 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
     level.setStick(stick.x, stick.y);
     level.step(dt);
+    // The ride ends as the duck shoots out of the spout: the hub level takes over, with the duck flying in
+    if (level.rideOver && !leaving && dt > 0) { leaving = true; goTo("hub"); }
     syncWind();
     showCounter(dt);
     for (const [btn, mesh] of buttonMeshes) {

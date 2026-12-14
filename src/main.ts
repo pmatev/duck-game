@@ -9,7 +9,8 @@
  *   index.html?view=walks    the walkers going round in circles (more NPC views in src/cast.ts)
  *   index.html?water=flat    water without the ripple simulation (slow GPUs, long play tests)
  *   index.html?fps           frame timer in the corner (checking speed on a phone or tablet)
- *   index.html?level=pipes   level 2 grey-box: ride the pipes from the plughole to the chamber (src/pipes.ts)
+ *   index.html?level=pipes   level 2: ride the pipes from the plughole, down the long pipe and the big drop (src/pipes.ts)
+ *   index.html?level=hub     after the ride: the brick chamber hub, its socks and side pipes, out to the garden stream
  */
 import * as THREE from "three";
 import { Duck, loadDuckModel } from "./duck";
@@ -34,7 +35,8 @@ import { WHIRL, Whirlpool } from "./whirlpool";
 import { WhirlView } from "./whirlView";
 
 const params = new URLSearchParams(location.search);
-const view = params.get("view") ?? (params.get("level") === "pipes" ? "pipes" : "bath");
+// (the pipes are two levels, the ride and the chamber hub, drawn by the same view)
+const view = params.get("view") ?? (params.get("level") === "pipes" || params.get("level") === "hub" ? "pipes" : "bath");
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: params.has("shot") });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
