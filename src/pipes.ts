@@ -1067,6 +1067,7 @@ export class PipesLevel {
         if (this.caught >= this.need) {
           this.buttonsDone = true;
           this.turnForHome();
+          break;
         }
       }
     }
