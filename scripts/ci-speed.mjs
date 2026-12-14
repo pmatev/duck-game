@@ -30,13 +30,20 @@ const byCommit = new Map(); // head_sha -> { checks, play, steps }
 for (const run of runs) {
   if (run.name !== "Checks" && run.name !== "Play test") continue;
   for (const job of api(`repos/${repo}/actions/runs/${run.id}/jobs`).jobs) {
-    if (job.name !== "checks" && job.name !== "play") continue;
+    // The play tests run as shards ("play (1/3)" ...) and then the required "play" job, which only
+    // waits for them: the play time is from the first shard's start to the end of "play".
+    const name = job.name.startsWith("play") ? "play" : job.name;
+    if (name !== "checks" && name !== "play") continue;
     if (job.conclusion !== "success") continue;
-    const entry = byCommit.get(run.head_sha) ?? { steps: {} };
-    entry[job.name] = secs(job.started_at, job.completed_at);
+    const entry = byCommit.get(run.head_sha) ?? { steps: {}, span: {} };
+    const span = (entry.span[name] ??= { start: job.started_at, end: job.completed_at });
+    if (job.started_at < span.start) span.start = job.started_at;
+    if (job.completed_at > span.end) span.end = job.completed_at;
+    entry[name] = secs(span.start, span.end);
     for (const step of job.steps ?? []) {
       if (!step.started_at || !step.completed_at) continue;
-      entry.steps[`${job.name}: ${step.name}`] = secs(step.started_at, step.completed_at);
+      const key = `${name}: ${step.name}`;
+      entry.steps[key] = Math.max(entry.steps[key] ?? 0, secs(step.started_at, step.completed_at)); // slowest shard
     }
     byCommit.set(run.head_sha, entry);
   }
@@ -48,6 +55,8 @@ const fmt = (s) => (Number.isNaN(s) ? "n/a" : `${Math.floor(s / 60)}m ${String(M
 
 console.log(`Gate on ${branch}, last ${days} days: ${full.length} commits`);
 console.log(`  gate (slower job): median ${fmt(median(gate))}, worst ${fmt(Math.max(...gate))}`);
+// Runs come newest first, so this is the last 5 commits: the window median lags when tests grow fast
+console.log(`  last 5 commits:    median ${fmt(median(gate.slice(0, 5)))}`);
 console.log(`  checks job:        median ${fmt(median(full.map((e) => e.checks)))}`);
 console.log(`  play job:          median ${fmt(median(full.map((e) => e.play)))}`);
 console.log(`  Actions minutes:   ${Math.round(full.reduce((t, e) => t + e.checks + e.play, 0) / 60)}`);
