@@ -52,8 +52,26 @@ function rng(seed: number) {
 }
 
 describe("pipes play-through: every goal is reachable with the controls alone", () => {
-  it("one ride from the plughole ticks the whole to-do list and finds all four lost things", () => {
-    const l = new PipesLevel(FORWARD);
+  // The pipes are two levels (Peter's split): the ride, from the plughole until the duck shoots out of the spout, then the hub
+  it("the ride level: the U-bend, five buttons on the long pipe, the big drop, and its two lost things", () => {
+    const l = new PipesLevel(FORWARD, { part: "ride" });
+    for (let i = 0; i < 60 * 300 && !l.rideOver; i++) {
+      const m = l.mode;
+      // Paddle all the way, steering up the wall for the next button ahead, and carving up the big drop's outside wall for the teaspoon
+      const next = l.buttons.find((b) => !b.taken && b.pipe === l.pipe && b.s > l.s - 0.3 && b.s - l.s < 8);
+      const want = m === "pipe" && next ? next.angle : 0;
+      const steer = m === "pipe" && l.current.spec.name === "drop" ? ["ArrowRight"] : want > l.angle + 4 ? ["ArrowRight"] : want < l.angle - 4 ? ["ArrowLeft"] : [];
+      hold(l, "ArrowUp", ...steer);
+      l.step(DT);
+    }
+    expect(l.rideOver).toBe(true);
+    expect(l.goals().filter((g) => !g.done).map((g) => g.label)).toEqual([]);
+    expect(l.found.size).toBe(2);
+    expect(l.t, "a minute or two of riding").toBeLessThan(150);
+  });
+
+  it("the hub level: flying in from the spout, the rest of the to-do list and its two lost things", () => {
+    const l = new PipesLevel(FORWARD, { part: "hub" });
     const order = ["ride", "kitchen", "monster", "gutter", "washer", "out", "done"] as const;
     let phase = "ride" as (typeof order)[number], sub = "";
     const next = () => { phase = order[order.indexOf(phase) + 1]; sub = ""; };
@@ -106,9 +124,10 @@ describe("pipes play-through: every goal is reachable with the controls alone", 
     }
     expect(phase).toBe("done");
     expect(l.goals().filter((g) => !g.done).map((g) => g.label)).toEqual([]);
-    expect(l.found.size).toBe(LOST.length);
+    expect(l.found.size).toBe(2);
+    expect(l.found.size + 2).toBe(LOST.length);
     expect(l.t, "about two minutes of play").toBeLessThan(180);
-    expect(GOALS.length).toBe(9);
+    expect(GOALS.length).toBe(10);
   });
 });
 
