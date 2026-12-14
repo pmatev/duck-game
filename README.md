@@ -61,6 +61,7 @@ The art is made in Blender, driven entirely by Python scripts. Blender runs as a
 python3.11 -m venv blender-env
 ./blender-env/bin/pip install bpy==5.0.1
 npm run export:duck        # rebuilds public/models/duck.glb from the metaball rig
+npm run export:pipes       # rebuilds public/models/pipes.glb (the pipes level's chamber, joints, socks, props)
 ```
 
 `art/scenes/export_duck.py` turns the metaball duck into one mesh, adds a skeleton on the rig's pivots (body, tail, wings, neck, beak halves, eyes) and weights the skin from the metaball field, so the soft joins bend the way the metaballs melt together. The game swaps in its cel shader by material name (`duck`, `beak`, `eye`).
