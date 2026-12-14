@@ -123,15 +123,15 @@ describe("pipes: surfing a surge", () => {
     l.place("bath", bath.length - 6);
     l.surge("bath", 1, bath.length - 5.5);
     l.keyDown("ArrowUp");
-    let surfedInDrop = false, dropped = false, caught = false;
+    let surfedOn = false, dropped = false, caught = false;
     run(l, 2.5, (x) => {
       caught ||= !!x.surfing;
       if (caught && !x.surfing && x.current.spec.name === "bath") dropped = true;
-      if (x.surfing && x.current.spec.name === "drop") surfedInDrop = true;
+      if (x.surfing && x.windPiece() === 0) surfedOn = true; // into the long pipe
     });
     expect(caught).toBe(true);
     expect(dropped).toBe(false);
-    expect(surfedInDrop).toBe(true);
+    expect(surfedOn).toBe(true);
   });
 
   it("a duck that isn't paddling lets it pass underneath", () => {
@@ -327,8 +327,8 @@ describe("pipes: the garden stream finale", () => {
 });
 
 describe("pipes: the whole ride", () => {
-  it("holding paddle goes from the plughole to the chamber in under 25 seconds", () => {
-    const l = new PipesLevel(FORWARD);
+  it("holding paddle goes from the plughole to the chamber in under 25 seconds (with no buttons to catch)", () => {
+    const l = new PipesLevel(FORWARD, { need: 0 });
     l.keyDown("ArrowUp");
     let at = -1;
     run(l, 25, (x) => { if (at < 0 && x.mode === "chamber") at = x.t; });
@@ -692,9 +692,9 @@ describe("pipes: stacking a monster wave", () => {
 
 describe("pipes: lost things and the to-do list", () => {
   it("the razor cap is picked up waiting at the U-bend, and riding through ticks the U-bend and the big drop", () => {
-    const l = new PipesLevel(FORWARD);
+    const l = new PipesLevel(FORWARD, { need: 0 });
     l.keyDown("ArrowUp");
-    const s = run(l, 16);
+    const s = run(l, 23);
     expect(s.found).toContain("razor");
     expect(s.goalsDone).toEqual(expect.arrayContaining(["uBend", "bigDrop"]));
   });

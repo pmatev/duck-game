@@ -23,13 +23,14 @@ async function hold(game: Game, keys: string[], seconds: number, each?: (s: Pipe
   return state(game);
 }
 
-test.use({ query: "level=pipes" });
+// (no lost buttons to catch on the long pipe: these ride straight through it; tests/play/pipesWind.spec.ts covers it)
+test.use({ query: "level=pipes&buttons=0" });
 
 test.describe("pipes", () => {
   test("the ride: through the U-bend and down the big drop into the chamber", async ({ game }) => {
     const seen = new Set<string>();
     let waited = false, surfed = false, flew = false;
-    const s = await hold(game, ["ArrowUp"], 20, (s) => {
+    const s = await hold(game, ["ArrowUp"], 25, (s) => {
       seen.add(s.pipe);
       waited ||= s.waiting;
       surfed ||= s.surfing;
@@ -37,7 +38,7 @@ test.describe("pipes", () => {
     });
     expect(waited, "waited at the U-bend for a glug").toBe(true);
     expect(surfed, "caught a surge").toBe(true);
-    expect([...seen]).toEqual(expect.arrayContaining(["bath", "drop", "spout"]));
+    expect([...seen]).toEqual(expect.arrayContaining(["bath", "wind1.0", "chute", "drop", "spout"]));
     expect(flew, "flew out of the spout").toBe(true);
     expect(s.mode).toBe("chamber");
     expect(await camera(game)).toEqual({ kind: "fixed", blend: 1 });
@@ -302,7 +303,8 @@ test.describe("pipes showcase", () => {
   });
 
   test("ride from the plughole down the big drop into the chamber", async ({ game }) => {
-    await game.play([{ hold: ["ArrowUp"], seconds: 15 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 1.5 }, { seconds: 2.5 }]);
+    // (the clip keeps the first 20 s: the U-bend, the long pipe's straight run home, and the big drop)
+    await game.play([{ hold: ["ArrowUp"], seconds: 18 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 1.5 }, { seconds: 2.5 }]);
   });
 
   test("carving the walls of the big drop", async ({ game }) => {

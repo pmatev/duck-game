@@ -19,6 +19,8 @@
 import * as THREE from "three";
 import { DuckSim, EDGE_PAD, type Bounds } from "./sim";
 import { Waves } from "./waves";
+import { WIND, WindRoute, buttonSpot, chutePoints, windStart } from "./pipesWind";
+import { seeded } from "./pipesLight";
 
 export const PIPES = {
   /** Pipe radius (units): storybook pipes 35 cm across (Peter's pick). */
@@ -231,13 +233,20 @@ function helixPoints(): V3[] {
 const helix = helixPoints();
 const helixEnd = helix[helix.length - 1];
 
-/** The grey-box route: plughole -> under the bath (U-bend) -> the big drop -> the chamber; outfall -> the garden stream ("daylight"). */
+/**
+ * The grey-box route: plughole -> under the bath (U-bend) -> the long pipe (src/pipesWind.ts, made up as the duck rides it) ->
+ * the chute -> the big drop -> the chamber; outfall -> the garden stream ("daylight").
+ */
 export const PIPE_SPECS: PipeSpec[] = [
   {
-    name: "bath", kind: "plastic", flow: 1.6, next: "drop",
-    points: [[-3, 0, 26.9], [0, 0, 26.7], [2, 0, 26.5], [3.6, 0, 25.5], [5.2, 0, 26.3], [7, 0, 26.2], [9, 0, 25.7], [10.5, 0.4, 25.2],
-      [12.5, 1.8, 24.4], [14.5, helix[0][1], 23.4], helix[0]],
+    // (its `next` is the long pipe's first piece, set for each ride)
+    name: "bath", kind: "plastic", flow: 1.6, next: "wind",
+    points: [[-3, 0, 26.9], [0, 0, 26.7], [2, 0, 26.5], [3.6, 0, 25.5], [5.2, 0, 26.3],
+      // (turning north on a quarter circle into the long pipe)
+      [6.27, 0.21, 26.25], [7.18, 0.82, 26.2], [7.79, 1.73, 26.15], [7.99, 2.56, 26.12], windStart()],
   },
+  // From the long pipe's gate down to the top of the big drop
+  { name: "chute", kind: "plastic", flow: 1.8, next: "drop", points: chutePoints(helix[0]) },
   { name: "drop", kind: "iron", flow: 2, next: "spout", points: helix },
   {
     name: "spout", kind: "iron", flow: 2, next: "chamber",
@@ -360,6 +369,10 @@ export interface PipesState {
   /** The whirlpool's spin still on the duck (radians/s), and how far it still has to fall (units). */
   spinRate: number;
   fallHeight: number;
+  /** The long pipe: lost buttons caught on this ride, how many it takes, and whether it has turned for home. */
+  buttons: number;
+  buttonsNeeded: number;
+  homeward: boolean;
 }
 
 const UP_KEYS = ["ArrowUp", "KeyW"], DOWN_KEYS = ["ArrowDown", "KeyS"], LEFT_KEYS = ["ArrowLeft", "KeyA"], RIGHT_KEYS = ["ArrowRight", "KeyD"];
@@ -404,6 +417,24 @@ export class PipesLevel {
   readonly found = new Set<string>();
   /** Set for one step when a lost thing is picked up (its name). */
   picked: string | null = null;
+  /**
+   * The long pipe (src/pipesWind.ts): its pieces on this ride (indices into `pipes`, oldest first), pieces no longer
+   * drawn (the view drops their meshes), the lost buttons lying in it, and how many have been caught this ride.
+   */
+  readonly need: number;
+  private seed: number;
+  private ride = 0;
+  private route!: WindRoute;
+  private rand!: () => number;
+  windPieces: number[] = [];
+  /** Which piece of the long pipe has the duck reached (index into windPieces; -1 before it). */
+  private reached = -1;
+  private windDone = false;
+  readonly retired = new Set<number>();
+  buttons: Button[] = [];
+  caught = 0;
+  /** Caught all the buttons on some ride (for the to-do list). */
+  buttonsDone = false;
   passedUBend = false;
   rodeDrop = false;
   private ledgeArmed = false;
@@ -434,13 +465,93 @@ export class PipesLevel {
   readonly keys = new Set<string>();
   readonly stick = new THREE.Vector2();
 
-  /** `forward`: which way screen-up points on the chamber's water (Blender xy), for paddling there. */
-  constructor(forward: THREE.Vector2) {
-    this.pipes = PIPE_SPECS.map((p) => new Pipe(p));
+  /**
+   * `forward`: which way screen-up points on the chamber's water (Blender xy), for paddling there. `need`: buttons to
+   * catch on the long pipe before it turns for home (0: straight home); `seed`: its twists and turns.
+   */
+  constructor(forward: THREE.Vector2, opts: { need?: number; seed?: number } = {}) {
+    this.pipes = PIPE_SPECS.map((p) => new Pipe({ ...p }));
     this.chamberSim = new DuckSim(CHAMBER, forward, new THREE.Vector2((CHAMBER.minX + CHAMBER.maxX) / 2, 0), 0);
+    this.need = opts.need ?? WIND.need;
+    this.seed = opts.seed ?? 1;
+    this.startWind();
   }
 
-  pipeIndex(name: string) { return this.pipes.findIndex((p) => p.spec.name === name); }
+  /** A fresh long pipe for a new ride: new twists and turns, no buttons caught yet. */
+  private startWind() {
+    for (const i of this.windPieces) this.retired.add(i);
+    this.surges.splice(0, this.surges.length, ...this.surges.filter((g) => !this.retired.has(g.pipe)));
+    this.rand = seeded(this.seed * 7919 + this.ride++ * 104729);
+    this.route = new WindRoute(this.rand);
+    this.windPieces = [];
+    this.windFirst = [];
+    this.buttons = [];
+    this.caught = 0;
+    this.reached = -1;
+    this.windDone = false;
+    this.addPiece();
+    this.pipes[0].spec.next = this.pipes[this.windPieces[0]].spec.name;
+    this.windAhead();
+  }
+
+  /** Make the long pipe's next piece (the last one leads into the chute), maybe with a button in it. */
+  private addPiece() {
+    const home = this.caught >= this.need;
+    const piece = this.route.piece(home);
+    const name = `wind${this.ride}.${this.windPieces.length}`;
+    const pipe = new Pipe({ name, kind: "plastic", flow: home ? WIND.homeFlow : WIND.flow, next: piece.final ? "chute" : `wind${this.ride}.${this.windPieces.length + 1}`, points: piece.points });
+    this.pipes.push(pipe);
+    this.windPieces.push(this.pipes.length - 1);
+    this.windFirst.push(piece.first);
+    if (piece.final) this.windDone = true;
+    // A button in some pieces, and always after two without (none once enough are caught)
+    const recent = this.windPieces.slice(-3, -1);
+    const due = recent.length === 2 && !this.buttons.some((b) => recent.includes(b.pipe));
+    if (!home && !piece.final && (this.rand() < WIND.buttonChance || due)) {
+      const { s, angle } = buttonSpot(this.rand, pipe.length, (at) => pipe.at(at).bend);
+      this.buttons.push({ pipe: this.pipes.length - 1, s, angle, colour: Math.floor(this.rand() * 1000), taken: false });
+    }
+  }
+  private windFirst: number[] = [];
+
+  /** All the buttons caught: the piece made but not yet drawn is made again, heading home. */
+  private turnForHome() {
+    const last = this.windPieces.length - 1;
+    if (this.windDone || last <= this.reached + 1) return;
+    this.retired.add(this.windPieces[last]);
+    this.route.unmake(this.windFirst[last]);
+    this.windPieces.pop();
+    this.windFirst.pop();
+    this.buttons = this.buttons.filter((b) => !this.retired.has(b.pipe));
+    this.windAhead(); // (made again under the same name, so the piece before leads into it)
+  }
+
+  /**
+   * Keep two pieces made ahead of the one the duck is in (the view draws a piece once the one after it is made, so the
+   * next is always drawn, lit to match where they join), and forget old ones.
+   */
+  private windAhead() {
+    const k = this.windPieces.indexOf(this.pipe);
+    if (k > this.reached) this.reached = k;
+    while (!this.windDone && this.windPieces.length < this.reached + 3) this.addPiece();
+    // Pieces two behind the duck are out of sight: drop them, and let the pipe use their cells again
+    for (let i = 0; i < this.reached - 1; i++) {
+      const p = this.windPieces[i];
+      if (this.retired.has(p)) continue;
+      this.retired.add(p);
+      this.route.forget(this.windFirst[i + 1]);
+    }
+  }
+
+  /** The long pipe's piece the duck is in, counted from its start (-1: not in it). */
+  windPiece(index = this.pipe) { return this.windPieces.indexOf(index); }
+
+  pipeIndex(name: string) {
+    if (name === "wind") return this.windPieces[0];
+    // (the newest of that name: a long pipe's piece made again heading home keeps its name)
+    for (let i = this.pipes.length - 1; i >= 0; i--) if (this.pipes[i].spec.name === name) return i;
+    return -1;
+  }
   get current() { return this.pipes[this.pipe]; }
 
   keyDown(code: string) {
@@ -532,6 +643,7 @@ export class PipesLevel {
     else if (this.mode === "chamber") this.paddleChamber(dt);
     else this.floatStream(dt, input);
     if (this.mode !== "chamber") this.stepChamberWater(dt);
+    if (this.mode === "pipe") this.windAhead();
     this.pickUp();
   }
 
@@ -631,7 +743,12 @@ export class PipesLevel {
         if (washer) this.set.waveAt = this.t;
         this.surges.splice(this.surges.indexOf(g), 1);
       } else if (next === "daylight") this.surges.splice(this.surges.indexOf(g), 1);
-      else { g.pipe = this.pipeIndex(next); g.front -= p.length; }
+      else {
+        // (into the long pipe's next piece, if it has been made yet)
+        const into = this.pipeIndex(next);
+        if (into < 0 || this.retired.has(into)) this.surges.splice(this.surges.indexOf(g), 1);
+        else { g.pipe = into; g.front -= p.length; }
+      }
     }
   }
 
@@ -914,6 +1031,20 @@ export class PipesLevel {
 
   /** Pick up a lost thing the duck is touching. */
   private pickUp() {
+    // Lost buttons in the long pipe (only until enough are caught)
+    if (this.mode === "pipe" && this.caught < this.need) {
+      for (const b of this.buttons) {
+        if (b.taken || b.pipe !== this.pipe || Math.abs(this.s - b.s) > LOST_REACH || Math.abs(this.angle - b.angle) > 20) continue;
+        b.taken = true;
+        this.caught++;
+        this.picked = "button";
+        this.squeakNow();
+        if (this.caught >= this.need) {
+          this.buttonsDone = true;
+          this.turnForHome();
+        }
+      }
+    }
     for (const l of LOST) {
       if (this.found.has(l.name)) continue;
       const here = l.ledge ? this.mode === "ledge"
@@ -928,10 +1059,13 @@ export class PipesLevel {
   /** The to-do list: each goal and whether it's done (lost things: how many of them found). */
   goals(): { name: string; label: string; done: boolean; count?: string }[] {
     const done: Record<string, boolean> = {
-      uBend: this.passedUBend, bigDrop: this.rodeDrop, monster: this.monsterWave, set: this.setSurfed, washer: this.washerReached,
+      uBend: this.passedUBend, buttons: this.buttonsDone, bigDrop: this.rodeDrop, monster: this.monsterWave, set: this.setSurfed, washer: this.washerReached,
       kitchen: this.kitchenReached, gutter: this.gutterReached, daylight: this.exits > 0, lost: this.found.size === LOST.length,
     };
-    return GOALS.map((g) => ({ ...g, done: done[g.name], ...(g.name === "lost" ? { count: `${this.found.size}/${LOST.length}` } : {}) }));
+    return GOALS.filter((g) => g.name !== "buttons" || this.need > 0).map((g) => ({
+      ...g, label: g.name === "buttons" ? `Catch ${this.need} lost buttons on the long pipe` : g.label, done: done[g.name],
+      ...(g.name === "lost" ? { count: `${this.found.size}/${LOST.length}` } : g.name === "buttons" && !this.buttonsDone ? { count: `${this.caught}/${this.need}` } : {}),
+    }));
   }
 
   /** Sitting on the high ledge; a push on the stick hops back down into the chamber. */
@@ -1083,6 +1217,8 @@ export class PipesLevel {
     this.sock.cool = 0;
     this.sock.pos.set(SOCK_START.x, SOCK_START.y);
     this.sock.vel.set(0, 0);
+    // A new long pipe, with new buttons to catch
+    this.startWind();
   }
 
   /** Put the duck somewhere in a pipe (for tests), or on the chamber water with `pipe` = "chamber". */
@@ -1163,6 +1299,7 @@ export class PipesLevel {
       monsterWave: this.monsterWave, kitchenReached: this.kitchenReached, gutterReached: this.gutterReached, lifting: this.lift > 0, peeking: this.peek > 0, echo: this.echo.age < PIPES.echoTime ? this.echo.glowing : [],
       setCatches: this.set.catches, setLive: this.set.live > 0 || this.set.left > 0, setSurfed: this.setSurfed,
       flood: this.flood, sock: { x: this.sock.pos.x, y: this.sock.pos.y, plugged: this.sock.plugged }, washerReached: this.washerReached, afloat: this.mode === "daylight" && this.garden.afloat, finished: this.finished, spinRate: this.spinRate, fallHeight: this.mode === "fall" ? this.fallHeight : 0,
+      buttons: this.caught, buttonsNeeded: this.need, homeward: this.caught >= this.need,
     };
   }
 }
@@ -1215,9 +1352,13 @@ export const LOST: LostThing[] = [
 ];
 export const LOST_REACH = 0.7;
 
+/** A lost button lying in the long pipe: its piece (index into `pipes`), distance along it, degrees up the wall, a colour pick. */
+export interface Button { pipe: number; s: number; angle: number; colour: number; taken: boolean }
+
 /** The loose to-do list for the pipes (any order after the first two). */
 export const GOALS: { name: string; label: string }[] = [
   { name: "uBend", label: "Get past the U-bend" },
+  { name: "buttons", label: "Catch the lost buttons on the long pipe" },
   { name: "bigDrop", label: "Ride the big drop" },
   { name: "monster", label: "Stack a monster wave" },
   { name: "set", label: "Surf the washing machine set" },
