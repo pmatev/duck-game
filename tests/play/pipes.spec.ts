@@ -237,6 +237,18 @@ const monsterRun = (game: Game) => {
   });
 };
 
+test.describe("pipes: the loose sock", () => {
+  test("a sock shoved into a corner drifts back out, so it can still be pushed into the outfall", async ({ game }) => {
+    await place(game, "chamber", 31, -1);
+    // (the chamber's south-west corner, where a sock pushed into it used to stay for good)
+    await game.page.evaluate(() => (window as any).__game.pipes.placeSock(27.55, -4.45));
+    await game.play([{ seconds: 4 }], { draw: false });
+    const s = await state(game);
+    expect(s.sock.x - 27).toBeGreaterThan(1.1);
+    expect(s.sock.y + 5).toBeGreaterThan(1.1);
+  });
+});
+
 test.describe("pipes: monster wave", () => {
   test("surf the kitchen's wave into the gutter sock and the stacked burst throws the duck onto the high ledge", async ({ game }) => {
     await place(game, "chamber", 33, 3);
@@ -256,6 +268,14 @@ test.describe("pipes showcase", () => {
   test("push the sock into the outfall and the chamber fills", async ({ game }) => {
     await place(game, "chamber", 33.3, -2.75);
     await game.play([{ seconds: 0.5 }, { hold: ["ArrowRight"], seconds: 4 }, { seconds: 5.5 }]);
+  });
+
+  test("a sock stuck in the corner drifts back out and gets pushed into the outfall", async ({ game }) => {
+    await place(game, "chamber", 31.5, -1.5);
+    await game.page.evaluate(() => (window as any).__game.pipes.placeSock(38.45, -4.45));
+    // (wait while it drifts out, then paddle south, east round behind it, and shove it north into the mouth)
+    await game.play([{ seconds: 3.5 }, { hold: ["ArrowDown", "ArrowLeft"], seconds: 1.6 }, { hold: ["ArrowRight", "ArrowDown"], seconds: 3.2 },
+      { hold: ["ArrowUp", "ArrowRight"], seconds: 5 }, { seconds: 3 }]);
   });
 
   test("float up into the washing machine pipe and ride back down", async ({ game }) => {

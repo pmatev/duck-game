@@ -95,6 +95,13 @@ export const PIPES = {
   sockPullReach: 2.5,
   sockPull: 2.5,
   /**
+   * The water swirling along the walls turns a sock that drifts within sockEddy units of one back out into the open
+   * (sockEddyPush units/s per second at the wall, fading to nothing at sockEddy), so the duck can always get round
+   * behind it. A sock pushed into a corner used to stay there for good. Not near the outfall, whose outflow draws it in.
+   */
+  sockEddy: 1.4,
+  sockEddyPush: 3,
+  /**
    * The washing machine set: when the machine empties (the duck reaching it starts a cycle, and it runs on its own
    * every setEvery seconds) it sends setCount surges setGap seconds apart down its pipe. Each one rolls out of the
    * mouth into the chamber as a wave of size setWave. Three catches in one set is the "surf the set" goal; a set
@@ -1026,6 +1033,14 @@ export class PipesLevel {
     const d = toMouth.length();
     sock.cool = Math.max(0, sock.cool - dt);
     if (sock.cool === 0 && d < PIPES.sockPullReach && d > 1e-6) sock.vel.addScaledVector(toMouth, (PIPES.sockPull * dt) / d);
+    else {
+      // Off the walls, except the east wall either side of the outfall's mouth, where a sock is slid along into it
+      const e = PIPES.sockEddy, push = PIPES.sockEddyPush * dt;
+      const off = (gap: number) => Math.max(0, 1 - gap / e) * push;
+      const byMouth = Math.abs(sock.pos.y - OUTFALL.y) < OUTFALL.halfWidth + PIPES.sockPullReach;
+      sock.vel.x += off(sock.pos.x - c.minX) - (byMouth ? 0 : off(c.maxX - sock.pos.x));
+      sock.vel.y += off(sock.pos.y - c.minY) - off(c.maxY - sock.pos.y);
+    }
     sock.vel.multiplyScalar(Math.exp(-PIPES.sockDrag * dt));
     sock.pos.addScaledVector(sock.vel, dt);
     if (sock.cool === 0 && sock.pos.x >= c.maxX - pad && Math.abs(sock.pos.y - OUTFALL.y) <= OUTFALL.halfWidth) {
