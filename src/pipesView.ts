@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { Duck } from "./duck";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { STUB_Z } from "./pipesLayout";
-import { CHAMBER, DAMS, GRATE, LEDGE, LOST, PIPES, PLUGHOLE, PipesLevel, radiusOf } from "./pipes";
+import { CHAMBER, DAMS, GRATE, LEDGE, LOST, PIPES, PLUGHOLE, PipesLevel, STREAM, radiusOf } from "./pipes";
 import { GARDEN, makeGarden } from "./pipesGarden";
 import { GamepadInput, TouchStick } from "./input";
 import { glowingPaint, piece, placedPiece } from "./pipesArt";
@@ -47,6 +47,16 @@ export const PIPE_CAM = {
   peekBack: 2.2,
   peekUp: 1.4,
   peekLook: [14, -7, -6] as const,
+  /**
+   * The finale: the camera cuts outside as the duck shoots out of the outfall, starting on the far bank (liftFrom:
+   * Blender x, y from the duck, z above the stream) looking back at the pipe's mouth, and rising over liftTime
+   * seconds to liftTo, high up the far bank looking down the stream as the duck floats away.
+   */
+  liftFrom: [8, -2.5, 2.4] as const,
+  liftTo: [3.5, 6.5, 5.5] as const,
+  liftTime: 5,
+  /** How much of the outfall (units back from its mouth) shows as a solid pipe from the garden. */
+  outfallShows: 4,
   /** Seconds to blend between the chase and fixed cameras. */
   blend: 0.6,
   /** The chamber's fixed camera: the bath's angle, pulled back this much further. */
@@ -59,7 +69,7 @@ export const PIPE_CAM = {
 /** The pipes' inside colours, and the daylight (everything else is painted in art/scenes/pipes_art.py). */
 const COLOURS = { plastic: "#E4DED2", iron: "#8A8C93", clay: "#D08A66", daylight: "#FFF6D8" };
 
-type CamKind = "drop" | "chase" | "fixed" | "peek";
+type CamKind = "drop" | "chase" | "fixed" | "peek" | "garden";
 
 export interface PipesHooks {
   level: PipesLevel;
@@ -232,7 +242,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   }
   const garden = makeGarden(b);
   scene.add(garden.group);
-  const rainySky = new THREE.Color(GARDEN.sky), pipeAir = new THREE.Color(GLOW.air);
+  const rainySky = new THREE.Color(GARDEN.sky), sunnySky = new THREE.Color(GARDEN.sunnySky), pipeAir = new THREE.Color(GLOW.air);
   const gardenFog = new THREE.Fog(GARDEN.sky, GARDEN.fogNear, GARDEN.fogFar), pipeFog = scene.fog;
 
   // The kitchen pipe's air vent (a dark grate in the floor) and the bubble it burps
@@ -351,6 +361,74 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   mouthGarden.position.copy(daylight.position).addScaledVector(dir(outEnd.tangent), -0.05);
   mouthGarden.quaternion.copy(daylight.quaternion);
   scene.add(mouthGarden);
+  // From outside, in the garden: the outfall's last few units are a solid clay pipe poking out of the bank above
+  // the stream, with its dark open mouth and a little fall of water pouring out of it
+  const outfallPipe = level.pipes[level.pipeIndex("outfall")];
+  const outShell = new THREE.Group();
+  {
+    const sun = [{ pos: b(70, -10, 30), color: factor("#FFF4DE"), strength: 1.4, reach: 80, wrap: 0.6 }];
+    const pts: THREE.Vector3[] = [];
+    for (let s = outfallPipe.length - PIPE_CAM.outfallShows; s <= outfallPipe.length + 0.01; s += 0.5) { const q = outfallPipe.at(s).pos; pts.push(b(q.x, q.y, q.z)); }
+    const shell = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, PIPES.radius + 0.15, 24, false), new THREE.MeshBasicMaterial({ vertexColors: true }));
+    bake(shell, COLOURS.clay, sun, () => 0);
+    const end = outfallPipe.samples.at(-1)!;
+    const mouth = new THREE.Mesh(new THREE.CircleGeometry(PIPES.radius + 0.15, 32), new THREE.MeshBasicMaterial({ color: GLOW.mouth }));
+    mouth.position.copy(b(end.pos.x, end.pos.y, end.pos.z)).add(dir(end.tangent).multiplyScalar(-0.05));
+    mouth.lookAt(mouth.position.clone().add(dir(end.tangent)));
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(PIPES.radius + 0.1, 0.18, 8, 32), new THREE.MeshBasicMaterial({ color: "#B8704F" }));
+    lip.position.copy(b(end.pos.x, end.pos.y, end.pos.z));
+    lip.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir(end.tangent));
+    // The water pouring over the lip into the stream
+    const lipAt = end.pos.clone().addScaledVector(end.up, -(PIPES.radius - PIPES.depth)).addScaledVector(end.tangent, 0.4);
+    const fallH = lipAt.z - STREAM.water;
+    const fall = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.8, fallH, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: GLOW.water, transparent: true, opacity: 0.75, side: THREE.DoubleSide }));
+    fall.position.copy(b(lipAt.x + 0.5 * end.tangent.x, lipAt.y + 0.5 * end.tangent.y, STREAM.water + fallH / 2));
+    outShell.add(shell, mouth, lip, fall);
+  }
+  outShell.visible = false;
+  scene.add(outShell);
+  // A splash ring where the duck lands in the stream
+  const splashRing = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.85, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: "#FFFFFF", transparent: true, opacity: 0 }));
+  scene.add(splashRing);
+  let splashAge = Infinity;
+
+  // The finale: once the duck is floating down the garden stream, the to-do list comes up with "Ride again"
+  const finale = document.createElement("div");
+  finale.id = "finale";
+  Object.assign(finale.style, {
+    position: "fixed", right: "24px", top: "50%", transform: "translateY(-50%)", padding: "16px 22px 18px", borderRadius: "14px",
+    background: "rgba(255,248,236,0.94)", font: "600 15px/1.6 system-ui, sans-serif", color: "#6b5546", textAlign: "left",
+    boxShadow: "0 6px 24px rgba(60,40,20,0.18)", display: "none", minWidth: "260px",
+  });
+  const finaleTitle = document.createElement("div");
+  Object.assign(finaleTitle.style, { font: "700 22px/1.3 system-ui, sans-serif", marginBottom: "8px", textAlign: "center" });
+  finaleTitle.textContent = "Out in the garden!";
+  const finaleList = document.createElement("div");
+  finaleList.style.whiteSpace = "pre";
+  const again = document.createElement("button");
+  again.id = "ride-again";
+  again.textContent = "Ride again";
+  Object.assign(again.style, {
+    display: "block", margin: "14px auto 0", padding: "8px 22px", border: "none", borderRadius: "20px", background: "#F2C94C",
+    color: "#5a4636", font: "700 16px system-ui, sans-serif", cursor: "pointer",
+  });
+  // (pointerdown, so the click doesn't also squeak)
+  again.addEventListener("pointerdown", (e) => { e.stopPropagation(); level.rideAgain(); });
+  again.addEventListener("click", () => { if (level.finished) level.rideAgain(); });
+  finale.append(finaleTitle, finaleList, again);
+  document.body.appendChild(finale);
+  addEventListener("keydown", (e) => { if ((e.code === "Enter" || e.code === "NumpadEnter") && level.finished) level.rideAgain(); });
+  let finaleText = "";
+  const showFinale = () => {
+    const on = level.finished;
+    finale.style.display = on ? "block" : "none";
+    note.style.display = on ? "none" : "block";
+    if (!on) return;
+    const text = level.goals().map((g) => `${g.done ? "☑" : "☐"} ${g.label}${g.count ? ` (${g.count})` : ""}`).join("\n");
+    if (text !== finaleText) finaleList.textContent = finaleText = text;
+  };
 
   // The water: sheets down the pipes, falls into the chamber and its pool (src/pipesWater.ts)
   // Live ripples as in the bath (off with ?water=flat, as most play tests run), read back at once in test mode
@@ -365,7 +443,8 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   addEventListener("keydown", (e) => { if (e.code === "KeyR") level.restart(); else level.keyDown(e.code); });
   addEventListener("keyup", (e) => level.keyUp(e.code));
   const touch = new TouchStick(document.body, () => level.squeakAloud());
-  const pad = new GamepadInput(() => level.squeakAloud());
+  // (at the finale, the pad's squeak button rides again)
+  const pad = new GamepadInput(() => (level.finished ? level.rideAgain() : level.squeakAloud()));
   addEventListener("blur", () => { level.releaseAll(); touch.release(); });
   addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") level.squeakAloud(); });
   const hint = document.getElementById("hint");
@@ -400,6 +479,28 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   };
   const dropCam = { z: 0 };
 
+  /**
+   * Out in the garden only the garden, the duck and the lights show: everything else is pipes and chamber, under
+   * the lawn or inside the house. (Things the update shows and hides itself come right again on the next frame.)
+   */
+  const hiddenOutside = new Set<THREE.Object3D>();
+  const showOnlyGarden = (on: boolean) => {
+    if (!on) {
+      for (const o of hiddenOutside) o.visible = true;
+      hiddenOutside.clear();
+      return;
+    }
+    for (const o of scene.children) {
+      if (o === garden.group || o === outShell || o === splashRing || o === duck.object || o instanceof THREE.Light || !o.visible) continue;
+      o.visible = false;
+      hiddenOutside.add(o);
+    }
+  };
+
+  /** The finale's camera: seconds since the duck came out, and where it's looking (Blender axes). */
+  let gardenFor = 0;
+  const gardenLook = new THREE.Vector3();
+
   /** Peeking out of the garden's drain grate. */
   const peekingOut = () => level.mode === "pipe" && level.peek > 0 && level.current.spec.name === "gutter";
 
@@ -426,7 +527,26 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
       chase.ready = false;
       return { pos: aim.position.clone(), quat: aim.quaternion.clone() };
     }
-    if (level.mode === "pipe" || level.mode === "daylight") {
+    if (level.mode === "daylight") {
+      // The finale: from the far bank, looking back at the pipe's mouth as the duck shoots out, then lifting slowly
+      // up the far bank to look down the stream
+      const g = level.garden.pos;
+      const e = THREE.MathUtils.smootherstep(gardenFor, 0, PIPE_CAM.liftTime);
+      const [x0, y0, z0] = PIPE_CAM.liftFrom, [x1, y1, z1] = PIPE_CAM.liftTo;
+      const at = new THREE.Vector3(x0 + (x1 - x0) * e, y0 + (y1 - y0) * e, z0 + (z1 - z0) * e);
+      gardenLook.lerp(g, kind === "garden" && dt > 0 ? ease(dt, 0.3) : 1);
+      aim.position.copy(b(gardenLook.x + at.x, gardenLook.y + at.y, STREAM.water + at.z));
+      aim.up.set(0, 1, 0);
+      // (at first a little above the duck, to take in the pipe's mouth it came out of)
+      aim.lookAt(b(gardenLook.x - 1.5 * (1 - e), gardenLook.y - 1.5 * e, STREAM.water + 0.3 + 1.2 * (1 - e)));
+      chase.ready = false;
+      // Left/right steer across the stream as the screen shows it
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(aim.quaternion), ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(aim.quaternion); // three axes
+      level.garden.right.set(right.x, -right.z).normalize();
+      level.garden.ahead.set(ahead.x, -ahead.z).normalize();
+      return { pos: aim.position.clone(), quat: aim.quaternion.clone() };
+    }
+    if (level.mode === "pipe") {
       // Loose: lag behind along the pipe, a little more at speed, catching up slowly
       const wantLag = PIPE_CAM.behind + PIPE_CAM.stretch * Math.abs(level.state().speed);
       chase.lag = chase.ready ? THREE.MathUtils.lerp(chase.lag, wantLag, ease(dt, PIPE_CAM.ease)) : wantLag;
@@ -462,22 +582,29 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   };
 
   const placeCamera = (dt: number) => {
-    const want: CamKind = level.mode === "fall" ? "drop" : peekingOut() ? "peek" : level.mode === "pipe" || level.mode === "daylight" ? "chase" : "fixed";
+    gardenFor = level.mode === "daylight" ? gardenFor + dt : 0;
+    const want: CamKind = level.mode === "fall" ? "drop" : peekingOut() ? "peek" : level.mode === "daylight" ? "garden" : level.mode === "pipe" ? "chase" : "fixed";
     const g = goal(dt);
     if (want !== kind) {
       // Start a blend from wherever the camera is now (a restart jumps straight to the drop)
       // (popping up through the grate, and dropping back down it, are cuts)
-      blend = want === "drop" || want === "peek" || kind === "peek" ? 1 : 0;
+      // (and so is shooting out into the garden)
+      blend = want === "drop" || want === "peek" || kind === "peek" || want === "garden" ? 1 : 0;
       kind = want;
       from.pos.copy(cam.position);
       from.quat.copy(cam.quaternion);
       from.fov = cam.fov;
     }
     const fov = kind === "fixed" ? PIPE_CAM.fixedFov : PIPE_CAM.chaseFov;
-    // The garden shows while the camera is out in it (the peek is a cut both ways), with the rainy sky and its own fog
-    const outside = kind === "peek";
+    // The garden shows while the camera is out in it (the cameras there cut in and out), with its sky and fog:
+    // a passing shower when peeking out of the gutter, sunshine for the finale
+    const outside = kind === "peek" || kind === "garden";
+    const rainy = kind === "peek";
     garden.group.visible = outside;
-    scene.background = outside ? rainySky : pipeAir;
+    garden.setRain(rainy);
+    outShell.visible = outside;
+    scene.background = !outside ? pipeAir : rainy ? rainySky : sunnySky;
+    gardenFog.color.copy(rainy ? rainySky : sunnySky);
     scene.fog = outside ? gardenFog : pipeFog;
     if (blend < 1) {
       blend = Math.min(1, blend + dt / PIPE_CAM.blend);
@@ -513,6 +640,12 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
       mesh.rotation.y += dt * 1.5; // a slow turn, so they catch the eye
     }
     writeNote();
+    showFinale();
+    // The splash where the duck lands in the stream
+    if (level.mode === "daylight" && level.splashed > 0) { splashAge = 0; splashRing.position.copy(b(level.garden.pos.x, level.garden.pos.y, STREAM.water + 0.03)); }
+    splashAge += dt;
+    (splashRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.8 * (1 - splashAge / 1.2));
+    splashRing.scale.setScalar(1 + 2.5 * Math.min(1, splashAge / 1.2));
     // The burp's bubble rushes up the kitchen pipe
     if (level.burped) bubbleAge = 0;
     bubbleAge += dt;
@@ -537,7 +670,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     const { pos, forward, up } = level.pose();
     const t = level.t;
     const sq = level.squeak > 0 ? Math.sin(level.squeak * Math.PI) : 0;
-    const flying = level.mode === "air" || level.mode === "fall";
+    const flying = level.mode === "air" || level.mode === "fall" || (level.mode === "daylight" && !level.garden.afloat);
     const surfing = level.mode === "pipe" ? !!level.surfing : level.chamberSim.surfing;
     duck.object.rotation.set(0, 0, 0);
     duck.setPose({
@@ -562,6 +695,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     placeCamera(dt);
     cutWalls();
     for (const j of joints) j.visible = kind !== "fixed" || blend < 1; // hidden once the camera has settled over the chamber
+    showOnlyGarden(kind === "garden"); // (last, after everything that shows and hides its own pieces)
   };
 
   placeCamera(0);
