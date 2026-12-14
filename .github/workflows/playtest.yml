@@ -34,8 +34,9 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: Play the game
-        run: npm run test:play -- --shard=${{ matrix.shard }}/3
+        run: npm run test:play
         env:
+          PLAYTEST_GROUP: ${{ matrix.shard }} # which spec files: see GROUPS in playwright.config.ts
           PLAYTEST_SERVE_BUILD: "1" # serve the build from the step above: faster page loads than the dev server
       - name: Upload report
         if: failure()
