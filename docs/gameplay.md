@@ -38,6 +38,7 @@ Pull the bath plug (bump the far end by its chain) and sit in the whirlpool's ca
 - **Rising water.** Push the loose sock into the outfall and it plugs it. The chamber fills, lifting the duck to the washing machine pipe high on the north wall. The plug gives way after 40 s, or when you ram it.
 - **Washing machine.** Reaching the machine makes it empty, and it also runs on its own every 45 s: three surges down its pipe, each rolling out into the chamber as a wave.
 - **Kitchen pipe.** Behind the kitchen sock. An air vent burps every 3.5 s, and a duck sitting over it is bounced up to peek out of the kitchen sink.
+- **Gutter pipe.** Behind the gutter sock, under the high ledge: a snug downpipe that climbs gently to a drain grate in the garden. Its trickle is slow enough to paddle up. At the top the duck pokes its head through the grate for 3 s and looks out over the rainy lawn to the stream, then a rain shower comes down the gutter and sweeps it back down, surfing, into the chamber.
 - **Echo squeak.** Squeak in the chamber, and the mouths of pipes leading somewhere you haven't been yet glow.
 - **Lost things and the to-do note.** Dad's razor cap (U-bend), a teaspoon (high on the big drop's wall), Grandma's hair clip (under the kitchen sink) and Pip's marble (the high ledge). A note in the corner ticks the level's goals. Riding out of the outfall to daylight starts the ride again from the plughole, and R restarts it any time.
 
