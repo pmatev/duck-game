@@ -11,9 +11,9 @@ const place = (game: Game, pipe: string, s: number, angle = 0) =>
 
 /**
  * A player who holds paddle and steers up the wall for the next button ahead in the pipe, `seconds` long
- * or until it lands in the chamber (deciding every `every` frames; drawing now and then unless filming). `each` sees every state.
+ * or until it lands in the chamber (deciding every `every` frames, even so filming keeps every frame it should; drawing now and then unless filming). `each` sees every state.
  */
-async function chaseButtons(game: Game, seconds: number, each?: (s: PipesState, w: Wind) => void, every = 3) {
+async function chaseButtons(game: Game, seconds: number, each?: (s: PipesState, w: Wind) => void, every = 4) {
   await game.page.keyboard.down("ArrowUp");
   let held: string | null = null;
   let s = await state(game);
@@ -99,7 +99,8 @@ test.describe("pipes showcase", () => {
   });
 
   test("the last button: the pipe turns for home and rushes down the chute into the big drop", async ({ game }) => {
-    await place(game, "wind", 1);
+    // (further along than the clip above, so it shows a different stretch)
+    for (const k of [1, 2, 3]) await place(game, `wind1.${k}`, 1);
     await game.page.evaluate(() => (window as any).__game.pipes.caught(4));
     await chaseButtons(game, 20);
   });
