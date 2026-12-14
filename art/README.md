@@ -19,6 +19,9 @@ A flat, cel-shaded look. Rounded objects (the duck, the tub) get two shading ban
 | `art/scenes/duck_poses.py` | Duck model sheet: a turnaround row and a row of expressive poses | 2026-12-12 |
 | `art/scenes/duck_rig.py` | Metaball rubber duck with independently posable parts | 2026-12-12 |
 | `art/scenes/export_duck.py` | Export the metaball duck as a game-ready, skinned glTF for the browser game | 2026-12-12 |
+| `art/scenes/export_npcs.py` | The six NPCs, exported as static glTF models for the game | 2026-12-13 |
+| `art/scenes/npc_rig.py` | Rigs and animations for the NPCs (used by export_npcs.py) | 2026-12-13 |
+| `art/scenes/npc_sculpt.py` | Sculpt-style character building for the NPCs: organic, continuous surfaces instead of | 2026-12-13 |
 | `art/scenes/style.py` | Shared art style for the rubber-duck project | 2026-12-12 |
 
 **Reference renders and scenes** (`art/renders/`, Git LFS)
@@ -45,4 +48,9 @@ The renders in `art/renders/` are reference art: they set the art direction, and
 
 - **Bathroom layout.** The game's bathroom was rescaled to real-world sizes on 12 December 2026 (a 1.7 m x 0.75 m bath, ceiling 2.4 m, duck kept at about 14 cm). `art/scenes/duck_flat.py` and `duck_bathroom_toon.png` still show the original layout, with a smaller tub and a bigger duck. See `src/bathroom.ts`.
 - **Water.** Since 13 December 2026 the game's water is a live ripple simulation with a wake, foam trails and white crests (`src/water.ts`). `art/scenes/duck_flat.py` and `duck_bathroom_toon.png` still show a flat, still water surface in the same colour.
+- **Soap foam.** Since 13 December 2026 the bath's foam is drifting cloud puffs mixed with clusters of see-through soap bubbles (`src/foam.ts`, `src/foamView.ts`). `duck_bathroom_toon.png` still shows scattered round white bubbles.
+- **Big waves.** The game's water can heave up into big swells that tip the duck along their slope (`src/waves.ts`). No reference render shows this.
+- **Tap, plug and chain.** The game has a chrome spout with red and blue handles on the tap end, and a chain ring, chain and plug on the far end, all simple placeholder shapes built in code (`src/tapView.ts`, `src/whirlView.ts`). The soap bar moved to the back rim near the tap end. None of these are in `duck_flat.py` or the reference renders.
+- **The pipes (level 2).** The pipes level is a grey-box built in code (`src/pipesView.ts`) with lighting baked into vertex colours (`src/pipesLight.ts`). There is no Blender scene or reference render for it yet.
+- **NPC models.** The six NPCs in `public/models/npcs/` (Pip, Dad, Grandma, Biscuit, Duchess and the goldfish Bubbles), with their rigs and idle, walk, notice and swim clips, are exported by `art/scenes/export_npcs.py` (`npm run export:npcs`), so they match the scripts. There are no reference renders of them in `art/renders/`, and the generated inventory above doesn't list them yet.
 - **Duck model.** `public/models/duck.glb` is exported from the metaball rig by `art/scenes/export_duck.py`, so it matches `duck_rig.py`. The game's `?view=poses` sheet should match `duck_pose_sheet.png`.

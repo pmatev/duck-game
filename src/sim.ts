@@ -109,6 +109,16 @@ export const STOP_SPEED = 0.03;
  */
 export const EDGE_PAD = 0.75;
 
+/**
+ * The water under the duck for one step. flowX/Y is its movement (units/s), currents included; the optional
+ * rest carries the big waves' own height, slope and flow (surfing rides the waves, not the currents), the part
+ * of flowX/Y that is a swirl (see TUNING.coastDrag), and how fast the water turns floating things (radians/s, anticlockwise).
+ */
+interface WaterUnderDuck {
+  flowX: number; flowY: number; height?: number; slopeX?: number; slopeY?: number; waveFlowX?: number; waveFlowY?: number;
+  swirlX?: number; swirlY?: number; spin?: number;
+}
+
 const LEFT = ["ArrowLeft", "KeyA"], RIGHT = ["ArrowRight", "KeyD"];
 const UP = ["ArrowUp", "KeyW"], DOWN = ["ArrowDown", "KeyS"];
 
@@ -189,16 +199,37 @@ export class DuckSim {
    * Advance `dt` seconds. `flow` is the water's movement under the duck (units/s): drag and the keel act
    * on the duck's speed through the water, so when it stops paddling it drifts along with the water.
    */
-  /**
-   * `flow` may also carry the big waves' own height, slope and flow (waveFlowX/Y, when currents are added to
-   * flowX/Y): surfing rides the waves, not the currents.
-   */
-  step(dt: number, flow?: {
-    flowX: number; flowY: number; height?: number; slopeX?: number; slopeY?: number; waveFlowX?: number; waveFlowY?: number;
-    /** The part of flowX/Y that is a swirl (see TUNING.coastDrag), and how fast the water turns floating things (radians/s, anticlockwise). */
-    swirlX?: number; swirlY?: number; spin?: number;
-  }) {
+  step(dt: number, flow?: WaterUnderDuck) {
     dt = Math.min(Math.max(dt, 0), MAX_DT);
+    const flowLag = this.followWater(dt, flow);
+    this.t += dt;
+    this.hit = null;
+    const { wish, strength } = this.wishedDirection();
+    const paddling = wish.lengthSq() > 0;
+    const prevHeading = this.heading;
+    const fwd = new THREE.Vector2(Math.cos(this.heading), Math.sin(this.heading));
+    if (paddling) this.paddleToward(dt, wish, strength, fwd);
+    else this.letGo(dt, flowLag, flow?.spin ?? 0);
+    this.keel(dt, fwd);
+    const waveFlow = new THREE.Vector2(flow?.waveFlowX ?? this.flow.x, flow?.waveFlowY ?? this.flow.y);
+    this.surf(dt, fwd, waveFlow, paddling, flow?.height ?? 0, flow?.slopeX ?? 0, flow?.slopeY ?? 0);
+
+    this.heading = Math.atan2(Math.sin(this.heading), Math.cos(this.heading));
+    const turned = Math.atan2(Math.sin(this.heading - prevHeading), Math.cos(this.heading - prevHeading));
+    this.turnRate = dt > 0 ? turned / dt : 0;
+    this.buildRunUp(dt, paddling);
+    this.cushionSides(dt);
+    this.pos.addScaledVector(this.vel, dt);
+    this.bump = Math.max(0, this.bump - dt * 3);
+    this.keepInside();
+    this.squeak = Math.max(0, this.squeak - dt * 2.5);
+  }
+
+  /**
+   * Take in this step's water flow, keeping any swirl speed lost while paddling as a glide (the slingshot).
+   * Returns how far drag may lag behind the changing water, for deciding the duck has come to rest.
+   */
+  private followWater(dt: number, flow?: WaterUnderDuck) {
     const prevFlow = this.flow.clone();
     // Slingshot: swirl speed lost while paddling stays with the duck as a glide
     const swirl = new THREE.Vector2(flow?.swirlX ?? 0, flow?.swirlY ?? 0);
@@ -213,9 +244,11 @@ export class DuckSim {
     this.swirl.copy(swirl);
     this.flow.set(flow?.flowX ?? 0, flow?.flowY ?? 0).add(this.coast);
     // Drag can only follow changing water so closely: allow for that lag when deciding the duck has come to rest
-    const flowLag = dt > 0 ? (1.5 * this.flow.distanceTo(prevFlow)) / dt / TUNING.settle : 0;
-    this.t += dt;
-    this.hit = null;
+    return dt > 0 ? (1.5 * this.flow.distanceTo(prevFlow)) / dt / TUNING.settle : 0;
+  }
+
+  /** The direction the player is asking for (unit length, or zero) and how hard (0..1). */
+  private wishedDirection() {
     const ix = this.held(RIGHT) - this.held(LEFT);
     const iy = this.held(UP) - this.held(DOWN);
     const wish = this.right.clone().multiplyScalar(ix).addScaledVector(this.forward, iy);
@@ -227,63 +260,60 @@ export class DuckSim {
       strength = Math.min(1, this.stick.length());
       wish.normalize();
     }
-    const speed = this.vel.length();
-    const prevHeading = this.heading;
-    const fwd = new THREE.Vector2(Math.cos(this.heading), Math.sin(this.heading));
+    return { wish, strength };
+  }
 
-    if (wish.lengthSq() > 0) {
-      // Turn toward the pressed direction: quick on the spot, wider arcs at speed
-      const target = Math.atan2(wish.y, wish.x);
-      const d = Math.atan2(Math.sin(target - this.heading), Math.cos(target - this.heading));
-      const maxTurn = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(TUNING.turnStill, TUNING.turnFast, Math.min(1, speed / TUNING.topSpeed)))
-        * (this.surfing ? TUNING.surfTurn : 1) * dt;
-      this.heading += THREE.MathUtils.clamp(d * Math.min(1, 10 * dt), -maxTurn, maxTurn);
-      fwd.set(Math.cos(this.heading), Math.sin(this.heading));
-      // Paddle the way the beak points; little thrust until roughly facing the right way
-      const facing = Math.max(0, Math.cos(d));
-      this.strokePhase += dt * TUNING.strokesPerSecond;
-      const surge = 1 + TUNING.strokeSurge * Math.sin(this.strokePhase * Math.PI * 2);
-      this.vel.addScaledVector(fwd, TUNING.accel * strength * facing * facing * surge * dt);
-      this.dragTowardsFlow(Math.exp(-(TUNING.accel / TUNING.topSpeed) * dt)); // water drag sets the top speed
-      this.paddle = Math.min(1, this.paddle + 4 * dt);
-      this.stillFor = 0;
-      this.resting = false;
-    } else {
-      // Let go: settle quickly so the duck can freeze on cue
-      this.dragTowardsFlow(Math.exp(-TUNING.settle * dt));
-      if (this.vel.distanceTo(this.flow) < STOP_SPEED + flowLag) this.resting = true;
-      // At rest it moves only as the water does, however the water changes or nudges it against a side
-      if (this.resting) {
-        this.vel.copy(this.flow);
-        this.heading += (flow?.spin ?? 0) * dt; // a swirl turns a floating toy round as it carries it
-      }
-      this.paddle = Math.max(0, this.paddle - 5 * dt);
-      // Resting on the water counts as frozen, even while a wave or current carries the duck: a drifting toy looks innocent
-      this.stillFor = this.resting ? this.stillFor + dt : 0;
+  /** Turn toward `wish` and paddle the way the beak points. Updates `fwd` to the new heading. */
+  private paddleToward(dt: number, wish: THREE.Vector2, strength: number, fwd: THREE.Vector2) {
+    const speed = this.vel.length();
+    // Turn toward the pressed direction: quick on the spot, wider arcs at speed
+    const target = Math.atan2(wish.y, wish.x);
+    const d = Math.atan2(Math.sin(target - this.heading), Math.cos(target - this.heading));
+    const maxTurn = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(TUNING.turnStill, TUNING.turnFast, Math.min(1, speed / TUNING.topSpeed)))
+      * (this.surfing ? TUNING.surfTurn : 1) * dt;
+    this.heading += THREE.MathUtils.clamp(d * Math.min(1, 10 * dt), -maxTurn, maxTurn);
+    fwd.set(Math.cos(this.heading), Math.sin(this.heading));
+    // Paddle the way the beak points; little thrust until roughly facing the right way
+    const facing = Math.max(0, Math.cos(d));
+    this.strokePhase += dt * TUNING.strokesPerSecond;
+    const surge = 1 + TUNING.strokeSurge * Math.sin(this.strokePhase * Math.PI * 2);
+    this.vel.addScaledVector(fwd, TUNING.accel * strength * facing * facing * surge * dt);
+    this.dragTowardsFlow(Math.exp(-(TUNING.accel / TUNING.topSpeed) * dt)); // water drag sets the top speed
+    this.paddle = Math.min(1, this.paddle + 4 * dt);
+    this.stillFor = 0;
+    this.resting = false;
+  }
+
+  /** No input: settle quickly so the duck can freeze on cue, then float with the water like any toy. */
+  private letGo(dt: number, flowLag: number, spin: number) {
+    this.dragTowardsFlow(Math.exp(-TUNING.settle * dt));
+    if (this.vel.distanceTo(this.flow) < STOP_SPEED + flowLag) this.resting = true;
+    // At rest it moves only as the water does, however the water changes or nudges it against a side
+    if (this.resting) {
+      this.vel.copy(this.flow);
+      this.heading += spin * dt; // a swirl turns a floating toy round as it carries it
     }
-    // A keel: sideways sliding dies away fast, so the duck goes where its beak points
+    this.paddle = Math.max(0, this.paddle - 5 * dt);
+    // Resting on the water counts as frozen, even while a wave or current carries the duck: a drifting toy looks innocent
+    this.stillFor = this.resting ? this.stillFor + dt : 0;
+  }
+
+  /** A keel: sideways sliding dies away fast, so the duck goes where its beak points. */
+  private keel(dt: number, fwd: THREE.Vector2) {
     const through = this.vel.clone().sub(this.flow);
     const side = through.addScaledVector(fwd, -through.dot(fwd));
     this.vel.addScaledVector(side, -(1 - Math.exp(-TUNING.keel * dt)));
-    const waveFlow = new THREE.Vector2(flow?.waveFlowX ?? this.flow.x, flow?.waveFlowY ?? this.flow.y);
-    this.surf(dt, fwd, waveFlow, wish.lengthSq() > 0, flow?.height ?? 0, flow?.slopeX ?? 0, flow?.slopeY ?? 0);
+  }
 
-    this.heading = Math.atan2(Math.sin(this.heading), Math.cos(this.heading));
-    const turned = Math.atan2(Math.sin(this.heading - prevHeading), Math.cos(this.heading - prevHeading));
-    this.turnRate = dt > 0 ? turned / dt : 0;
-    // Run-up: the bow wave builds while paddling flat out in a straight line, and rolls on ahead when that stops
-    const flatOut = !this.surfing && wish.lengthSq() > 0 && this.vel.distanceTo(this.flow) >= TUNING.runUpSpeed * TUNING.topSpeed
+  /** Run-up: the bow wave builds while paddling flat out in a straight line, and rolls on ahead when that stops. */
+  private buildRunUp(dt: number, paddling: boolean) {
+    const flatOut = !this.surfing && paddling && this.vel.distanceTo(this.flow) >= TUNING.runUpSpeed * TUNING.topSpeed
       && Math.abs(THREE.MathUtils.radToDeg(this.turnRate)) < TUNING.runUpTurn;
     this.release = 0;
     this.offPace = flatOut ? 0 : this.offPace + dt;
     if (flatOut) this.runUp = Math.min(1, this.runUp + dt / TUNING.runUpTime);
-    else if (this.offPace > TUNING.runUpGrace || wish.lengthSq() === 0
+    else if (this.offPace > TUNING.runUpGrace || !paddling
       || Math.abs(THREE.MathUtils.radToDeg(this.turnRate)) > 2 * TUNING.runUpTurn) this.letGoOfBowWave();
-    this.cushionSides(dt);
-    this.pos.addScaledVector(this.vel, dt);
-    this.bump = Math.max(0, this.bump - dt * 3);
-    this.keepInside();
-    this.squeak = Math.max(0, this.squeak - dt * 2.5);
   }
 
   /**
