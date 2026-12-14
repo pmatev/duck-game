@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { CHAMBER, OUTFALL, PIPES, PipesLevel, type Surge } from "../../src/pipes";
-import { FLOW, SHEET_COLUMNS, bankAngle, fallPath, flowPhase, poolFlow, rapids, sheetColumn, surgeFoam, underWater } from "../../src/pipesWater";
+import { FLOW, SHEET_COLUMNS, bankAngle, joinBanks, fallPath, flowPhase, poolFlow, rapids, sheetColumn, surgeFoam, underWater } from "../../src/pipesWater";
 
 const FORWARD = new THREE.Vector2(-7.2, 8.7);
 
@@ -22,6 +22,18 @@ describe("pipes water: flow", () => {
     const bend = 0.1, v = 3;
     expect(THREE.MathUtils.degToRad(-bankAngle(bend, v))).toBeCloseTo(Math.atan(v * v * bend / PIPES.wallGravity));
     expect(Math.abs(bankAngle(1, 7))).toBeLessThanOrEqual(FLOW.bankMax);
+  });
+
+  it("where two pipes join, both bank to the same angle and ease into it, so the water doesn't step", () => {
+    const flat = new Array(20).fill(0), banked = new Array(20).fill(0.4);
+    const a = joinBanks(flat, undefined, 0.2), b = joinBanks(banked, 0.2, undefined);
+    expect(a[19]).toBeCloseTo(0.2);
+    expect(b[0]).toBeCloseTo(0.2);
+    // Eased: no row turns much more than its neighbours
+    for (const banks of [a, b]) for (let r = 1; r < 20; r++) expect(Math.abs(banks[r] - banks[r - 1])).toBeLessThan(0.06);
+    // Away from the joint each keeps its own banking
+    expect(a[0]).toBeCloseTo(0);
+    expect(b[19]).toBeCloseTo(0.4);
   });
 
   it("the big drop banks and froths more than the flat waste pipe", () => {

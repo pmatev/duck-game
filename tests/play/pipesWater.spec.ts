@@ -108,7 +108,7 @@ test.describe("pipes water showcase", () => {
       { seconds: 2 },
     ]);
   });
-  test("flowing water: a surge fills the pipe wall to wall as it rolls past, and the duck surfs it", async ({ game }) => {
+  test("flowing water: surf a surge down the pipe and across its joints", async ({ game }) => {
     await place(game, "bath", 4);
     await game.page.evaluate(() => (window as any).__game.pipes.surge("bath", 1, 0));
     await game.play([{ seconds: 1.2 }, { hold: ["ArrowUp"], seconds: 2.5 }, { hold: ["ArrowUp", "ArrowLeft"], seconds: 1.2 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 1.5 }, { hold: ["ArrowUp"], seconds: 2 }]);

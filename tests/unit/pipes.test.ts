@@ -134,6 +134,29 @@ describe("pipes: surfing a surge", () => {
     expect(surfedOn).toBe(true);
   });
 
+  it("a surge's water rises and falls smoothly across the joint into the next pipe, and out of a pipe's end", () => {
+    const l = new PipesLevel(FORWARD);
+    const bathI = l.pipeIndex("bath"), bath = l.pipes[bathI];
+    l.place("bath", 2);
+    l.surge("bath", 1, bath.length - 1);
+    // Water just either side of the joint stays level with itself, while the surge's front and then its tail cross
+    let worst = 0, crossed = false;
+    run(l, 2, (x) => {
+      const into = x.pipeIndex(bath.spec.next);
+      const up = x.levelAt(bathI, bath.length), down = x.levelAt(into, 0);
+      worst = Math.max(worst, Math.abs(up - down));
+      crossed ||= x.surges.some((g) => g.pipe === into);
+    });
+    expect(crossed).toBe(true);
+    expect(worst, "step in the water at the joint").toBeLessThan(0.01);
+    // Pouring out into the chamber: the tail drains out after the front rather than vanishing with it
+    const drop = l.pipes[l.pipeIndex("drop")];
+    l.surge("drop", 1, drop.length - 0.5);
+    let tail = 0;
+    run(l, 0.3, (x) => { tail = Math.max(tail, x.levelAt(x.pipeIndex("drop"), drop.length - 0.2)); });
+    expect(tail).toBeGreaterThan(0.2);
+  });
+
   it("a duck that isn't paddling lets it pass underneath", () => {
     const l = new PipesLevel(FORWARD);
     l.place("drop", 10);
