@@ -140,7 +140,7 @@ export const PIPES = {
    * down the gutter and sweeps the duck onto it, surfing back down into the chamber, where it rolls out as a wave
    * of showerWave.
    */
-  gutterRadius: 1,
+  gutterRadius: 0.85,
   gullyPeek: 3,
   gullyRise: 1.25,
   showerHeight: 1,

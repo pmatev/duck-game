@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open the URL Vite prints. Use the arrow keys or WASD to paddle and Space (or a tap) to squeak. Touch and gamepads work too; see [docs/gameplay.md](docs/gameplay.md) for all the controls. Add `?view=poses` to the URL to see the duck's model sheet, which should match `art/renders/duck_pose_sheet.png`.
+Open the URL Vite prints. Use the arrow keys or WASD to paddle and Space (or a tap) to squeak. Touch and gamepads work too; see [docs/gameplay.md](docs/gameplay.md) for all the controls. Add `?view=poses` to the URL to see the duck's model sheet, which should match `art/renders/duck_pose_sheet.png`, or `?level=pipes` to jump straight to level 2. All the views are listed in [docs/gameplay.md](docs/gameplay.md#views-and-test-mode).
 
 `npm run build` type-checks the code and writes a static site to `dist/`, ready for any static host.
 
@@ -24,7 +24,7 @@ npm run test:play   # all checks, about 2 minutes
 npm run playtest    # the same, plus an MP4 of every test in playtest-output/videos/
 ```
 
-Open `playtest-output/index.html` to watch the clips. The tests cover paddling in every direction, the tub sides and corners, stuck keys, long frame gaps, five minutes of random input, squeaks, touch, the water's wake and settling, window sizes and two approved screenshots (`tests/play/__screenshots__/`).
+Open `playtest-output/index.html` to watch the clips. The tests cover paddling in every direction, the tub sides and corners, stuck keys, long frame gaps, five minutes of random input, squeaks, touch, the water's wake and settling, big waves and surfing, the soap foam, the tap's current, the plug's whirlpool, the NPCs' clips and head turns, the pipes level and its lighting, window sizes and six approved screenshots (`tests/play/__screenshots__/`).
 
 GitHub Actions runs `npm run test:play` (no video) on every pull request and push to `main`. Recording videos is slow on GitHub's machines, so the showcase clips are recorded nightly on `main`, on demand from the Actions tab, and on any pull request labelled `videos`. The clips are attached to the run as the `playtest-videos` artifact.
 
@@ -44,6 +44,11 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `scripts/screenshot.mjs` | Takes a headless screenshot of the game |
 | `src/sim.ts` | The duck's floating and paddling, separate from rendering so tests can inspect it |
 | `src/water.ts` | The bath water: a live ripple simulation on the GPU, with the duck's wake and foam |
+| `src/waves.ts` | Big waves: a coarse shallow-water grid the duck and foam float and drift on |
+| `src/foam.ts`, `src/foamView.ts` | The soap foam's drift, clumping and merging, and its looks (`?foam=`) |
+| `src/tap.ts`, `src/tapView.ts` | The tap: bump a handle to run a current down the tub |
+| `src/whirlpool.ts`, `src/whirlView.ts` | The plug: tug the chain for a whirlpool that can gulp the duck down to the pipes |
+| `src/pipes.ts`, `src/pipesView.ts`, `src/pipesLight.ts` | Level 2, the pipes: its rules, its grey-box drawing and its baked glowing-water lighting |
 | `tests/play/` | Playwright play tests and the approved screenshots |
 | `docs/` | How the game plays ([gameplay.md](docs/gameplay.md)), screenshots, and the rules for the scheduled runs |
 | `scripts/docs-sync.mjs` | Regenerates the tuning tables, asset inventory and screenshots in `docs/` and `art/` |
@@ -56,6 +61,7 @@ The art is made in Blender, driven entirely by Python scripts. Blender runs as a
 python3.11 -m venv blender-env
 ./blender-env/bin/pip install bpy==5.0.1
 npm run export:duck        # rebuilds public/models/duck.glb from the metaball rig
+npm run export:pipes       # rebuilds public/models/pipes.glb (the pipes level's chamber, joints, socks, props)
 ```
 
 `art/scenes/export_duck.py` turns the metaball duck into one mesh, adds a skeleton on the rig's pivots (body, tail, wings, neck, beak halves, eyes) and weights the skin from the metaball field, so the soft joins bend the way the metaballs melt together. The game swaps in its cel shader by material name (`duck`, `beak`, `eye`).

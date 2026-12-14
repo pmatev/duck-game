@@ -99,19 +99,23 @@ export function lightAt(pos: THREE.Vector3, normal: THREE.Vector3 | null, low: n
   return out;
 }
 
-/** Bake the lights into a mesh's vertex colours (base colour x light). `inward`: flip the normals (a tube or room seen from inside). */
-export function bake(mesh: THREE.Mesh, base: string, lights: BakedLight[], lowAt: (p: THREE.Vector3) => number, inward = false) {
+/**
+ * Bake the lights into a mesh's vertex colours (base colour x light). `base` null: the mesh's own vertex
+ * colours are its paint (the modelled art). `inward`: flip the normals (a tube or room seen from inside).
+ */
+export function bake(mesh: THREE.Mesh, base: string | null, lights: BakedLight[], lowAt: (p: THREE.Vector3) => number, inward = false) {
   mesh.updateMatrixWorld(true);
   const geo = mesh.geometry;
-  const pos = geo.getAttribute("position"), nor = geo.getAttribute("normal");
+  const pos = geo.getAttribute("position"), nor = geo.getAttribute("normal"), paint = base ? null : geo.getAttribute("color");
   const colors = new Float32Array(pos.count * 3);
-  const p = new THREE.Vector3(), n = new THREE.Vector3(), c = new THREE.Color(), b = new THREE.Color(base);
+  const p = new THREE.Vector3(), n = new THREE.Vector3(), c = new THREE.Color(), b = new THREE.Color(base ?? "#FFFFFF");
   const nm = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
   for (let i = 0; i < pos.count; i++) {
     p.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
     n.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
     if (inward) n.negate();
     lightAt(p, n, lowAt(p), lights, c);
+    if (paint) b.setRGB(paint.getX(i), paint.getY(i), paint.getZ(i));
     colors[i * 3] = b.r * c.r;
     colors[i * 3 + 1] = b.g * c.g;
     colors[i * 3 + 2] = b.b * c.b;
