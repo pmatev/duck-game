@@ -32,6 +32,8 @@ export const FLOW = {
   /** Points across a pipe's water sheet, how far up each wall it reaches (degrees from the bottom), and rows (units apart). */
   across: 13,
   sheet: 72,
+  /** How far below the gameplay's water line the drawn surface lies (units). */
+  sheetDrop: 0.05,
   /**
    * The lip: where each edge of a pipe's water curls out to meet the wall, so the water always joins the pipe and
    * you never see under it. Columns per side; how far round the wall it climbs past the sheet, in radians per unit
@@ -205,16 +207,25 @@ export function sheetColumn(c: number, rad: number, wall: number, halfWidth: num
 }
 
 /**
+ * How far out from a pipe's centre line its water's surface is (units), `angle` radians round from the water's banked
+ * bottom, for water whose middle lies `rad` out in a pipe `wall` in radius: `rad` across the middle, further out up the
+ * lips, and Infinity above them, where there is no water.
+ */
+export function surfaceRadius(angle: number, rad: number, wall: number) {
+  const spread = THREE.MathUtils.degToRad(FLOW.sheet), a = Math.abs(angle), reach = lipReach(rad, wall);
+  if (a <= spread) return rad;
+  if (a > spread + reach) return Infinity;
+  const t = (a - spread) / reach;
+  return rad + (wall + FLOW.lipInto - rad) * t * t;
+}
+
+/**
  * How far below a pipe's water surface a point is (units; negative = above it, in the air): the point lies `dist`
  * from the centre line, `angle` radians round from the water's banked bottom. Where no water reaches (high on the
  * walls), it is in the air.
  */
 export function underWater(dist: number, angle: number, rad: number, wall: number) {
-  const spread = THREE.MathUtils.degToRad(FLOW.sheet), a = Math.abs(angle), reach = lipReach(rad, wall);
-  if (a <= spread) return dist - rad;
-  if (a > spread + reach) return -Infinity;
-  const t = (a - spread) / reach;
-  return dist - (rad + (wall + FLOW.lipInto - rad) * t * t);
+  return dist - surfaceRadius(angle, rad, wall);
 }
 
 /** Where water leaving a pipe's end goes: a fall's centre line (Blender xyz), from the water's surface at the mouth down to `toZ`. */
@@ -852,7 +863,7 @@ export class PipesWater {
     const w = this.sheets[index]!, n = w.rows;
     const f = w.frames[THREE.MathUtils.clamp(Math.round(y / FLOW.rowEvery), 0, n - 1)];
     const p = w.pipe.at(y);
-    const rad = waterRadius(w.pipe) - this.level.levelAt(index, y) + 0.05 - z;
+    const rad = waterRadius(w.pipe) - this.level.levelAt(index, y) + FLOW.sheetDrop - z;
     const a = f.bank + x / waterRadius(w.pipe);
     const ca = Math.cos(a), sa = Math.sin(a);
     return this.b(p.pos.x + rad * (-ca * p.up.x + sa * p.right.x), p.pos.y + rad * (-ca * p.up.y + sa * p.right.y), p.pos.z + rad * (-ca * p.up.z + sa * p.right.z));
@@ -863,21 +874,64 @@ export class PipesWater {
    * cross-section of water it is in (the nearest row of a drawn sheet). Points in no pipe's water are in the air.
    */
   depthAt(point: THREE.Vector3) {
-    let best = -Infinity, near = FLOW.rowEvery * 0.75;
+    let best = -Infinity;
     const d = new THREE.Vector3();
     for (const w of this.sheets) {
       if (!w) continue;
       const wall = radiusOf(w.pipe.spec);
+      // (the row whose cross-section the point is in: nearest along the pipe)
+      let row = -1, along = FLOW.rowEvery * 0.75;
       for (let r = 0; r < w.rows; r++) {
-        const f = w.frames[r];
-        d.subVectors(point, f.pos);
-        if (Math.abs(d.dot(f.tangent)) > near || d.lengthSq() > (wall + 0.5) ** 2) continue;
-        const x = d.dot(f.right), y = -d.dot(f.up);
-        const rad = Number.isNaN(w.laid[r * 3]) ? waterRadius(w.pipe) + 0.05 : w.laid[r * 3];
-        best = Math.max(best, underWater(Math.hypot(x, y), Math.atan2(x, y) - f.bank, rad, wall));
+        d.subVectors(point, w.frames[r].pos);
+        const t = Math.abs(d.dot(w.frames[r].tangent));
+        if (t < along && d.lengthSq() < (wall + 0.5) ** 2) { along = t; row = r; }
       }
+      if (row < 0) continue;
+      const f = w.frames[row];
+      d.subVectors(point, f.pos);
+      const x = d.dot(f.right), y = -d.dot(f.up);
+      // Between this row and the next one along, as the surface is drawn
+      const other = THREE.MathUtils.clamp(row + Math.sign(d.dot(f.tangent)), 0, w.rows - 1), k = Math.min(1, along / FLOW.rowEvery);
+      const radOf = (r: number) => (Number.isNaN(w.laid[r * 3]) ? waterRadius(w.pipe) + FLOW.sheetDrop : w.laid[r * 3]);
+      const rad = THREE.MathUtils.lerp(radOf(row), radOf(other), k), bank = THREE.MathUtils.lerp(f.bank, w.frames[other].bank, k);
+      best = Math.max(best, underWater(Math.hypot(x, y), Math.atan2(x, y) - bank, rad, wall));
     }
     return best;
+  }
+
+  /**
+   * Where on pipe `index`'s drawn water a floating thing sits, `s` along and `angle` degrees round the wall (Blender
+   * xyz), and the water's up there: its surface as drawn (lifted by surges, banked, up the lips), so the duck sits in
+   * it rather than on the gameplay's simpler water line. Undefined if the pipe has no water drawn.
+   */
+  surfaceAt(index: number, s: number, angle: number) {
+    const w = this.sheets[index];
+    if (!w) return undefined;
+    const p = w.pipe.at(s), wall = radiusOf(w.pipe.spec);
+    const k = THREE.MathUtils.clamp(s / FLOW.rowEvery, 0, w.rows - 1), r0 = Math.floor(k), r1 = Math.min(w.rows - 1, r0 + 1);
+    const bank = THREE.MathUtils.lerp(w.frames[r0].bank, w.frames[r1].bank, k - r0);
+    // (between rows as drawn, not the exact water line: at a surge's sharp crest they differ)
+    const radOf = (r: number) => (Number.isNaN(w.laid[r * 3]) ? waterRadius(w.pipe) - this.level.levelAt(index, w.frames[r].s) + FLOW.sheetDrop : w.laid[r * 3]);
+    const rad = THREE.MathUtils.lerp(radOf(r0), radOf(r1), k - r0);
+    const a = THREE.MathUtils.degToRad(angle);
+    // Up a wall past the water's edge there's no water: it rests where the water would be, at its edge's height
+    const d = Math.min(surfaceRadius(a - bank, rad, wall), wall);
+    const out = p.up.clone().multiplyScalar(-Math.cos(a)).addScaledVector(p.right, Math.sin(a));
+    return { pos: p.pos.clone().addScaledVector(out, d), up: out.negate() };
+  }
+
+  /** How far surfaceAt strays from pipe `index`'s drawn water, at worst (units), checked at the middle of each row. */
+  surfaceError(index: number) {
+    const w = this.sheets[index];
+    if (!w) return NaN;
+    const pos = w.mesh.geometry.getAttribute("position") as THREE.BufferAttribute, mid = (SHEET_COLUMNS - 1) / 2;
+    let worst = 0;
+    for (let r = 0; r < w.rows; r++) {
+      const at = this.surfaceAt(index, w.frames[r].s, THREE.MathUtils.radToDeg(w.frames[r].bank))!.pos;
+      const i = r * SHEET_COLUMNS + mid;
+      worst = Math.max(worst, at.distanceTo(new THREE.Vector3(pos.getX(i), -pos.getZ(i), pos.getY(i))));
+    }
+    return worst;
   }
 
   /** How far the water's edges in pipe `index` stop short of its wall, at worst (units; negative = tucked into the wall). */
@@ -1030,7 +1084,7 @@ export class PipesWater {
       let first = -1, last = -1;
       for (let r = 0; r < w.rows; r++) {
         const f = w.frames[r];
-        const rad = waterRadius(w.pipe) - level.levelAt(w.index, f.s) + 0.05;
+        const rad = waterRadius(w.pipe) - level.levelAt(w.index, f.s) + FLOW.sheetDrop;
         const foam = surgeFoam(level.surges, w.index, f.s, (g) => level.behindFront(g, w.index, f.s)), still = level.flooded(w.index, f.s) ? 0 : 1;
         const k = r * 3;
         if (Math.abs(w.laid[k] - rad) < 1e-4 && Math.abs(w.laid[k + 1] - foam) < 1e-3 && w.laid[k + 2] === still) continue;

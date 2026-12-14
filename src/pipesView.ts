@@ -19,6 +19,9 @@ import { bake, factor, GLOW, lightAt, makeSpecks, ROUTE_LIGHT, seeded, type Bake
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
+/** How deep the duck sits in the pipes' water (units): deeper than the bath's 0.06, so from the chase camera behind and above it reads as sat in the water. */
+const DUCK_SINK = 0.22;
+
 /** Camera feel. Distances in units (10 cm). */
 export const PIPE_CAM = {
   /**
@@ -122,6 +125,8 @@ export interface PipesHooks {
   camera(): { kind: CamKind; blend: number };
   /** How deep under the pipes' water the camera is (units; negative = in the air). */
   cameraUnderWater(): number;
+  /** How deep in the pipes' water the duck sits (units; negative = above it), and how far the water it measures against strays from the drawn water. */
+  duckUnderWater(): { depth: number; drawnError: number };
   /** Which chamber walls are cut down to a low parapet (the ones between the camera and the water). */
   cutWalls(): string[];
   /** The water's look (?flow=), its clock, and where the falls into the chamber land. */
@@ -853,7 +858,10 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     }
     // Sat on the water, bobbing on its ripples along the water's up
     const bob = flying ? 0 : water.float.height;
-    duck.object.position.copy(b(pos.x + up.x * bob, pos.y + up.y * bob, pos.z - 0.06 + up.z * bob));
+    // In a pipe it floats on the water as drawn (lifted by surges, banked round bends), sunk as deep as in the bath
+    const onWater = level.mode === "pipe" && level.peek <= 0 ? water.surfaceAt(level.pipe, level.s, level.angle) : undefined;
+    if (onWater) duck.object.position.copy(dir(onWater.pos.addScaledVector(onWater.up, bob - DUCK_SINK)));
+    else duck.object.position.copy(b(pos.x + up.x * bob, pos.y + up.y * bob, pos.z - DUCK_SINK + up.z * bob));
     placeCamera(dt);
     cutWalls();
     for (const j of joints) j.visible = kind !== "fixed" || blend < 1; // hidden once the camera has settled over the chamber
@@ -862,7 +870,14 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
 
   placeCamera(0);
   cutWalls();
-  return { camera: cam, update, hooks: { level, camera: () => ({ kind, blend }), cameraUnderWater: () => water.depthAt(new THREE.Vector3(cam.position.x, -cam.position.z, cam.position.y)), cutWalls: () => walls.filter((w) => w.low.visible).map((w) => w.side), water: () => ({ time: water.time, edgeGap: level.mode === "pipe" ? water.edgeGap(level.pipe) : NaN, falls: water.fallSpots(), ripples: water.ripples, foam: { chamber: water.chamberFoam.puffs.length, pipe: water.pipeFoam.puffs.length, popped: water.chamberFoam.popped + water.pipeFoam.popped, pipeAtEnd: water.pipeFoamAtEnd() } }), ripplePeak: () => water.ripplePeak(),
+  return { camera: cam, update, hooks: { level, camera: () => ({ kind, blend }), cameraUnderWater: () => water.depthAt(new THREE.Vector3(cam.position.x, -cam.position.z, cam.position.y)),
+    duckUnderWater: () => {
+      // (against the drawn water under it; surfaceError checks that is where the water is drawn)
+      const at = level.mode === "pipe" ? water.surfaceAt(level.pipe, level.s, level.angle) : undefined;
+      if (!at) return { depth: NaN, drawnError: NaN };
+      const p = duck.object.position, duckAt = new THREE.Vector3(p.x, -p.z, p.y);
+      return { depth: at.pos.sub(duckAt).dot(at.up), drawnError: water.surfaceError(level.pipe) };
+    }, cutWalls: () => walls.filter((w) => w.low.visible).map((w) => w.side), water: () => ({ time: water.time, edgeGap: level.mode === "pipe" ? water.edgeGap(level.pipe) : NaN, falls: water.fallSpots(), ripples: water.ripples, foam: { chamber: water.chamberFoam.puffs.length, pipe: water.pipeFoam.puffs.length, popped: water.chamberFoam.popped + water.pipeFoam.popped, pipeAtEnd: water.pipeFoamAtEnd() } }), ripplePeak: () => water.ripplePeak(),
     wind: () => ({
       drawn: [...drawn.keys()].map((i) => level.pipes[i].spec.name),
       buttons: level.buttons.map((btn) => ({ pipe: level.pipes[btn.pipe].spec.name, s: btn.s, angle: btn.angle, taken: btn.taken, shown: !!buttonMeshes.get(btn)?.visible })),

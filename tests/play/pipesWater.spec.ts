@@ -68,6 +68,31 @@ test("pipes water: a surge rolling down a pipe stays joined to the walls, and th
   expect((await water(game)).edgeGap).toBeLessThan(0);
 });
 
+test("pipes water: the duck always floats on the water, not above it: calm, up the walls, round bends and on a surge", async ({ game }) => {
+  const depths: number[] = [];
+  let drawnError = 0;
+  await place(game, "bath", 3);
+  await game.page.evaluate(() => (window as any).__game.pipes.surge("bath", 1, 0));
+  await game.page.keyboard.down("ArrowUp");
+  for (let i = 0; i < 24; i++) {
+    // climbing one wall, then the other, through the bend into the long pipe, with the surge rolling past
+    if (i === 6) await game.page.keyboard.down("ArrowLeft");
+    if (i === 10) { await game.page.keyboard.up("ArrowLeft"); await game.page.keyboard.down("ArrowRight"); }
+    if (i === 14) await game.page.keyboard.up("ArrowRight");
+    await game.step(10);
+    const d = await game.page.evaluate(() => (window as any).__game.pipes.duckUnderWater()) as { depth: number; drawnError: number };
+    depths.push(d.depth);
+    drawnError = Math.max(drawnError, d.drawnError);
+  }
+  await game.page.keyboard.up("ArrowUp");
+  expect(drawnError, "the water the duck sits in is the water drawn").toBeLessThan(0.02);
+  // Sat in it (0.22 deep: DUCK_SINK in src/pipesView.ts), give or take the water's bob
+  for (const d of depths) {
+    expect(d, `duck depth in the water at each moment: ${depths.map((x) => x.toFixed(2))}`).toBeGreaterThan(0.1);
+    expect(d, `duck depth in the water at each moment: ${depths.map((x) => x.toFixed(2))}`).toBeLessThan(0.4);
+  }
+});
+
 test.describe("live ripples", () => {
   test.use({ ripples: true });
 
