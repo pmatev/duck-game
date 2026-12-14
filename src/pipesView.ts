@@ -59,7 +59,7 @@ export interface PipesHooks {
   /** Which chamber walls are cut down to a low parapet (the ones between the camera and the water). */
   cutWalls(): string[];
   /** The water's look (?flow=), its clock, and where the falls into the chamber land. */
-  water(): { time: number; falls: FallSpot[]; ripples: boolean; foam: { chamber: number; pipe: number; popped: number } };
+  water(): { time: number; falls: FallSpot[]; ripples: boolean; foam: { chamber: number; pipe: number; popped: number; pipeAtEnd: number } };
   /** Tallest live ripple on the chamber's and the current pipe's water (slow: tests only). */
   ripplePeak(): { chamber: number; pipe: number };
 }
@@ -513,7 +513,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
 
   placeCamera(0);
   cutWalls();
-  return { camera: cam, update, hooks: { level, camera: () => ({ kind, blend }), cutWalls: () => walls.filter((w) => w.low.visible).map((w) => w.side), water: () => ({ time: water.time, falls: water.fallSpots(), ripples: water.ripples, foam: { chamber: water.chamberFoam.puffs.length, pipe: water.pipeFoam.puffs.length, popped: water.chamberFoam.popped + water.pipeFoam.popped } }), ripplePeak: () => water.ripplePeak() } };
+  return { camera: cam, update, hooks: { level, camera: () => ({ kind, blend }), cutWalls: () => walls.filter((w) => w.low.visible).map((w) => w.side), water: () => ({ time: water.time, falls: water.fallSpots(), ripples: water.ripples, foam: { chamber: water.chamberFoam.puffs.length, pipe: water.pipeFoam.puffs.length, popped: water.chamberFoam.popped + water.pipeFoam.popped, pipeAtEnd: water.pipeFoamAtEnd() } }), ripplePeak: () => water.ripplePeak() } };
 }
 
 function clamp(x: number, lo: number, hi: number) { return Math.min(Math.max(x, lo), hi); }

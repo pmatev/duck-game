@@ -3,7 +3,7 @@ import { expect, test, type Game } from "./game";
 
 const place = (game: Game, pipe: string, s: number, angle = 0) =>
   game.page.evaluate(([p, s, a]) => (window as any).__game.pipes.place(p, s, a), [pipe, s, angle] as const);
-interface WaterState { time: number; ripples: boolean; falls: { x: number; y: number; on: boolean }[]; foam: { chamber: number; pipe: number; popped: number } }
+interface WaterState { time: number; ripples: boolean; falls: { x: number; y: number; on: boolean }[]; foam: { chamber: number; pipe: number; popped: number; pipeAtEnd: number } }
 const water = (game: Game) => game.page.evaluate(() => (window as any).__game.pipes.water()) as Promise<WaterState>;
 const peak = (game: Game) => game.page.evaluate(() => (window as any).__game.pipes.ripplePeak()) as Promise<{ chamber: number; pipe: number }>;
 
@@ -40,6 +40,15 @@ test("pipes water: the chamber's pool keeps drifting while the duck sits still, 
   expect((await water(game)).time).toBeGreaterThan(w.time + 0.9);
 });
 
+test("pipes water: foam keeps flowing round a pipe instead of piling up at its end", async ({ game }) => {
+  await place(game, "outfall", 2);
+  const start = (await water(game)).foam.pipe;
+  await game.step(600, undefined, false); // ten seconds: long enough for the water to carry foam the whole way down
+  const w = await water(game);
+  expect(w.foam.pipe).toBeGreaterThanOrEqual(start - 2);
+  expect(w.foam.pipeAtEnd, "share of the foam bunched in the pipe's last fifth").toBeLessThan(0.4);
+});
+
 test.describe("live ripples", () => {
   test.use({ ripples: true });
 
@@ -58,12 +67,6 @@ test.describe("live ripples", () => {
     expect((await peak(game)).pipe, "the duck's wake on the outfall's water").toBeGreaterThan(0.3);
   });
 
-  test("pipes water: foam keeps flowing round a pipe instead of piling up at its end", async ({ game }) => {
-    await place(game, "outfall", 2);
-    const start = (await water(game)).foam.pipe;
-    await game.step(600, undefined, false);
-    expect((await water(game)).foam.pipe).toBeGreaterThanOrEqual(start - 2);
-  });
 });
 
 test.describe("pipes water showcase", () => {

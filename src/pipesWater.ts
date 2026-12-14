@@ -703,6 +703,12 @@ export class PipesWater {
   /** Where the falls land now, and whether each is pouring (a fall under the flood is drowned). */
   fallSpots(): FallSpot[] { return this.falls.map((f) => f.spot); }
 
+  /** Share of the current pipe's foam in its last fifth (it comes round again from upstream, so it never piles up there). */
+  pipeFoamAtEnd() {
+    const len = this.level.pipes[this.pipeFoamFor].length, P = this.pipeFoam.puffs;
+    return P.length ? P.filter((p) => p.y > len * 0.8).length / P.length : 0;
+  }
+
   /** Are the live ripples running? (Off with ?water=flat, or where the GPU can't run them.) */
   get ripples() { return !!this.chamberRipples; }
   /** Tallest ripple (simulation units) on the chamber's water and on the current pipe's: slow, for tests. */
