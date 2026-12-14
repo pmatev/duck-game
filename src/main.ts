@@ -563,6 +563,13 @@ if (params.has("test")) {
       surge(pipe: string, height?: number, at = 0) { pipes?.level.surge(pipe, height, at); },
       popDam(name: string) { pipes?.level.popDam(name); },
       plugOutfall() { pipes?.level.plugOutfall(); },
+      /** Put the loose sock somewhere on the chamber's water (Blender xy), at rest. */
+      placeSock(x: number, y: number) {
+        const sock = pipes?.level.sock;
+        if (!sock) return;
+        sock.pos.set(x, y); sock.vel.set(0, 0); sock.plugged = false; sock.held = 0; sock.cool = 0;
+        update(0);
+      },
       startSet() { pipes?.level.startSet(); },
       /** The chamber's wave height under the duck and just north of it (where the washing machine's waves come from). */
       waveAt() {
