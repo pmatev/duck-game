@@ -7,7 +7,7 @@
  * (and the garden finale) can use it.
  */
 import * as THREE from "three";
-import { GRATE } from "./pipes";
+import { GRATE, STREAM } from "./pipes";
 
 export const GARDEN = {
   /** The lawn's height by the house, where the drain grate sits. */
@@ -17,10 +17,10 @@ export const GARDEN = {
   bankX: 55,
   bankZ: -1.4,
   /** The stream: runs north-south between these x, its bed and its water's height. */
-  streamFrom: 56.2,
-  streamTo: 62.5,
-  bed: -3.2,
-  water: -2.6,
+  streamFrom: STREAM.fromX,
+  streamTo: STREAM.toX,
+  bed: STREAM.water - 0.6,
+  water: STREAM.water,
   /** The far bank rises back to farZ by farX. */
   farX: 66,
   farZ: 0.8,
@@ -28,6 +28,8 @@ export const GARDEN = {
   wallY: GRATE.y + 2.4,
   /** Rainy-day air: sky colour, fog near and far (units). */
   sky: "#AFC3D2",
+  /** The finale's sunny sky. */
+  sunnySky: "#CFE8F8",
   fogNear: 14,
   fogFar: 75,
   /** Rain: streaks, how fast they fall (units/s), and how long each is. */
@@ -161,6 +163,8 @@ export function makeGarden(b: (x: number, y: number, z: number) => THREE.Vector3
 
   return {
     group,
-    update(dt: number) { if (group.visible) layRain(dt); },
+    /** Rain (the gutter's peek) or sunshine (the finale). */
+    setRain(on: boolean) { rain.visible = on; },
+    update(dt: number) { if (group.visible && rain.visible) layRain(dt); },
   };
 }

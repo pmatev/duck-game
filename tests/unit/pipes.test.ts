@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { CHAMBER, DAMS, GRATE, GUTTER, LEDGE, LOST, OUTFALL, PIPES, PIPE_SPECS, PipesLevel, KITCHEN, SOCK_START, WASHER, radiusOf, surgeShape } from "../../src/pipes";
+import { CHAMBER, DAMS, GRATE, STREAM, GUTTER, LEDGE, LOST, OUTFALL, PIPES, PIPE_SPECS, PipesLevel, KITCHEN, SOCK_START, WASHER, radiusOf, surgeShape } from "../../src/pipes";
 import { EDGE_PAD } from "../../src/sim";
 
 const FORWARD = new THREE.Vector2(-7.2, 8.7);
@@ -241,7 +241,7 @@ describe("pipes: the chamber", () => {
     expect(l.state().dams.find((x) => x.name === "kitchen")!.popped).toBe(false);
   });
 
-  it("paddling into the outfall rides out to daylight, then starts again at the plughole", () => {
+  it("paddling into the outfall shoots the duck out into the garden stream: the finale", () => {
     const l = new PipesLevel(FORWARD);
     l.place("chamber", CHAMBER.maxX - EDGE_PAD - 1, OUTFALL.y);
     l.keyDown("ArrowRight"); // screen-right points roughly east (+x) here
@@ -250,7 +250,79 @@ describe("pipes: the chamber", () => {
     expect(rode).toBe(true);
     expect(out).toBe(true);
     expect(s.exits).toBe(1);
-    expect(s.pipe).toBe("bath");
+    expect(s.mode).toBe("daylight");
+    expect(s.afloat).toBe(true);
+    expect(s.finished).toBe(true);
+    expect(s.goalsDone).toContain("daylight");
+  });
+});
+
+describe("pipes: the garden stream finale", () => {
+  function shootOut(l: PipesLevel) {
+    l.place("outfall", l.pipes[l.pipeIndex("outfall")].length - 0.5);
+    let flew = false;
+    for (let i = 0; i < 300 && !l.garden.afloat; i++) { l.step(DT); flew ||= l.mode === "daylight" && !l.garden.afloat; }
+    return flew;
+  }
+
+  it("flies out of the outfall's end and splashes down in the stream", () => {
+    const l = new PipesLevel(FORWARD);
+    expect(shootOut(l), "flew out over the bank").toBe(true);
+    const s = l.state();
+    expect(s.afloat).toBe(true);
+    expect(s.x, "cleared the bank").toBeGreaterThan(STREAM.fromX + 0.5);
+    expect(s.x).toBeLessThan(STREAM.toX);
+    expect(s.z).toBeCloseTo(STREAM.water, 0);
+  });
+
+  it("floats south with the stream, and the to-do list comes up after a moment, without starting again on its own", () => {
+    const l = new PipesLevel(FORWARD);
+    shootOut(l);
+    const y0 = l.state().y;
+    expect(l.finished).toBe(false);
+    let s = run(l, PIPES.finaleAfter + 0.1);
+    expect(s.finished).toBe(true);
+    expect(s.y).toBeLessThan(y0 - 1);
+    s = run(l, 60);
+    expect(s.mode).toBe("daylight");
+    expect(s.y).toBeGreaterThanOrEqual(STREAM.endY);
+  });
+
+  it("steering keeps the duck between the banks", () => {
+    const l = new PipesLevel(FORWARD);
+    shootOut(l);
+    for (const key of ["ArrowLeft", "ArrowRight"]) {
+      l.keys.clear();
+      l.keyDown(key);
+      const s = run(l, 6);
+      expect(s.x).toBeGreaterThan(STREAM.fromX);
+      expect(s.x).toBeLessThan(STREAM.toX);
+    }
+    // Right steers west (the camera looks downstream from behind)
+    expect(l.state().x).toBeLessThan(STREAM.fromX + 1);
+  });
+
+  it("the stick steers across the stream the way the camera shows it", () => {
+    const l = new PipesLevel(FORWARD);
+    shootOut(l);
+    // A camera on the east bank looking west: screen-up is west, so up steers west
+    l.garden.right.set(0, 1);
+    l.garden.ahead.set(-1, 0);
+    run(l, 3); // (the splash's push dies away)
+    l.garden.pos.x = (STREAM.fromX + STREAM.toX) / 2;
+    const x0 = l.state().x;
+    l.keyDown("ArrowUp");
+    expect(run(l, 1).x).toBeLessThan(x0 - 0.5);
+  });
+
+  it("ride again goes back to the plughole and keeps the ticks", () => {
+    const l = new PipesLevel(FORWARD);
+    shootOut(l);
+    run(l, PIPES.finaleAfter + 0.1);
+    l.rideAgain();
+    const s = l.state();
+    expect(s.mode).toBe("fall");
+    expect(s.goalsDone).toContain("daylight");
   });
 });
 
