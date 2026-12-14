@@ -184,6 +184,11 @@ LEDGE_SLAB = 0.22
 PILASTER = 0.45
 
 
+def slim(m):
+    """A stub, or a narrow pipe (the gutter's downpipe): a slim collar and no brick arch, so it tucks in under the ledge."""
+    return m["stub"] or m["r"] < 1.2
+
+
 def mouths_on(wall):
     out = []
     for m in LAYOUT["mouths"]:
@@ -191,7 +196,7 @@ def mouths_on(wall):
             continue
         o, along, _, _ = WALLS[wall]
         u = (Vector((m["x"], m["y"], 0)) - o).dot(along)
-        ring = 0.14 if m["stub"] else RING   # the gutter's narrow downpipe gets a slim collar, tucked under the ledge
+        ring = 0.14 if slim(m) else RING   # the gutter's narrow downpipe gets a slim collar, tucked under the ledge
         out.append({"u": u, "v": m["z"], "r": m["r"], "ring": ring, "m": m})
     return out
 
@@ -304,11 +309,11 @@ def wall_piece(wall, top, name):
         bm.free()
     # The arch round each mouth: a full ring of wedge bricks (only where the wall reaches)
     for h in holes:
-        if h["m"]["stub"]:
+        if slim(h["m"]):
             continue
         rm = h["r"] + h["ring"] / 2
         count = max(10, round(2 * math.pi * rm / 0.55))
-        others = [o for o in holes if o is not h and not o["m"]["stub"] and holes.index(o) < holes.index(h)]
+        others = [o for o in holes if o is not h and not slim(o["m"]) and holes.index(o) < holes.index(h)]
         for i in range(count):
             a0 = 2 * math.pi * i / count + 0.012
             a1 = 2 * math.pi * (i + 1) / count - 0.012
@@ -364,7 +369,7 @@ def mouth_collars():
         r = m["r"]
         kind = m["kind"]
         width, r_in, r_out = {"iron": (0.34, r - 0.02, r + 0.16), "plastic": (0.22, r - 0.02, r + 0.1), "clay": (0.5, r - 0.02, r + 0.24)}[kind]
-        if m["stub"]:
+        if slim(m):
             width, r_in, r_out = 0.3, r - 0.02, r + 0.08
         bm = ring_bm(r_in, r_out, width, seg=40)
         colour = {"iron": PAINT["iron"], "plastic": PAINT["plastic"], "clay": PAINT["clay"]}[kind]

@@ -7,7 +7,7 @@ interface PipesState {
   dams: { name: string; popped: boolean }[]; landings: number; exits: number; t: number; spinRate: number; fallHeight: number;
   flood: number; sock: { x: number; y: number; plugged: boolean }; washerReached: boolean; facing: number;
   setCatches: number; setLive: boolean; setSurfed: boolean;
-  kitchenReached: boolean; lifting: boolean; peeking: boolean; echo: string[]; monsterWave: boolean;
+  kitchenReached: boolean; gutterReached: boolean; lifting: boolean; peeking: boolean; echo: string[]; monsterWave: boolean;
   found: string[]; goalsDone: string[];
 }
 
@@ -170,6 +170,28 @@ test.describe("pipes: the kitchen pipe", () => {
   });
 });
 
+test.describe("pipes: the gutter pipe", () => {
+  test("knock out its sock, paddle up to the drain grate, peek out at the rainy garden, and surf a shower back down", async ({ game }) => {
+    await place(game, "chamber", 33, -2.5);
+    await game.page.evaluate(() => (window as any).__game.pipes.popDam("gutter"));
+    await hold(game, [], 0.6);
+    let s = await hold(game, ["ArrowDown", "ArrowLeft"], 2.2);
+    expect(s.pipe, JSON.stringify({ mode: s.mode, x: s.x, y: s.y })).toBe("gutter");
+    let surfedDown = false;
+    s = await hold(game, ["ArrowUp"], 9);
+    for (let i = 0; i < 40 && !s.peeking; i++) s = await hold(game, ["ArrowUp"], 0.1);
+    expect(s.gutterReached, "reached the grate").toBe(true);
+    // Out through the grate: the camera goes up with the duck into the garden
+    s = await hold(game, [], 1);
+    expect(s.peeking).toBe(true);
+    expect((await camera(game)).kind).toBe("peek");
+    s = await hold(game, [], 6, (x) => { surfedDown ||= x.surfing && x.pipe === "gutter"; });
+    expect(surfedDown, "surfed the shower down").toBe(true);
+    expect(s.mode).toBe("chamber");
+    expect(s.goalsDone).toContain("gutter");
+  });
+});
+
 /** Steer by state: every 3 frames, hold whatever keys `decide` picks for the current state. */
 async function drive(game: Game, seconds: number, decide: (s: PipesState) => string[]) {
   let held: string[] = [];
@@ -234,6 +256,13 @@ test.describe("pipes showcase", () => {
     await game.play([{ seconds: 0.5 }, { tap: "Space", seconds: 2 }]);
     await game.page.evaluate(() => (window as any).__game.pipes.popDam("kitchen"));
     await game.play([{ seconds: 0.8 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 2.2 }, { hold: ["ArrowUp"], seconds: 6 }, { seconds: 3 }]);
+  });
+
+  test("peek out of the gutter's drain grate into the rainy garden, then surf the shower down", async ({ game }) => {
+    await place(game, "chamber", 33, -2.5);
+    await game.play([{ seconds: 0.5 }, { tap: "Space", seconds: 1.5 }]);
+    await game.page.evaluate(() => (window as any).__game.pipes.popDam("gutter"));
+    await game.play([{ seconds: 0.8 }, { hold: ["ArrowDown", "ArrowLeft"], seconds: 2.2 }, { hold: ["ArrowUp"], seconds: 11.5 }, { seconds: 7 }]);
   });
 
   test("stack a monster wave and land on the high ledge", async ({ game }) => {

@@ -9,7 +9,8 @@ import * as THREE from "three";
 import { Duck } from "./duck";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { STUB_Z } from "./pipesLayout";
-import { CHAMBER, DAMS, LEDGE, LOST, PIPES, PLUGHOLE, PipesLevel, type Pipe } from "./pipes";
+import { CHAMBER, DAMS, GRATE, LEDGE, LOST, PIPES, PLUGHOLE, PipesLevel, radiusOf, type Pipe } from "./pipes";
+import { GARDEN, makeGarden } from "./pipesGarden";
 import { GamepadInput, TouchStick } from "./input";
 import { glowingPaint, piece, placedPiece } from "./pipesArt";
 import { bake, factor, GLOW, lightAt, litWater, makeSpecks, ROUTE_LIGHT, seeded, type BakedLight } from "./pipesLight";
@@ -37,6 +38,14 @@ export const PIPE_CAM = {
   /** The flush: the camera hangs this far above the falling duck, looking straight down the shaft, easing after it over dropEase s. */
   dropAbove: 3.5,
   dropEase: 0.3,
+  /**
+   * Peeking out of the garden's drain grate: the camera cuts to just behind and above the duck's head
+   * (peekBack units back from it, peekUp above the lawn), looking past the duck out across the lawn and down
+   * the slope to the stream (peekLook: how far east and south of the grate, and how far below the lawn).
+   */
+  peekBack: 2.2,
+  peekUp: 1.4,
+  peekLook: [14, -7, -6] as const,
   /** Seconds to blend between the chase and fixed cameras. */
   blend: 0.6,
   /** The chamber's fixed camera: the bath's angle, pulled back this much further. */
@@ -49,7 +58,7 @@ export const PIPE_CAM = {
 /** The pipes' inside colours, and the daylight (everything else is painted in art/scenes/pipes_art.py). */
 const COLOURS = { plastic: "#E4DED2", iron: "#8A8C93", clay: "#D08A66", daylight: "#FFF6D8" };
 
-type CamKind = "drop" | "chase" | "fixed";
+type CamKind = "drop" | "chase" | "fixed" | "peek";
 
 export interface PipesHooks {
   level: PipesLevel;
@@ -92,13 +101,14 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   const rand = seeded(7);
   const specks: THREE.Vector3[] = [];
   for (const pipe of level.pipes) {
+    const R = radiusOf(pipe.spec);
     for (let s = 1; s < pipe.length; s += GLOW.glowEvery) {
       const p = pipe.at(s);
-      const w = p.pos.clone().addScaledVector(p.up, -PIPES.radius + PIPES.depth + 0.1);
+      const w = p.pos.clone().addScaledVector(p.up, -R + PIPES.depth + 0.1);
       addLight(b(w.x, w.y, w.z), GLOW.glow, GLOW.glowStrength, GLOW.glowReach, 1);
       for (let k = 0; k < 2; k++) {
         const q = pipe.at(s + k * 1.2);
-        const at = q.pos.clone().addScaledVector(q.up, -PIPES.radius + PIPES.depth + 0.3 + rand() * 1.6).addScaledVector(q.right, (rand() - 0.5) * 2);
+        const at = q.pos.clone().addScaledVector(q.up, -R + PIPES.depth + 0.3 + rand() * (R - 0.15)).addScaledVector(q.right, (rand() - 0.5) * 2 * (R / PIPES.radius));
         specks.push(b(at.x, at.y, at.z));
       }
     }
@@ -118,9 +128,10 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   const waters: { pipe: Pipe; index: number; mesh: THREE.Mesh; tex: THREE.Texture; rows: number }[] = [];
   const stripe = makeStripeTexture();
   level.pipes.forEach((pipe, index) => {
+    const R = radiusOf(pipe.spec);
     const curve = new THREE.CatmullRomCurve3(pipe.spec.points.map(([x, y, z]) => b(x, y, z)), false, "centripetal");
     const tube = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, Math.ceil(pipe.length * 3), PIPES.radius, 24, false),
+      new THREE.TubeGeometry(curve, Math.ceil(pipe.length * 3), R, 24, false),
       new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }),
     );
     // How near the water each point of the wall is (1 at the bottom, 0 from halfway up), for the water's bounce light
@@ -128,7 +139,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     const lowAt = (v: THREE.Vector3) => {
       let best = centres[0], bd = Infinity;
       for (const ctr of centres) { const d = ctr.pos.distanceToSquared(v); if (d < bd) { bd = d; best = ctr; } }
-      const h = v.clone().sub(best.pos).dot(best.up) / PIPES.radius; // -1 bottom .. 1 roof
+      const h = v.clone().sub(best.pos).dot(best.up) / R; // -1 bottom .. 1 roof
       return 1 - THREE.MathUtils.smoothstep(h, -0.9, 0.2);
     };
     bake(tube, COLOURS[pipe.spec.kind], lights, lowAt, true);
@@ -143,7 +154,8 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
       const p = pipe.at((i + 0.5) * 2.2);
       const along = dir(p.tangent).normalize(), upward = dir(p.up), side = new THREE.Vector3().crossVectors(upward, along).normalize();
       upward.crossVectors(along, side);
-      m.makeBasis(side, upward, along).setPosition(b(p.pos.x, p.pos.y, p.pos.z));
+      const k = R / PIPES.radius; // (narrow pipes get narrower joints)
+      m.makeBasis(side.multiplyScalar(k), upward.multiplyScalar(k), along).setPosition(b(p.pos.x, p.pos.y, p.pos.z));
       rings.setMatrixAt(i, m);
       rings.setColorAt(i, lightAt(b(p.pos.x, p.pos.y, p.pos.z), null, 0.5, lights, lit));
     }
@@ -169,7 +181,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     const rowCols = new Float32Array(rows * ACROSS * 3);
     for (let r = 0; r < rows; r++) {
       const p = pipe.at(Math.min(pipe.length, r * 0.4));
-      const at = p.pos.clone().addScaledVector(p.up, -PIPES.radius + PIPES.depth);
+      const at = p.pos.clone().addScaledVector(p.up, -R + PIPES.depth);
       litWater(lightAt(b(at.x, at.y, at.z), up.copy(dir(p.up)), 1, lights, col), water, col);
       for (let k = 0; k < ACROSS; k++) rowCols.set([col.r, col.g, col.b], (r * ACROSS + k) * 3);
     }
@@ -228,6 +240,27 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     scene.add(cap);
   }
 
+  // The gutter's top end: capped, with a short shaft up through its crown to the drain grate in the lawn,
+  // and the rainy garden outside (shown only while the duck is near the grate, so it never hides the chamber)
+  const gutterPipe = level.pipes[level.pipeIndex("gutter")];
+  {
+    const first = gutterPipe.samples[0], R = PIPES.gutterRadius;
+    const cap = new THREE.Mesh(new THREE.CircleGeometry(R, 20), new THREE.MeshLambertMaterial({ color: COLOURS.iron }));
+    cap.position.copy(b(first.pos.x, first.pos.y, first.pos.z));
+    cap.lookAt(cap.position.clone().add(dir(first.tangent)));
+    scene.add(cap);
+    const bottom = first.pos.z + R * 0.5;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.85, R * 0.85, GRATE.z - bottom, 16, 1, true),
+      new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }));
+    shaft.position.copy(b(GRATE.x, GRATE.y, (GRATE.z + bottom) / 2));
+    bake(shaft, COLOURS.iron, lights, () => 0, true);
+    scene.add(shaft);
+  }
+  const garden = makeGarden(b);
+  scene.add(garden.group);
+  const rainySky = new THREE.Color(GARDEN.sky), pipeAir = new THREE.Color(GLOW.air);
+  const gardenFog = new THREE.Fog(GARDEN.sky, GARDEN.fogNear, GARDEN.fogFar), pipeFog = scene.fog;
+
   // The kitchen pipe's air vent (a dark grate in the floor) and the bubble it burps
   const kitchenPipe = level.pipes[level.pipeIndex("kitchen")];
   const ventS = kitchenPipe.length - PIPES.ventAt;
@@ -246,11 +279,11 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   let bubbleAge = Infinity;
 
   // Echo squeak: a ring round each pipe's mouth that lights up when a squeak's echo comes back from somewhere new
-  const echoRings = (["kitchen", "washer", "outfall"] as const).map((name) => {
+  const echoRings = (["kitchen", "washer", "gutter", "outfall"] as const).map((name) => {
     const p = level.pipes[level.pipeIndex(name)];
     const m = name === "outfall" ? p.samples[0] : p.samples[p.samples.length - 1];
     // Just out from the wall and wider than the mouth's brick arch, so the collar and arch never hide the glow
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(PIPES.radius + 0.6, 0.16, 8, 32), new THREE.MeshBasicMaterial({ color: "#FFE7A0", transparent: true, opacity: 0, fog: false }));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(radiusOf(p.spec) + 0.6, 0.16, 8, 32), new THREE.MeshBasicMaterial({ color: "#FFE7A0", transparent: true, opacity: 0, fog: false }));
     const intoChamber = name === "outfall" ? -0.35 : 0.35; // the outfall flows out of the chamber, the others into it
     ring.position.copy(b(m.pos.x, m.pos.y, m.pos.z)).addScaledVector(dir(m.tangent).normalize(), intoChamber);
     ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir(m.tangent));
@@ -266,7 +299,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
       for (let r = 0; r < w.rows; r++) {
         const s = Math.min(w.pipe.length, r * 0.4);
         const p = w.pipe.at(s);
-        const rad = PIPES.radius - PIPES.depth - level.levelAt(w.index, s) + 0.05;
+        const rad = radiusOf(w.pipe.spec) - PIPES.depth - level.levelAt(w.index, s) + 0.05;
         flow += p.water;
         for (let c = 0; c < ACROSS; c++) {
           const a = THREE.MathUtils.degToRad(-SHEET + (2 * SHEET * c) / (ACROSS - 1));
@@ -321,7 +354,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
       const p = level.pipes[level.pipeIndex(l.pipe!)].at(l.s!);
       const a = THREE.MathUtils.degToRad(l.angle!);
       const out = p.up.clone().multiplyScalar(-Math.cos(a)).addScaledVector(p.right, Math.sin(a));
-      const at = p.pos.clone().addScaledVector(out, PIPES.radius - PIPES.depth - 0.2); // bobbing on the water, where the duck rides
+      const at = p.pos.clone().addScaledVector(out, radiusOf(level.pipes[level.pipeIndex(l.pipe!)].spec) - PIPES.depth - 0.2); // bobbing on the water, where the duck rides
       mesh.position.copy(b(at.x, at.y, at.z));
     }
     scene.add(mesh);
@@ -363,10 +396,10 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   daylight.lookAt(daylight.position.clone().sub(dir(outEnd.tangent)));
   scene.add(daylight);
   // The garden at the end: grass and daisies leaning over the pipe's mouth, against the daylight
-  const garden = new THREE.Mesh(piece("garden"), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }));
-  garden.position.copy(daylight.position).addScaledVector(dir(outEnd.tangent), -0.05);
-  garden.quaternion.copy(daylight.quaternion);
-  scene.add(garden);
+  const mouthGarden = new THREE.Mesh(piece("garden"), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }));
+  mouthGarden.position.copy(daylight.position).addScaledVector(dir(outEnd.tangent), -0.05);
+  mouthGarden.quaternion.copy(daylight.quaternion);
+  scene.add(mouthGarden);
 
   // The chamber's water: a grid lifted by the wave pool
   const pool = new THREE.Mesh(
@@ -452,6 +485,9 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   };
   const dropCam = { z: 0 };
 
+  /** Peeking out of the garden's drain grate. */
+  const peekingOut = () => level.mode === "pipe" && level.peek > 0 && level.current.spec.name === "gutter";
+
   /** Where the camera wants to be this frame for the current mode. */
   const goal = (dt: number): { pos: THREE.Vector3; quat: THREE.Quaternion } => {
     if (level.mode === "fall") {
@@ -462,6 +498,16 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
       aim.position.copy(b(PLUGHOLE.x, PLUGHOLE.y, dropCam.z));
       aim.up.copy(dir(landing.tangent.clone().setZ(0).normalize()));
       aim.lookAt(b(PLUGHOLE.x, PLUGHOLE.y, landWater));
+      chase.ready = false;
+      return { pos: aim.position.clone(), quat: aim.quaternion.clone() };
+    }
+    if (peekingOut()) {
+      // Up through the grate with the duck: just behind its head, looking out over the rainy lawn to the stream
+      const [lx, ly, lz] = PIPE_CAM.peekLook;
+      const back = PIPE_CAM.peekBack / Math.hypot(lx, ly);
+      aim.position.copy(b(GRATE.x - lx * back, GRATE.y - ly * back, GRATE.z + PIPE_CAM.peekUp));
+      aim.up.set(0, 1, 0);
+      aim.lookAt(b(GRATE.x + lx, GRATE.y + ly, GRATE.z + lz));
       chase.ready = false;
       return { pos: aim.position.clone(), quat: aim.quaternion.clone() };
     }
@@ -501,17 +547,23 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   };
 
   const placeCamera = (dt: number) => {
-    const want: CamKind = level.mode === "fall" ? "drop" : level.mode === "pipe" || level.mode === "daylight" ? "chase" : "fixed";
+    const want: CamKind = level.mode === "fall" ? "drop" : peekingOut() ? "peek" : level.mode === "pipe" || level.mode === "daylight" ? "chase" : "fixed";
     const g = goal(dt);
     if (want !== kind) {
       // Start a blend from wherever the camera is now (a restart jumps straight to the drop)
-      blend = want === "drop" ? 1 : 0;
+      // (popping up through the grate, and dropping back down it, are cuts)
+      blend = want === "drop" || want === "peek" || kind === "peek" ? 1 : 0;
       kind = want;
       from.pos.copy(cam.position);
       from.quat.copy(cam.quaternion);
       from.fov = cam.fov;
     }
     const fov = kind === "fixed" ? PIPE_CAM.fixedFov : PIPE_CAM.chaseFov;
+    // The garden shows while the camera is out in it (the peek is a cut both ways), with the rainy sky and its own fog
+    const outside = kind === "peek";
+    garden.group.visible = outside;
+    scene.background = outside ? rainySky : pipeAir;
+    scene.fog = outside ? gardenFog : pipeFog;
     if (blend < 1) {
       blend = Math.min(1, blend + dt / PIPE_CAM.blend);
       const e = THREE.MathUtils.smootherstep(blend, 0, 1);
@@ -536,6 +588,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     layWater(dt);
     layPool();
     whirl.rotation.y -= 2.5 * dt; // the whirlpool keeps turning overhead
+    garden.update(dt);
     DAMS.forEach((_, i) => {
       socks[i].visible = !level.dams[i].popped;
       const at = socks[i].position;

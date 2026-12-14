@@ -7,7 +7,7 @@
  *   UPDATE_LAYOUT=1 npx vitest run tests/unit/pipesLayout.test.ts
  * then re-export the art with `npm run export:pipes`.
  */
-import { CHAMBER, DAMS, LEDGE, PIPES, PIPE_SPECS, Pipe } from "./pipes";
+import { CHAMBER, DAMS, LEDGE, PIPES, PIPE_SPECS, Pipe, radiusOf } from "./pipes";
 
 /** A round opening in one of the chamber's walls: which wall, its centre (Blender xyz), radius and pipe kind. */
 export interface Mouth { name: string; wall: "N" | "S" | "E" | "W"; x: number; y: number; z: number; r: number; kind: string; stub: boolean }
@@ -41,7 +41,7 @@ export function pipesLayout(): PipesLayout {
     const end = spec.name === "outfall" ? p.samples[0].pos : p.samples[p.samples.length - 1].pos;
     const wall = Math.abs(end.x - c.minX) < 0.05 ? "W" : Math.abs(end.x - c.maxX) < 0.05 ? "E" : Math.abs(end.y - c.maxY) < 0.05 ? "N" : Math.abs(end.y - c.minY) < 0.05 ? "S" : null;
     if (!wall) continue;
-    mouths.push({ name: spec.name, wall, x: round(end.x), y: round(end.y), z: round(end.z), r: PIPES.radius, kind: spec.kind, stub: false });
+    mouths.push({ name: spec.name, wall, x: round(end.x), y: round(end.y), z: round(end.z), r: radiusOf(spec), kind: spec.kind, stub: false });
   }
   // Socked stubs that don't lead anywhere yet (the gutter's downpipe: narrower, tucked under the high ledge)
   for (const d of DAMS) {
