@@ -70,7 +70,8 @@ test.describe("live ripples", () => {
 });
 
 test.describe("pipes water showcase", () => {
-  test.use({ viewport: { width: 1280, height: 720 }, ripples: true });
+  // Live ripples only when recording clips: they are slow on CI's software GPU, and the gate checks them above
+  test.use({ viewport: { width: 1280, height: 720 }, ripples: process.env.PLAYTEST_VIDEO === "1" });
   test("flowing water: down the big drop on a surge and out of the spout into the chamber", async ({ game }) => {
     await place(game, "drop", 4);
     await game.page.evaluate(() => (window as any).__game.pipes.surge("drop", 1, 2));
