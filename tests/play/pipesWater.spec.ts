@@ -3,7 +3,7 @@ import { expect, test, type Game } from "./game";
 
 const place = (game: Game, pipe: string, s: number, angle = 0) =>
   game.page.evaluate(([p, s, a]) => (window as any).__game.pipes.place(p, s, a), [pipe, s, angle] as const);
-interface WaterState { time: number; ripples: boolean; falls: { x: number; y: number; on: boolean }[]; foam: { chamber: number; pipe: number; popped: number; pipeAtEnd: number } }
+interface WaterState { time: number; edgeGap: number; ripples: boolean; falls: { x: number; y: number; on: boolean }[]; foam: { chamber: number; pipe: number; popped: number; pipeAtEnd: number } }
 const water = (game: Game) => game.page.evaluate(() => (window as any).__game.pipes.water()) as Promise<WaterState>;
 const peak = (game: Game) => game.page.evaluate(() => (window as any).__game.pipes.ripplePeak()) as Promise<{ chamber: number; pipe: number }>;
 
@@ -50,6 +50,24 @@ test("pipes water: foam keeps flowing round a pipe instead of piling up at its e
   expect(w.foam.pipeAtEnd, "share of the foam bunched in the pipe's last fifth").toBeLessThan(0.4);
 });
 
+test("pipes water: a surge rolling down a pipe stays joined to the walls, and the camera never ends up under the water", async ({ game }) => {
+  await place(game, "bath", 6);
+  await game.page.evaluate(() => (window as any).__game.pipes.surge("bath", 1, 0));
+  let deepest = -Infinity, widestGap = -Infinity;
+  for (let i = 0; i < 16; i++) {
+    await game.step(8);
+    deepest = Math.max(deepest, await game.page.evaluate(() => (window as any).__game.pipes.cameraUnderWater()) as number);
+    widestGap = Math.max(widestGap, (await water(game)).edgeGap);
+  }
+  expect(widestGap, "the water's edges reach into the wall: no gap to see under").toBeLessThan(0);
+  expect(deepest, "the camera stays in the air").toBeLessThan(0);
+  // Climbing a wall in the surge's wake changes nothing
+  await game.page.keyboard.down("ArrowLeft");
+  await game.step(40);
+  await game.page.keyboard.up("ArrowLeft");
+  expect((await water(game)).edgeGap).toBeLessThan(0);
+});
+
 test.describe("live ripples", () => {
   test.use({ ripples: true });
 
@@ -89,6 +107,11 @@ test.describe("pipes water showcase", () => {
       { hold: ["ArrowUp", "ArrowLeft"], seconds: 2.5 },
       { seconds: 2 },
     ]);
+  });
+  test("flowing water: a surge fills the pipe wall to wall as it rolls past, and the duck surfs it", async ({ game }) => {
+    await place(game, "bath", 4);
+    await game.page.evaluate(() => (window as any).__game.pipes.surge("bath", 1, 0));
+    await game.play([{ seconds: 1.2 }, { hold: ["ArrowUp"], seconds: 2.5 }, { hold: ["ArrowUp", "ArrowLeft"], seconds: 1.2 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 1.5 }, { hold: ["ArrowUp"], seconds: 2 }]);
   });
   test("flowing water: paddle along the waste pipe, wake and foam on the flowing water", async ({ game }) => {
     await place(game, "bath", 1);

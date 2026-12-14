@@ -120,10 +120,12 @@ export interface PipesHooks {
   level: PipesLevel;
   /** Which camera is showing: the chase camera in a pipe, or the fixed one over the chamber, and how far a blend has got (1 = done). */
   camera(): { kind: CamKind; blend: number };
+  /** How deep under the pipes' water the camera is (units; negative = in the air). */
+  cameraUnderWater(): number;
   /** Which chamber walls are cut down to a low parapet (the ones between the camera and the water). */
   cutWalls(): string[];
   /** The water's look (?flow=), its clock, and where the falls into the chamber land. */
-  water(): { time: number; falls: FallSpot[]; ripples: boolean; foam: { chamber: number; pipe: number; popped: number; pipeAtEnd: number } };
+  water(): { time: number; edgeGap: number; falls: FallSpot[]; ripples: boolean; foam: { chamber: number; pipe: number; popped: number; pipeAtEnd: number } };
   /** Tallest live ripple on the chamber's and the current pipe's water (slow: tests only). */
   ripplePeak(): { chamber: number; pipe: number };
   /** The long pipe: its pieces drawn now, and its buttons (which piece, where, caught, showing). */
@@ -860,7 +862,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
 
   placeCamera(0);
   cutWalls();
-  return { camera: cam, update, hooks: { level, camera: () => ({ kind, blend }), cutWalls: () => walls.filter((w) => w.low.visible).map((w) => w.side), water: () => ({ time: water.time, falls: water.fallSpots(), ripples: water.ripples, foam: { chamber: water.chamberFoam.puffs.length, pipe: water.pipeFoam.puffs.length, popped: water.chamberFoam.popped + water.pipeFoam.popped, pipeAtEnd: water.pipeFoamAtEnd() } }), ripplePeak: () => water.ripplePeak(),
+  return { camera: cam, update, hooks: { level, camera: () => ({ kind, blend }), cameraUnderWater: () => water.depthAt(new THREE.Vector3(cam.position.x, -cam.position.z, cam.position.y)), cutWalls: () => walls.filter((w) => w.low.visible).map((w) => w.side), water: () => ({ time: water.time, edgeGap: level.mode === "pipe" ? water.edgeGap(level.pipe) : NaN, falls: water.fallSpots(), ripples: water.ripples, foam: { chamber: water.chamberFoam.puffs.length, pipe: water.pipeFoam.puffs.length, popped: water.chamberFoam.popped + water.pipeFoam.popped, pipeAtEnd: water.pipeFoamAtEnd() } }), ripplePeak: () => water.ripplePeak(),
     wind: () => ({
       drawn: [...drawn.keys()].map((i) => level.pipes[i].spec.name),
       buttons: level.buttons.map((btn) => ({ pipe: level.pipes[btn.pipe].spec.name, s: btn.s, angle: btn.angle, taken: btn.taken, shown: !!buttonMeshes.get(btn)?.visible })),
