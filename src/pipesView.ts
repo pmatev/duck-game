@@ -12,7 +12,7 @@ import { STUB_Z } from "./pipesLayout";
 import { CHAMBER, DAMS, LEDGE, LOST, PIPES, PLUGHOLE, PipesLevel } from "./pipes";
 import { GamepadInput, TouchStick } from "./input";
 import { glowingPaint, piece, placedPiece } from "./pipesArt";
-import { FLOW_LOOKS, PipesWater, type FallSpot, type FlowLook } from "./pipesWater";
+import { PipesWater, type FallSpot } from "./pipesWater";
 import { bake, factor, GLOW, lightAt, makeSpecks, ROUTE_LIGHT, seeded, type BakedLight } from "./pipesLight";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
@@ -59,10 +59,12 @@ export interface PipesHooks {
   /** Which chamber walls are cut down to a low parapet (the ones between the camera and the water). */
   cutWalls(): string[];
   /** The water's look (?flow=), its clock, and where the falls into the chamber land. */
-  water(): { look: FlowLook; time: number; falls: FallSpot[] };
+  water(): { time: number; falls: FallSpot[]; ripples: boolean; foam: { chamber: number; pipe: number; popped: number } };
+  /** Tallest live ripple on the chamber's and the current pipe's water (slow: tests only). */
+  ripplePeak(): { chamber: number; pipe: number };
 }
 
-export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchParams): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: PipesHooks } {
+export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b: ToThree, params: URLSearchParams): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: PipesHooks } {
   const dir = (v: THREE.Vector3) => new THREE.Vector3(v.x, v.z, -v.y); // a Blender direction in three.js axes
   // --- Lighting (src/pipesLight.ts): glowing water. The walls are lit once, here; only the socks and caps use scene lights ---
   scene.background = new THREE.Color(GLOW.air);
@@ -318,8 +320,8 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   scene.add(garden);
 
   // The water: sheets down the pipes, falls into the chamber and its pool (src/pipesWater.ts)
-  const flowLook = (FLOW_LOOKS as string[]).includes(params.get("flow") ?? "") ? params.get("flow") as FlowLook : "painted";
-  const water = new PipesWater(level, scene, b, lights, flowLook);
+  // Live ripples as in the bath (off with ?water=flat, as most play tests run), read back at once in test mode
+  const water = new PipesWater(level, scene, renderer, b, lights, { ripples: params.get("water") !== "flat", sync: params.has("test") });
 
   // --- The duck ---
   const duck = new Duck(0.5);
@@ -491,7 +493,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
       eyes: flying ? "wide" : surfing || sq > 0.3 || level.mode === "ledge" ? "happy" : "open",
       head_pitch: -10 * sq,
       tail_lift: 12 * sq + (surfing ? 15 : 0),
-      lean: surfing ? 8 : 3,
+      lean: (surfing ? 8 : 3) + water.float.pitch + water.float.wavePitch, // rocks on its own ripples, as in the bath
       wing_flap: flying ? 55 : surfing ? 25 + 10 * Math.sin(t * 12) : 22 * sq,
       turn: level.mode === "chamber" ? THREE.MathUtils.radToDeg(level.chamberSim.heading) : 0,
     });
@@ -501,7 +503,9 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
       basis.makeBasis(f, u, new THREE.Vector3().crossVectors(f, u));
       duck.object.quaternion.setFromRotationMatrix(basis);
     }
-    duck.object.position.copy(b(pos.x, pos.y, pos.z - 0.06));
+    // Sat on the water, bobbing on its ripples along the water's up
+    const bob = flying ? 0 : water.float.height;
+    duck.object.position.copy(b(pos.x + up.x * bob, pos.y + up.y * bob, pos.z - 0.06 + up.z * bob));
     placeCamera(dt);
     cutWalls();
     for (const j of joints) j.visible = kind !== "fixed" || blend < 1; // hidden once the camera has settled over the chamber
@@ -509,7 +513,7 @@ export function setupPipes(scene: THREE.Scene, b: ToThree, params: URLSearchPara
 
   placeCamera(0);
   cutWalls();
-  return { camera: cam, update, hooks: { level, camera: () => ({ kind, blend }), cutWalls: () => walls.filter((w) => w.low.visible).map((w) => w.side), water: () => ({ look: water.look, time: water.time, falls: water.fallSpots() }) } };
+  return { camera: cam, update, hooks: { level, camera: () => ({ kind, blend }), cutWalls: () => walls.filter((w) => w.low.visible).map((w) => w.side), water: () => ({ time: water.time, falls: water.fallSpots(), ripples: water.ripples, foam: { chamber: water.chamberFoam.puffs.length, pipe: water.pipeFoam.puffs.length, popped: water.chamberFoam.popped + water.pipeFoam.popped } }), ripplePeak: () => water.ripplePeak() } };
 }
 
 function clamp(x: number, lo: number, hi: number) { return Math.min(Math.max(x, lo), hi); }

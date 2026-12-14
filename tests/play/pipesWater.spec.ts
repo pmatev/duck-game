@@ -1,9 +1,11 @@
-/** The pipes' flowing water (src/pipesWater.ts): streaks ride the flow, falls pour into the chamber, two looks to compare. */
+/** The pipes' flowing water (src/pipesWater.ts): streaks ride the flow, falls pour into the chamber, and like the bath: live ripples and soap foam. */
 import { expect, test, type Game } from "./game";
 
 const place = (game: Game, pipe: string, s: number, angle = 0) =>
   game.page.evaluate(([p, s, a]) => (window as any).__game.pipes.place(p, s, a), [pipe, s, angle] as const);
-const water = (game: Game) => game.page.evaluate(() => (window as any).__game.pipes.water()) as Promise<{ look: string; time: number; falls: { x: number; y: number; on: boolean }[] }>;
+interface WaterState { time: number; ripples: boolean; falls: { x: number; y: number; on: boolean }[]; foam: { chamber: number; pipe: number; popped: number } }
+const water = (game: Game) => game.page.evaluate(() => (window as any).__game.pipes.water()) as Promise<WaterState>;
+const peak = (game: Game) => game.page.evaluate(() => (window as any).__game.pipes.ripplePeak()) as Promise<{ chamber: number; pipe: number }>;
 
 /** A small greyscale copy of part of the frame (fractions of the screen). */
 const patch = (game: Game, x0: number, y0: number, x1: number, y1: number) => game.page.evaluate(([x0, y0, x1, y1]) => {
@@ -22,7 +24,10 @@ test("pipes water: the chamber's pool keeps drifting while the duck sits still, 
   await place(game, "chamber", 35, 2);
   await game.step(90);
   const w = await water(game);
-  expect(w.look).toBe("painted");
+  expect(w.ripples, "ripples are off in ordinary play tests, as in the bath").toBe(false);
+  // Soap foam floats on the pool and on the pipe's water
+  expect(w.foam.chamber).toBeGreaterThan(20);
+  expect(w.foam.pipe).toBeGreaterThan(5);
   // The spout's fall lands just out from the west wall, and is pouring
   const spout = w.falls.find((f) => f.x < 30)!;
   expect(spout.on).toBe(true);
@@ -35,25 +40,53 @@ test("pipes water: the chamber's pool keeps drifting while the duck sits still, 
   expect((await water(game)).time).toBeGreaterThan(w.time + 0.9);
 });
 
-test.describe("glassy look", () => {
-  test.use({ query: "level=pipes&flow=glassy" });
-  test("pipes water: ?flow=glassy draws the clear look", async ({ game }) => {
-    await place(game, "drop", 14);
+test.describe("live ripples", () => {
+  test.use({ ripples: true });
+
+  test("pipes water: paddling makes ripples on the chamber's pool and on a pipe's water, as in the bath", async ({ game }) => {
+    await place(game, "chamber", 33, 0);
     await game.step(30);
-    expect((await water(game)).look).toBe("glassy");
+    expect((await water(game)).ripples).toBe(true);
+    await game.page.keyboard.down("ArrowUp");
+    await game.step(90);
+    await game.page.keyboard.up("ArrowUp");
+    expect((await peak(game)).chamber, "the duck's wake on the pool").toBeGreaterThan(0.3);
+    await place(game, "outfall", 3);
+    await game.page.keyboard.down("ArrowUp");
+    await game.step(90);
+    await game.page.keyboard.up("ArrowUp");
+    expect((await peak(game)).pipe, "the duck's wake on the outfall's water").toBeGreaterThan(0.3);
+  });
+
+  test("pipes water: foam keeps flowing round a pipe instead of piling up at its end", async ({ game }) => {
+    await place(game, "outfall", 2);
+    const start = (await water(game)).foam.pipe;
+    await game.step(600, undefined, false);
+    expect((await water(game)).foam.pipe).toBeGreaterThanOrEqual(start - 2);
   });
 });
 
 test.describe("pipes water showcase", () => {
-  test.use({ viewport: { width: 1280, height: 720 } });
-  for (const look of ["painted", "glassy"]) {
-    test.describe(look, () => {
-      test.use({ query: `level=pipes&flow=${look}` });
-      test(`flowing water (${look}): down the big drop on a surge and out of the spout into the chamber`, async ({ game }) => {
-        await place(game, "drop", 4);
-        await game.page.evaluate(() => (window as any).__game.pipes.surge("drop", 1, 2));
-        await game.play([{ hold: ["ArrowUp"], seconds: 9 }, { seconds: 3 }]);
-      });
-    });
-  }
+  test.use({ viewport: { width: 1280, height: 720 }, ripples: true });
+  test("flowing water: down the big drop on a surge and out of the spout into the chamber", async ({ game }) => {
+    await place(game, "drop", 4);
+    await game.page.evaluate(() => (window as any).__game.pipes.surge("drop", 1, 2));
+    await game.play([{ hold: ["ArrowUp"], seconds: 9 }, { seconds: 3 }]);
+  });
+  test("flowing water: paddle round the pool through the foam, leaving a wake", async ({ game }) => {
+    await place(game, "chamber", 30, -2);
+    await game.play([
+      { seconds: 0.5 },
+      { hold: ["ArrowUp"], seconds: 2.5 },
+      { hold: ["ArrowUp", "ArrowRight"], seconds: 2 },
+      { hold: ["ArrowUp"], seconds: 2.5 },
+      { tap: "Space", seconds: 1 },
+      { hold: ["ArrowUp", "ArrowLeft"], seconds: 2.5 },
+      { seconds: 2 },
+    ]);
+  });
+  test("flowing water: paddle along the waste pipe, wake and foam on the flowing water", async ({ game }) => {
+    await place(game, "bath", 1);
+    await game.play([{ hold: ["ArrowUp"], seconds: 2 }, { seconds: 1.5 }, { hold: ["ArrowUp", "ArrowLeft"], seconds: 1.5 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 2 }, { seconds: 2 }]);
+  });
 });

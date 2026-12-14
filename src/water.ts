@@ -76,10 +76,10 @@ export interface WaterInput {
  */
 export interface Drop { kind: DropKind; x: number; y: number; radius: number; amount: number; foam?: boolean }
 export type DropKind = "bow" | "stern" | "bob" | "bump" | "squeak" | "foamL" | "foamR" | "foamBow" | "tap" | "tapFoam";
-const KINDS: DropKind[] = ["bow", "stern", "bob", "bump", "squeak", "foamL", "foamR", "foamBow", "tap", "tapFoam"];
+export const KINDS: DropKind[] = ["bow", "stern", "bob", "bump", "squeak", "foamL", "foamR", "foamBow", "tap", "tapFoam"];
 export const MAX_DROPS = KINDS.length;
 /** Cells read back around the duck each way: enough to cover its hull (about 1.4 units long) at any heading. */
-const HULL_PATCH = 40;
+export const HULL_PATCH = 40;
 
 /**
  * Where and how hard the duck pushes the water over a frame of `dt` seconds. The steady pushes
@@ -257,11 +257,20 @@ const simFragment = /* glsl */ `
   uniform float uFoamSpread;
   ${shapes}
   varying vec2 vUv;
+  #ifdef ADVECT
+  uniform sampler2D uAdvect; // how far (uv) the water carries each row along y in one step
+  #endif
   void main() {
-    vec4 c = texture2D(uPrev, vUv);
+  #ifdef ADVECT
+    // Flowing water (the pipes): everything is carried downstream, read from where it was a step ago
+    vec2 uv = vUv - vec2(0.0, texture2D(uAdvect, vec2(0.5, vUv.y)).r);
+  #else
+    vec2 uv = vUv;
+  #endif
+    vec4 c = texture2D(uPrev, uv);
     vec4 avg = 0.25 * (
-      texture2D(uPrev, vUv + vec2(uTexel.x, 0.0)) + texture2D(uPrev, vUv - vec2(uTexel.x, 0.0)) +
-      texture2D(uPrev, vUv + vec2(0.0, uTexel.y)) + texture2D(uPrev, vUv - vec2(0.0, uTexel.y)));
+      texture2D(uPrev, uv + vec2(uTexel.x, 0.0)) + texture2D(uPrev, uv - vec2(uTexel.x, 0.0)) +
+      texture2D(uPrev, uv + vec2(0.0, uTexel.y)) + texture2D(uPrev, uv - vec2(0.0, uTexel.y)));
     float v = (c.g + (avg.r - c.r) * 2.0) * uDamp;
     float h = c.r + v;
     float foam = mix(c.b, avg.b, uFoamSpread) * uFoamKeep;
@@ -277,8 +286,11 @@ const simFragment = /* glsl */ `
   }
 `;
 
-/** GPU heightfield, ping-ponging between two half-float targets. */
-class RippleSim {
+/**
+ * GPU heightfield, ping-ponging between two half-float targets. `shared` holds uBox, uOpening and uTexel;
+ * `res` is the grid (cells). `advect` (optional, one texel per row) carries the water along y each step.
+ */
+export class RippleSim {
   private readonly targets: THREE.WebGLRenderTarget[];
   private current = 0;
   private readonly scene = new THREE.Scene();
@@ -287,8 +299,9 @@ class RippleSim {
   private readonly dropFoam = new Array<number>(MAX_DROPS).fill(0);
   private readonly material: THREE.ShaderMaterial;
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, shared: Record<string, THREE.IUniform>) {
-    const make = () => new THREE.WebGLRenderTarget(WATER.resX, WATER.resY, {
+  constructor(private readonly renderer: THREE.WebGLRenderer, shared: Record<string, THREE.IUniform>,
+    readonly res = { x: WATER.resX, y: WATER.resY }, advect?: THREE.Texture) {
+    const make = () => new THREE.WebGLRenderTarget(res.x, res.y, {
       type: THREE.HalfFloatType, format: THREE.RGBAFormat,
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false,
     });
@@ -304,7 +317,9 @@ class RippleSim {
         uDamp: { value: WATER.damping },
         uFoamKeep: { value: WATER.trailKeep },
         uFoamSpread: { value: WATER.trailSpread },
+        ...(advect ? { uAdvect: { value: advect } } : {}),
       },
+      defines: advect ? { ADVECT: 1 } : {},
       depthTest: false,
       depthWrite: false,
     });
@@ -341,8 +356,8 @@ class RippleSim {
 
   /** Largest |height| anywhere, read back from the GPU (slow: tests only). */
   peak(): number {
-    const buf = new Uint16Array(WATER.resX * WATER.resY * 4);
-    this.renderer.readRenderTargetPixels(this.targets[this.current], 0, 0, WATER.resX, WATER.resY, buf);
+    const buf = new Uint16Array(this.res.x * this.res.y * 4);
+    this.renderer.readRenderTargetPixels(this.targets[this.current], 0, 0, this.res.x, this.res.y, buf);
     let peak = 0;
     for (let i = 0; i < buf.length; i += 4) peak = Math.max(peak, Math.abs(THREE.DataUtils.fromHalfFloat(buf[i])));
     return peak;
@@ -414,7 +429,7 @@ export function hullFit(heights: ArrayLike<number>, w: number, h: number, x0: nu
 }
 
 /** Can this browser draw into half-float textures? (WebGL2 needs one of these extensions.) */
-function canRenderHalfFloat(renderer: THREE.WebGLRenderer): boolean {
+export function canRenderHalfFloat(renderer: THREE.WebGLRenderer): boolean {
   return renderer.extensions.has("EXT_color_buffer_half_float") || renderer.extensions.has("EXT_color_buffer_float");
 }
 

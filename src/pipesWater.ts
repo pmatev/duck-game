@@ -9,18 +9,24 @@
  *   - Falls pour out of pipe mouths into the chamber and churn the pool where they land; the pool drifts
  *     from the falls towards the outfall (and stops drifting while the sock plugs it).
  *
- * Two looks to compare, `?flow=painted` (the default: flat cel bands and foam lines, like the bath) and
- * `?flow=glassy` (clear water over the pipe floor, soft light ripples, no outlines).
+ *   - Like the bath (src/water.ts, src/foam.ts): live ripples on the GPU (the duck's V wake, its foam trail,
+ *     rings from squeaks and landings that bounce off the walls), which the duck bobs and tips on, and soap
+ *     foam and bubbles that drift with the water and get pushed aside (bubbles pop). In a pipe the ripples
+ *     and foam are carried downstream (at FLOW.trailDrift of the water's speed, so a drifting duck leaves a wake).
+ *
+ * The look is "glassy" (Peter's pick): clear water over the pipe floor, soft light on the ripples, no outlines.
  *
  * The maths that decides where things go (flow phase, banking, surge foam, the pool's drift) is plain
  * functions, so unit tests can check it. Positions are Blender xy unless named otherwise.
  */
 import * as THREE from "three";
 import { CHAMBER, OUTFALL, PIPES, type Pipe, type PipesLevel, type Surge } from "./pipes";
+import { Float } from "./float";
+import { Foam } from "./foam";
+import { foamOptions, makeFoamView, type FoamView } from "./foamView";
+import { canRenderHalfFloat, hullFit, HULL_CALM, HULL_PATCH, KINDS, RippleSim, WATER, waterDrops, type Drop, type DropKind, type HullWater, type WaterInput } from "./water";
 import { bake, GLOW, lightAt, litWater, type BakedLight } from "./pipesLight";
 
-export type FlowLook = "painted" | "glassy";
-export const FLOW_LOOKS: FlowLook[] = ["painted", "glassy"];
 
 export const FLOW = {
   /** Points across a pipe's water sheet, how far up each wall it reaches (degrees from the bottom), and rows (units apart). */
@@ -47,8 +53,23 @@ export const FLOW = {
   drainSpeed: 0.45,
   /** Churn round a fall's landing: radius (units) per unit of the fall's width. */
   churn: 0.5,
-  /** Foam colour (painted: crisp white; glassy: a touch of the glow in it). */
+  /** Foam colour. */
   foam: "#F4FFFD",
+  /** Live ripples: cell size (units; sets how fast ripples travel, about 0.045 x 60 x 0.7 = 1.9 units/s through the water). */
+  rippleCell: 0.045,
+  /**
+   * Ripples, foam trail and soap foam on the pipes' water drift downstream at this share of the water's speed.
+   * Less than 1, so a duck drifting with the water still outruns its ripples and leaves a V wake.
+   */
+  trailDrift: 0.5,
+  foamDrift: 0.6,
+  /** How strongly the ripples' slopes catch the light, and the duck's foam trail threshold (as in the bath). */
+  rippleLight: 9,
+  /** Soap foam: puffs in the chamber, and per unit of pipe (at most pipeFoamMax). Share of them that are bubbles. */
+  chamberFoam: 46,
+  pipeFoam: 1.1,
+  pipeFoamMax: 50,
+  bubbles: 0.4,
 };
 
 /**
@@ -139,70 +160,90 @@ export function fallPath(pipe: Pipe, toZ: number, rows = FLOW.fallRows): THREE.V
 const COMMON = /* glsl */ `
   uniform float uTime;
   uniform vec3 uFoam;
+  // Live ripples (src/water.ts's simulation): heights in r, the duck's foam trail in b
+  uniform sampler2D uRip;
+  uniform vec4 uRipBox;    // the simulation's min corner and size, in its own coordinates
+  uniform vec2 uRipTexel;
+  uniform float uRipOn;
+  uniform vec2 uRipLight;  // which way the light falls across the ripples
+  uniform float uRipLightK;
+  uniform float uFoamCrest;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
   }
-  /** A crisp line of half-width w round d = 0, antialiased. */
+  /** A line of half-width w round d = 0, antialiased. */
   float aline(float d, float w) { float fw = fwidth(d) + 1e-4; return 1.0 - smoothstep(w - fw, w + fw, abs(d)); }
-  /** Crisp (painted) or soft (glassy) step. */
-  float cut(float edge, float x) {
-  #ifdef GLASSY
-    return smoothstep(edge - 0.12, edge + 0.12, x);
-  #else
-    float fw = fwidth(x) + 1e-4; return smoothstep(edge - fw, edge + fw, x);
-  #endif
-  }
+  /** A soft step. */
+  float cut(float edge, float x) { return smoothstep(edge - 0.12, edge + 0.12, x); }
   /**
-   * The moving surface pattern at flow coordinates p (x across, y along, units): x = darker bands, y = streak lines,
-   * z = light ripples (glassy). Two scales of noise, stretched along the flow.
+   * The moving surface pattern at flow coordinates p (x across, y along, units): x = darker patches,
+   * z = light ripples. Two scales of noise, stretched along the flow.
    */
   vec3 pattern(vec2 p, float stretch) {
     vec2 q = vec2(p.x * 1.5, p.y * 0.3 / stretch);
     float n = noise(q) * 0.65 + noise(q * vec2(2.3, 2.1) + 7.3) * 0.35;
-    float band = smoothstep(0.52, 0.56, n);
-    float lines = aline(fract(n * 4.0) - 0.5, 0.07) * step(0.35, n);
     float rip = 1.0 - smoothstep(0.0, 0.07, abs(noise(q * 1.7 + 3.1) - 0.5));
-    return vec3(band, lines, rip);
+    return vec3(smoothstep(0.52, 0.56, n), 0.0, rip);
   }
-  /** The water's colour and opacity, from its lit colour, the pattern, foam (0..1), white water and a sparkle cell. */
-  vec4 surface(vec3 base, vec3 pat, float foam, float white, vec2 sparkleAt) {
-  #ifdef GLASSY
+  /**
+   * The live ripples at q (the simulation's coordinates): x = how much their slope catches the light (-1..1),
+   * y = foam (the duck's trail, broken into patches as it thins, and breaking crests).
+   */
+  vec2 ripples(vec2 q) {
+    if (uRipOn < 0.5) return vec2(0.0);
+    vec2 uv = (q - uRipBox.xy) / uRipBox.zw;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec2(0.0);
+    vec4 c = texture2D(uRip, uv);
+    vec2 g = vec2(
+      texture2D(uRip, uv + vec2(uRipTexel.x, 0.0)).r - texture2D(uRip, uv - vec2(uRipTexel.x, 0.0)).r,
+      texture2D(uRip, uv + vec2(0.0, uRipTexel.y)).r - texture2D(uRip, uv - vec2(0.0, uRipTexel.y)).r);
+    float light = clamp(-dot(g, uRipLight) * uRipLightK, -1.0, 1.0);
+    float trail = c.b * (0.75 + 0.5 * noise(q * 4.0));
+    float foam = max(smoothstep(0.26, 0.4, trail), smoothstep(uFoamCrest, uFoamCrest + 0.08, c.r));
+    return vec2(light, foam);
+  }
+  /** The water's colour and opacity, from its lit colour, the pattern, the ripples, foam (0..1), white water and a sparkle cell. */
+  vec4 surface(vec3 base, vec3 pat, vec2 rip, float foam, float white, vec2 sparkleAt) {
     vec3 c = base * (0.92 + 0.12 * pat.x);
     c += base * 0.28 * pat.z;
-    float a = 0.62;
-  #else
-    vec3 c = mix(base, base * 0.86, pat.x);
-    c = mix(c, mix(base, uFoam, 0.55), pat.y);
-    float a = 1.0;
-  #endif
+    // Ripples: soft light on the slopes facing the glow, a little shade on the others
+    c += base * 0.42 * smoothstep(0.08, 0.6, rip.x) - base * 0.2 * smoothstep(0.08, 0.6, -rip.x);
+    float a = 0.62 + 0.18 * abs(rip.x);
     // A twinkle now and then, fixed to the water so it rides along
     vec2 cell = floor(sparkleAt * 3.0), f = fract(sparkleAt * 3.0) - 0.5;
     float tw = step(0.93, hash(cell)) * step(0.5, sin(uTime * 4.0 + hash(cell + 1.7) * 6.28));
     foam = max(foam, tw * (1.0 - smoothstep(0.06, 0.09, length(f))));
-    foam = max(foam, white);
+    foam = max(foam, max(white, rip.y));
     foam = clamp(foam, 0.0, 1.0);
     c = mix(c, uFoam, foam);
-  #ifdef GLASSY
     a = mix(a, 0.95, foam);
-  #endif
     return vec4(c, a);
   }
 `;
 
-/** A ShaderMaterial in the scene's fog, drawing vertex-coloured (baked-light) water. */
-function waterMaterial(look: FlowLook, vertex: string, fragment: string, uniforms: Record<string, THREE.IUniform> = {}, extra: Partial<THREE.ShaderMaterialParameters> = {}) {
+/** Uniforms every water material has: time, foam colour, and the live ripples (off until a simulation is attached). */
+function rippleUniforms(): Record<string, THREE.IUniform> {
+  return {
+    uTime: { value: 0 }, uFoam: { value: new THREE.Color(FLOW.foam) },
+    uRip: { value: null }, uRipBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uRipTexel: { value: new THREE.Vector2(1, 1) },
+    uRipOn: { value: 0 }, uRipLight: { value: new THREE.Vector2(0.5, -0.8).normalize() }, uRipLightK: { value: FLOW.rippleLight },
+    uFoamCrest: { value: WATER.foamCrest },
+  };
+}
+
+/** A see-through ShaderMaterial in the scene's fog, drawing vertex-coloured (baked-light) water. */
+function waterMaterial(vertex: string, fragment: string, uniforms: Record<string, THREE.IUniform> = {}, extra: Partial<THREE.ShaderMaterialParameters> = {}) {
   return new THREE.ShaderMaterial({
-    defines: look === "glassy" ? { GLASSY: 1 } : {},
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, uFoam: { value: new THREE.Color(FLOW.foam) } }, uniforms]),
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, rippleUniforms(), uniforms]),
     vertexShader: vertex,
     fragmentShader: fragment,
     vertexColors: true,
     fog: true,
     side: THREE.DoubleSide,
-    transparent: look === "glassy",
+    transparent: true,
     ...extra,
   });
 }
@@ -216,17 +257,16 @@ const PIPE_VERTEX = /* glsl */ `
   uniform float uHalf;
   varying vec3 vColor;
   varying vec2 vP;
+  varying vec2 vQ;
   varying vec3 vRow;
   varying float vEdge;
-  varying vec2 vDuck;
-  uniform vec3 uDuck; // across (units), along (units), on
   void main() {
     vColor = color;
     // Along: the phase in "natural streak" units, moving downstream at the water's own speed (still water doesn't move)
     vP = vec2(aFlow.x, (aFlow.y - uTime * aRow.z) * uRef);
+    vQ = aFlow.xz; // where on the pipe's ripple simulation (across, along)
     vRow = aRow;
     vEdge = uHalf - abs(aFlow.x);
-    vDuck = vec2(aFlow.x - uDuck.x, aFlow.z - uDuck.y);
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mvPosition;
     #include <fog_vertex>
@@ -236,32 +276,23 @@ const PIPE_VERTEX = /* glsl */ `
 const PIPE_FRAGMENT = /* glsl */ `
   #include <fog_pars_fragment>
   ${COMMON}
-  uniform vec3 uDuck;
   varying vec3 vColor;
   varying vec2 vP;
+  varying vec2 vQ;
   varying vec3 vRow;
   varying float vEdge;
-  varying vec2 vDuck;
   void main() {
-    float stretch = 1.0;
-    vec3 pat = pattern(vP, stretch);
-    // Foam hugging both walls, its edge wobbling with the flow; a thinner broken line just inside it
+    vec3 pat = pattern(vP, 1.0);
+    // Foam hugging both walls, its edge wobbling with the flow
     float wob = noise(vec2(vP.y * 1.3, vP.x > 0.0 ? 3.0 : 9.0)) - 0.5;
     float foam = 1.0 - cut(0.12 + 0.1 * wob + 0.12 * vRow.y, vEdge);
-  #ifndef GLASSY
-    foam = max(foam, aline(vEdge - 0.3 - 0.12 * wob, 0.025) * step(0.45, noise(vP * vec2(2.0, 0.8))));
-  #endif
     // A surge's front: blotchy white foam, thickest at the cap
     float blot = noise(vP * vec2(2.2, 1.4) + 11.0);
     foam = max(foam, cut(1.0 - vRow.x, blot * 0.8 + 0.1));
     // White water where it runs fast: streaky froth
     float froth = noise(vec2(vP.x * 3.2, vP.y * 0.35) + 5.0) * 0.75 + noise(vP * vec2(6.0, 1.2)) * 0.25;
     float white = cut(1.0 - 0.4 * vRow.y, froth);
-    // A ring of foam where the duck sits in the water
-    float dd = length(vDuck * vec2(1.0, 0.75));
-    foam = max(foam, uDuck.z * aline(dd - 0.62 - 0.06 * noise(vDuck * 6.0 + uTime), 0.05));
-    vec4 c = surface(vColor, pat, foam, white, vP);
-    gl_FragColor = c;
+    gl_FragColor = surface(vColor, pat, ripples(vQ), foam, white, vP);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     #include <fog_fragment>
@@ -271,15 +302,13 @@ const PIPE_FRAGMENT = /* glsl */ `
 const FALL_VERTEX = /* glsl */ `
   #include <fog_pars_vertex>
   attribute vec2 aFall; // across (units from the centre), down the fall (0 at the mouth .. 1 at the bottom)
-  uniform float uTime;
   uniform float uPoolY; // the pool's surface (three.js y)
   varying vec2 vF;
   varying float vUnder;
   void main() {
     vF = aFall;
-    vec3 p = position;
-    vUnder = uPoolY - p.y;
-    vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+    vUnder = uPoolY - position.y;
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mvPosition;
     #include <fog_vertex>
   }
@@ -303,8 +332,7 @@ const FALL_FRAGMENT = /* glsl */ `
     // Frothier as it falls, white where it plunges in
     float white = cut(1.0 - 0.35 * vF.y * vF.y, noise(vec2(vF.x * 3.0, p.y * 0.6) + 2.0));
     white = max(white, 1.0 - cut(0.18, -vUnder + 0.05 * wob));
-    vec4 c = surface(uColor, pat, foam, white, p);
-    gl_FragColor = c;
+    gl_FragColor = surface(uColor, pat, vec2(0.0), foam, white, p);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     #include <fog_fragment>
@@ -349,23 +377,15 @@ const POOL_FRAGMENT = /* glsl */ `
     const float PERIOD = 3.0;
     float t0 = fract(uTime / PERIOD), t1 = fract(uTime / PERIOD + 0.5);
     vec2 f = vFlow * PERIOD;
-    vec3 pa = pattern((vXY - f * t0) * vec2(1.0, 1.0), 1.4);
+    vec3 pa = pattern(vXY - f * t0, 1.4);
     vec3 pb = pattern((vXY - f * t1) + vec2(3.7, 1.9), 1.4);
-    float w = abs(2.0 * t0 - 1.0);
-    vec3 pat = mix(pa, pb, w);
-  #ifndef GLASSY
-    pat.y = step(0.5, pat.y); // keep the lines crisp through the blend
-    pat.x = step(0.5, pat.x);
-  #endif
-    // Crests whiten, troughs deepen, so the waves read from the camera's height
+    vec3 pat = mix(pa, pb, abs(2.0 * t0 - 1.0));
+    // Crests whiten, troughs deepen, so the big waves read from the camera's height
     vec3 base = vColor * mix(vec3(1.0), vH > 0.0 ? uCrest : uTrough, min(1.0, abs(vH) * 1.6));
     // Foam along the walls, its edge wobbling
     float edge = min(min(vXY.x - uBounds.x, uBounds.y - vXY.x), min(vXY.y - uBounds.z, uBounds.w - vXY.y));
     float wob = noise(vXY * 1.2 + uTime * 0.3) - 0.5;
     float foam = 1.0 - cut(0.14 + 0.1 * wob, edge);
-  #ifndef GLASSY
-    foam = max(foam, aline(edge - 0.38 - 0.12 * wob, 0.025) * step(0.45, noise(vXY * 2.0 - uTime * 0.3)));
-  #endif
     // Churn where each fall lands: boiling blotches in a ring that spreads out
     float white = 0.0;
     for (int i = 0; i < MAX_FALLS; i++) {
@@ -377,10 +397,9 @@ const POOL_FRAGMENT = /* glsl */ `
       white = max(white, cut(1.0 - k, boil));
       white = max(white, fl.w * aline(d - r * (1.1 + 0.5 * fract(uTime * 0.7)) - 0.1 * wob, 0.04) * (1.0 - fract(uTime * 0.7)));
     }
-    // Wave crests break into foam
+    // Big wave crests break into foam
     white = max(white, cut(0.6, vH * 1.6 + 0.25 * noise(vXY * 3.0)));
-    vec4 c = surface(base, pat, foam, white, vXY - vFlow * uTime);
-    gl_FragColor = c;
+    gl_FragColor = surface(base, pat, ripples(vXY), foam, white, vXY - vFlow * uTime);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     #include <fog_fragment>
@@ -392,25 +411,123 @@ function ratio(a: THREE.Color, b: THREE.Color) { return new THREE.Color(a.r / b.
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
+/**
+ * A live ripple simulation (src/water.ts's) over a rectangle: the chamber's pool, or one pipe's water laid flat
+ * (across, along). Gathers the duck's pushes between steps, runs at the bath's steps per second, and reads the
+ * ripples under the duck back so it can bob on them.
+ */
+class RippleLayer {
+  readonly sim: RippleSim;
+  private time = 0;
+  private readonly pending = new Map<DropKind, Drop>();
+  hull: HullWater = { ...HULL_CALM };
+  private hullRead = false;
+  private readonly hullBuf = new Uint16Array(4 * HULL_PATCH * HULL_PATCH);
+  readonly cell: { x: number; y: number };
+
+  constructor(renderer: THREE.WebGLRenderer, readonly box: { minX: number; minY: number; maxX: number; maxY: number }, private readonly sync: boolean, advect?: THREE.Texture) {
+    const hx = (box.maxX - box.minX) / 2, hy = (box.maxY - box.minY) / 2;
+    const res = { x: Math.ceil((2 * hx) / FLOW.rippleCell), y: Math.ceil((2 * hy) / FLOW.rippleCell) };
+    this.cell = { x: (2 * hx) / res.x, y: (2 * hy) / res.y };
+    const shared = {
+      uBox: { value: new THREE.Vector4(box.minX + hx, box.minY + hy, hx, hy) },
+      // The opening stops a cell short of the edges: those cells stay still, so ripples bounce off the walls
+      uOpening: { value: new THREE.Vector3(hx - this.cell.x, hy - this.cell.y, 0.1) },
+      uTexel: { value: new THREE.Vector2(1 / res.x, 1 / res.y) },
+    };
+    this.sim = new RippleSim(renderer, shared, res, advect);
+  }
+
+  /** Point a water material at this simulation. */
+  attach(m: THREE.ShaderMaterial, light?: THREE.Vector2) {
+    m.uniforms.uRip.value = this.sim.texture;
+    m.uniforms.uRipBox.value.set(this.box.minX, this.box.minY, this.box.maxX - this.box.minX, this.box.maxY - this.box.minY);
+    m.uniforms.uRipTexel.value.set(1 / this.sim.res.x, 1 / this.sim.res.y);
+    m.uniforms.uRipOn.value = 1;
+    if (light) m.uniforms.uRipLight.value.copy(light);
+  }
+
+  /** Advance by dt: the duck's pushes (null: it isn't on this water) and any extra ones. Returns true if it stepped. */
+  step(dt: number, duck: WaterInput | null) {
+    if (!(dt > 0)) return false;
+    for (const d of duck ? waterDrops(duck, dt) : []) {
+      const p = this.pending.get(d.kind);
+      if (p) { p.x = d.x; p.y = d.y; p.radius = d.radius; p.amount += d.amount; } else this.pending.set(d.kind, d);
+    }
+    const before = Math.floor(this.time * WATER.stepsPerSecond);
+    this.time += dt;
+    const steps = Math.min(WATER.maxStepsPerFrame, Math.floor(this.time * WATER.stepsPerSecond) - before);
+    if (steps <= 0) return false;
+    this.sim.step(KINDS.flatMap((k) => this.pending.get(k) ?? []), steps);
+    this.pending.clear();
+    if (duck) this.readHull(duck.pos.x, duck.pos.y, duck.heading); else this.hull = { ...HULL_CALM };
+    return true;
+  }
+
+  /** Fetch the patch of ripples around the duck and fit its hull to them (as the bath does). */
+  private readHull(x: number, y: number, heading: number) {
+    if (this.hullRead) return;
+    const { x: cw, y: ch } = this.cell, res = this.sim.res;
+    const i0 = THREE.MathUtils.clamp(Math.round((x - this.box.minX) / cw - HULL_PATCH / 2), 0, res.x - HULL_PATCH);
+    const j0 = THREE.MathUtils.clamp(Math.round((y - this.box.minY) / ch - HULL_PATCH / 2), 0, res.y - HULL_PATCH);
+    if (i0 < 0 || j0 < 0) return;
+    const fit = () => {
+      const heights = new Float32Array(HULL_PATCH * HULL_PATCH);
+      for (let k = 0; k < heights.length; k++) heights[k] = THREE.DataUtils.fromHalfFloat(this.hullBuf[k * 4]) * WATER.heightScale;
+      this.hull = hullFit(heights, HULL_PATCH, HULL_PATCH, this.box.minX + (i0 + 0.5) * cw, this.box.minY + (j0 + 0.5) * ch, cw, ch, x, y, heading);
+    };
+    const done = this.sim.read(i0, j0, HULL_PATCH, HULL_PATCH, this.hullBuf, this.sync);
+    if (!done) { fit(); return; }
+    this.hullRead = true;
+    done.then(fit, () => {}).finally(() => { this.hullRead = false; });
+  }
+
+  clear() { this.sim.clear(); this.pending.clear(); this.hull = { ...HULL_CALM }; }
+  peak() { return this.sim.peak(); }
+}
+
 interface Sheet { pipe: Pipe; index: number; mesh: THREE.Mesh; rows: number; frames: { pos: THREE.Vector3; up: THREE.Vector3; right: THREE.Vector3; s: number; bank: number }[] }
 interface Fall { pipe: Pipe; index: number; mesh: THREE.Mesh; spot: FallSpot; mouthZ: number }
 
+/** Where on a sheet (across from its banked centre, units) a point round the pipe sits, `angle` degrees from the bottom. */
+export function acrossAt(angle: number, bankRad: number) {
+  return (PIPES.radius - PIPES.depth) * (THREE.MathUtils.degToRad(angle) - bankRad);
+}
+
+/** Options: `ripples` runs the live ripple simulations (off for most play tests, like the bath); `sync` reads them back at once (test mode). */
+export interface PipesWaterOptions { ripples: boolean; sync: boolean }
+
 /**
- * All the pipes level's water: build once, then `update(dt)` each frame. `pool` is the chamber's water mesh
- * (its position follows the flood); `duck` says where the duck sits in a pipe, for the foam ring round it.
+ * All the pipes level's water: build once, then `update(dt)` each frame. The duck's bob and tilt on the
+ * ripples is in `float` (its height and pitch), for the view to add to the duck.
  */
 export class PipesWater {
   readonly pool: THREE.Mesh;
+  readonly float = new Float();
   private readonly sheets: Sheet[] = [];
   private readonly falls: Fall[] = [];
   private readonly materials: THREE.ShaderMaterial[] = [];
   private readonly poolMat: THREE.ShaderMaterial;
   private poolVersion = -1;
+  private readonly halfWidth = (PIPES.radius - PIPES.depth) * THREE.MathUtils.degToRad(FLOW.sheet);
+  /** Live ripples: the chamber's, and the pipes' (one simulation, for the pipe the duck is in). */
+  private readonly chamberRipples?: RippleLayer;
+  private readonly pipeRipples?: RippleLayer;
+  private readonly advect?: { tex: THREE.DataTexture; data: Uint16Array };
+  private ripplePipe = -1;
+  /** Soap foam: the chamber's, and the current pipe's (laid out flat: x across, y along). */
+  readonly chamberFoam: Foam;
+  pipeFoam: Foam;
+  private pipeFoamFor = -1;
+  private readonly chamberFoamView: FoamView;
+  private readonly pipeFoamView: FoamView;
+  private readonly pipeFoamCtx: { foam: Foam };
+  private last = { bump: 0, squeak: 0, mode: "" };
   time = 0;
 
-  constructor(private readonly level: PipesLevel, scene: THREE.Scene, b: ToThree, lights: BakedLight[], readonly look: FlowLook) {
+  constructor(private readonly level: PipesLevel, scene: THREE.Scene, renderer: THREE.WebGLRenderer, private readonly b: ToThree, lights: BakedLight[], opts: PipesWaterOptions) {
     const water = new THREE.Color(GLOW.water);
-    const halfWidth = (PIPES.radius - PIPES.depth) * THREE.MathUtils.degToRad(FLOW.sheet);
+    const halfWidth = this.halfWidth;
 
     // --- The sheets down each pipe ---
     level.pipes.forEach((pipe, index) => {
@@ -449,9 +566,7 @@ export class PipesWater {
         idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
       }
       geo.setIndex(idx);
-      const mat = waterMaterial(look, PIPE_VERTEX, PIPE_FRAGMENT, {
-        uRef: { value: FLOW.refSpeed }, uHalf: { value: halfWidth }, uDuck: { value: new THREE.Vector3() },
-      });
+      const mat = waterMaterial(PIPE_VERTEX, PIPE_FRAGMENT, { uRef: { value: FLOW.refSpeed }, uHalf: { value: halfWidth } });
       this.materials.push(mat);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.frustumCulled = false;
@@ -488,7 +603,7 @@ export class PipesWater {
       geo.setIndex(idx);
       const top = path[0], foot = path[path.length - 1];
       const lit = litWater(lightAt(b(top.x, top.y, top.z), null, 1, lights, new THREE.Color()), water);
-      const mat = waterMaterial(look, FALL_VERTEX, FALL_FRAGMENT, {
+      const mat = waterMaterial(FALL_VERTEX, FALL_FRAGMENT, {
         uColor: { value: lit }, uHalf: { value: half * 1.2 }, uSpeed: { value: 2.5 + end.water }, uPoolY: { value: CHAMBER.z },
       }, { vertexColors: false });
       this.materials.push(mat);
@@ -499,7 +614,7 @@ export class PipesWater {
       this.falls.push({ pipe, index, mesh, mouthZ, spot: { x: foot.x, y: foot.y, width: half * 2, on: true } });
     });
 
-    // --- The chamber's pool ---
+    // --- The chamber's pool, with a pale stone floor to see through to ---
     const c = CHAMBER, cw = c.maxX - c.minX, cd = c.maxY - c.minY;
     const geo = new THREE.PlaneGeometry(cw, cd, level.chamberWaves.nx, level.chamberWaves.ny).rotateX(-Math.PI / 2);
     const count = geo.getAttribute("position").count;
@@ -520,7 +635,7 @@ export class PipesWater {
     geo.setAttribute("aDrain", new THREE.BufferAttribute(drain, 2));
     geo.setAttribute("aHeight", new THREE.BufferAttribute(new Float32Array(count), 1));
     geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
-    this.poolMat = waterMaterial(look, POOL_VERTEX, POOL_FRAGMENT, {
+    this.poolMat = waterMaterial(POOL_VERTEX, POOL_FRAGMENT, {
       uDrain: { value: 1 },
       uOffset: { value: new THREE.Vector2(cx, cy) },
       uBounds: { value: new THREE.Vector4(c.minX, c.maxX, c.minY, c.maxY) },
@@ -534,17 +649,64 @@ export class PipesWater {
     this.pool = new THREE.Mesh(geo, this.poolMat);
     this.pool.position.copy(b(cx, cy, c.z));
     scene.add(this.pool);
-    if (look === "glassy") {
-      // Clear water needs something to see through to: a pale stone floor under the pool, lit by the water's glow
-      const floor = new THREE.Mesh(new THREE.PlaneGeometry(cw, cd, 24, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ vertexColors: true }));
-      floor.position.copy(b(cx, cy, c.z - 0.9));
-      bake(floor, "#B9B2A0", lights, () => 1);
-      scene.add(floor);
-    }
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(cw, cd, 24, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ vertexColors: true }));
+    floor.position.copy(b(cx, cy, c.z - 0.9));
+    bake(floor, "#B9B2A0", lights, () => 1);
+    scene.add(floor);
+
+    // --- Live ripples, as in the bath ---
+    if (opts.ripples && canRenderHalfFloat(renderer)) {
+      this.chamberRipples = new RippleLayer(renderer, CHAMBER, opts.sync);
+      this.chamberRipples.attach(this.poolMat, new THREE.Vector2(0.45, 0.9).normalize()); // lit from the far wall, towards the camera
+      // One simulation sized for the longest pipe; a shorter one uses its start (the rest is never drawn)
+      const longest = Math.max(...level.pipes.map((p) => p.length));
+      const rows = Math.ceil(longest / FLOW.rippleCell);
+      const data = new Uint16Array(rows * 4);
+      const tex = new THREE.DataTexture(data, 1, rows, THREE.RGBAFormat, THREE.HalfFloatType);
+      tex.minFilter = tex.magFilter = THREE.LinearFilter;
+      this.advect = { tex, data };
+      this.pipeRipples = new RippleLayer(renderer, { minX: -halfWidth, maxX: halfWidth, minY: 0, maxY: longest }, opts.sync, tex);
+    } else if (opts.ripples) console.warn("Pipes ripples are off: this browser can't render to half-float textures.");
+
+    // --- Soap foam and bubbles, as in the bath (?foam=mix) ---
+    const fall0 = this.falls[0]?.spot;
+    this.chamberFoam = new Foam(CHAMBER, 11, fall0, FLOW.chamberFoam, foamOptions("mix"));
+    this.chamberFoamView = makeFoamView("mix", {
+      scene, renderer, b, foam: this.chamberFoam, z: CHAMBER.z,
+      rise: (x, y) => level.flood + level.chamberWaves.heightAt(x, y),
+    });
+    this.pipeFoam = this.makePipeFoam(0);
+    this.pipeFoamFor = 0;
+    // The pipe's foam lives on its water laid flat (x across, y along); drawn back onto the curved sheet
+    this.pipeFoamCtx = { scene, renderer, b: (x: number, y: number, z: number) => this.onSheet(this.pipeFoamFor, x, y, z), foam: this.pipeFoam, z: 0 } as { foam: Foam };
+    this.pipeFoamView = makeFoamView("mix", this.pipeFoamCtx as Parameters<typeof makeFoamView>[1]);
+  }
+
+  /** Foam for a pipe, spread along it: x across the middle of its water, y along. */
+  private makePipeFoam(index: number) {
+    const pipe = this.level.pipes[index], w = this.halfWidth * 0.55;
+    const count = Math.min(FLOW.pipeFoamMax, Math.round(pipe.length * FLOW.pipeFoam));
+    return new Foam({ minX: -w, maxX: w, minY: 0, maxY: pipe.length }, 13 + index, undefined, count, foamOptions("mix"));
+  }
+
+  /** A point on pipe `index`'s water (x across from the sheet's centre, y along), `z` above the surface, in three.js space. */
+  private onSheet(index: number, x: number, y: number, z: number) {
+    const w = this.sheets[index], n = w.rows;
+    const f = w.frames[THREE.MathUtils.clamp(Math.round(y / FLOW.rowEvery), 0, n - 1)];
+    const p = w.pipe.at(y);
+    const rad = PIPES.radius - PIPES.depth - this.level.levelAt(index, y) + 0.05 - z;
+    const a = f.bank + x / (PIPES.radius - PIPES.depth);
+    const ca = Math.cos(a), sa = Math.sin(a);
+    return this.b(p.pos.x + rad * (-ca * p.up.x + sa * p.right.x), p.pos.y + rad * (-ca * p.up.y + sa * p.right.y), p.pos.z + rad * (-ca * p.up.z + sa * p.right.z));
   }
 
   /** Where the falls land now, and whether each is pouring (a fall under the flood is drowned). */
   fallSpots(): FallSpot[] { return this.falls.map((f) => f.spot); }
+
+  /** Are the live ripples running? (Off with ?water=flat, or where the GPU can't run them.) */
+  get ripples() { return !!this.chamberRipples; }
+  /** Tallest ripple (simulation units) on the chamber's water and on the current pipe's: slow, for tests. */
+  ripplePeak() { return { chamber: this.chamberRipples?.peak() ?? 0, pipe: this.pipeRipples?.peak() ?? 0 }; }
 
   update(dt: number) {
     const level = this.level;
@@ -564,12 +726,98 @@ export class PipesWater {
     this.poolMat.uniforms.uDrain.value = level.sock.plugged ? 0 : 1;
     this.pool.position.y = poolZ;
     this.layPool();
+    this.stepDuckWater(dt);
+  }
+
+  /** The duck on the water: its pushes on the ripples, the foam it shoves aside, and its bob on the ripples. */
+  private stepDuckWater(dt: number) {
+    const level = this.level;
+    const inPipe = level.mode === "pipe", inChamber = level.mode === "chamber";
+    const squeak = level.squeak > this.last.squeak + 1e-6;
+    // Landing on the water (from the plughole or the spout) is a splash
+    const landed = (inPipe || inChamber) && (this.last.mode === "fall" || this.last.mode === "air");
+    if (dt > 0) { this.last.squeak = level.squeak; this.last.mode = level.mode; }
+
+    // In a pipe: the duck's place and motion on its water laid flat, relative to the drifting surface
+    let pipeDuck: WaterInput | null = null, foamDuck: { x: number; y: number; vx: number; vy: number } | undefined;
+    if (inPipe) {
+      const sheet = this.sheets[level.pipe];
+      const f = sheet.frames[THREE.MathUtils.clamp(Math.round(level.s / FLOW.rowEvery), 0, sheet.rows - 1)];
+      const x = acrossAt(level.angle, f.bank);
+      const across = level.angleVel * (PIPES.radius - PIPES.depth);
+      const along = level.v - FLOW.trailDrift * level.waterAt(level.pipe, level.s);
+      const heading = Math.atan2(level.facing, across / Math.max(1, Math.abs(level.v)));
+      pipeDuck = {
+        pos: new THREE.Vector2(x, level.s), vel: new THREE.Vector2(across, along), heading, heaveVel: this.float.heaveVel,
+        bump: landed ? 1 : 0, squeak, runUp: level.surfing ? 1 : 0,
+      };
+      foamDuck = { x, y: level.s, vx: across, vy: level.v };
+    }
+    let chamberDuck: WaterInput | null = null;
+    const sim = level.chamberSim;
+    if (inChamber) {
+      const bump = sim.bump > this.last.bump + 1e-6 ? sim.bump : landed ? 1 : 0;
+      chamberDuck = {
+        pos: sim.pos, vel: sim.vel.clone().sub(sim.flow), heading: sim.heading, heaveVel: this.float.heaveVel,
+        bump, squeak, runUp: Math.max(sim.runUp, sim.surfing ? 1 : 0),
+      };
+    }
+    if (dt > 0) this.last.bump = sim.bump;
+    // The spout's fall pounds the pool like the bath's tap
+    const fall = this.falls[0];
+    const tap = fall?.spot.on ? { x: fall.spot.x, y: fall.spot.y, level: 0.8, t: this.time } : undefined;
+    this.chamberRipples?.step(dt, chamberDuck ? { ...chamberDuck, tap } : tap ? { pos: new THREE.Vector2(-99, -99), vel: new THREE.Vector2(), heading: 0, heaveVel: 0, bump: 0, squeak: false, tap } : null);
+
+    // The pipes' ripples follow the duck from pipe to pipe, carried downstream with the water
+    if (this.pipeRipples && this.advect && inPipe && level.pipe !== this.ripplePipe) {
+      this.ripplePipe = level.pipe;
+      this.pipeRipples.clear();
+      const pipe = level.pipes[level.pipe], rows = this.advect.data.length / 4, len = this.pipeRipples.box.maxY;
+      for (let r = 0; r < rows; r++) {
+        const s = ((r + 0.5) / rows) * len;
+        const v = s <= pipe.length ? FLOW.trailDrift * pipe.at(s).water : 0;
+        this.advect.data[r * 4] = THREE.DataUtils.toHalfFloat(v / WATER.stepsPerSecond / len);
+      }
+      this.advect.tex.needsUpdate = true;
+      this.sheets.forEach((w, i) => { if (i === level.pipe) this.pipeRipples!.attach(w.mesh.material as THREE.ShaderMaterial, new THREE.Vector2(0.3, -1).normalize()); else (w.mesh.material as THREE.ShaderMaterial).uniforms.uRipOn.value = 0; });
+    }
+    if (this.pipeRipples && this.ripplePipe >= 0) this.pipeRipples.step(dt, pipeDuck);
+    // Keep the drawn textures current (the simulation ping-pongs between two)
+    if (this.chamberRipples) this.poolMat.uniforms.uRip.value = this.chamberRipples.sim.texture;
+    if (this.pipeRipples && this.ripplePipe >= 0) (this.sheets[this.ripplePipe].mesh.material as THREE.ShaderMaterial).uniforms.uRip.value = this.pipeRipples.sim.texture;
+
+    // Soap foam: the chamber's drifts with the pool, the pipe's with its water; the duck shoves it aside
+    const drain = !level.sock.plugged, spots = this.fallSpots(), out = new THREE.Vector2();
+    this.chamberFoam.step(dt, inChamber ? { x: sim.pos.x, y: sim.pos.y, vx: sim.vel.x, vy: sim.vel.y } : undefined, (x, y) => {
+      poolFlow(x, y, spots, drain, out);
+      const w = level.chamberWaves.flowAt(x, y);
+      return { flowX: out.x * 0.7 + w.flowX, flowY: out.y * 0.7 + w.flowY };
+    });
+    this.chamberFoamView.update();
+    if (inPipe && level.pipe !== this.pipeFoamFor) {
+      this.pipeFoamFor = level.pipe;
+      this.pipeFoam = this.pipeFoamCtx.foam = this.makePipeFoam(level.pipe);
+    }
+    const fp = level.pipes[this.pipeFoamFor];
+    this.pipeFoam.step(dt, inPipe ? foamDuck : undefined, (_x, y) => ({ flowX: 0, flowY: FLOW.foamDrift * level.waterAt(this.pipeFoamFor, Math.min(fp.length, Math.max(0, y))) }));
+    // Foam that reaches the end of the pipe comes round again from upstream, so there's always some about
+    for (const p of this.pipeFoam.puffs) {
+      if (p.y > fp.length - 0.6) { p.y = 0.3 + 2 * Math.random(); p.vy = 0; p.shown = 0.01; }
+    }
+    this.pipeFoamView.update();
+
+    // The duck bobs and tips on the ripples under it
+    const layer = inPipe ? this.pipeRipples : inChamber ? this.chamberRipples : undefined;
+    const duck = inPipe ? pipeDuck : chamberDuck;
+    if (duck) {
+      this.float.ride({ height: 0, slopeX: 0, slopeY: 0 }, duck.heading, layer?.hull ?? HULL_CALM);
+      this.float.update(dt, duck.vel, duck.heading, inChamber ? sim.bump : landed ? 1 : 0, level.squeak, inChamber ? sim.isStill : false);
+    }
   }
 
   /** Lay each pipe's water sheet: lifted where surges are, banked round bends, foamy on surge fronts, still where flooded. */
   private laySheets() {
     const level = this.level, n = FLOW.across, spread = THREE.MathUtils.degToRad(FLOW.sheet);
-    const inPipe = level.mode === "pipe";
     for (const w of this.sheets) {
       const pos = w.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
       const row = w.mesh.geometry.getAttribute("aRow") as THREE.BufferAttribute;
@@ -589,12 +837,6 @@ export class PipesWater {
       }
       pos.needsUpdate = true;
       row.needsUpdate = true;
-      // The foam ring round the duck, on the sheet it's riding (across measured from the sheet's banked centre)
-      const duck = (w.mesh.material as THREE.ShaderMaterial).uniforms.uDuck.value as THREE.Vector3;
-      if (inPipe && level.pipe === w.index) {
-        const f = w.frames[Math.min(w.rows - 1, Math.round(level.s / FLOW.rowEvery))];
-        duck.set((PIPES.radius - PIPES.depth) * (THREE.MathUtils.degToRad(level.angle) - f.bank), level.s, 1);
-      } else duck.z = 0;
     }
   }
 

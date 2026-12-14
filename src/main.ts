@@ -96,7 +96,7 @@ if (view === "poses") {
 } else if (view === "walks") {
   camera = setupWalks();
 } else if (view === "pipes") {
-  const p = setupPipes(scene, b, params);
+  const p = setupPipes(scene, renderer, b, params);
   pipes = p.hooks;
   update = p.update;
   camera = p.camera;
@@ -574,6 +574,7 @@ if (params.has("test")) {
       cutWalls() { return pipes?.cutWalls() ?? []; },
       /** The water's look (?flow=), its clock (s), and where the falls into the chamber land. */
       water() { return pipes?.water() ?? null; },
+      ripplePeak() { return pipes?.ripplePeak() ?? null; },
     },
     bounds: TUB_WATER,
     /** Screen-up direction in Blender xy, and the gap kept from the tub sides. */
