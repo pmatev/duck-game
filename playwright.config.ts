@@ -23,7 +23,9 @@ export default defineConfig({
     launchOptions: { args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
   },
   webServer: {
-    command: `npx vite --port ${PORT} --strictPort`,
+    // PLAYTEST_SERVE_BUILD=1 (the CI play job, right after `npm run build`) serves the built bundle,
+    // which loads faster per test than the dev server's unbundled modules. Otherwise the dev server.
+    command: process.env.PLAYTEST_SERVE_BUILD === "1" ? `npx vite preview --port ${PORT} --strictPort` : `npx vite --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !process.env.CI,
   },

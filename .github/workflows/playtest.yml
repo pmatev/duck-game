@@ -30,6 +30,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Play the game
         run: npm run test:play
+        env:
+          PLAYTEST_SERVE_BUILD: "1" # serve the build from the step above: faster page loads than the dev server
       - name: Upload report
         if: failure()
         uses: actions/upload-artifact@v4
