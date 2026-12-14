@@ -2,6 +2,8 @@
 
 A scheduled Claude run keeps the merge gate (`checks` + `play`) fast as the game grows. It looks for redundant or slow tests and wasted CI steps, and ships fixes as small PRs. Most of them merge without Peter.
 
+The play tests run as 3 groups of spec files side by side (`play (1/3)` .. `play (3/3)`, balanced by file duration in `GROUPS` in `playwright.config.ts`; rebalance there when one shard gets much slower), and the required `play` job passes only when all of them pass. `ci-speed.mjs` times `play` from the first shard's start to the end of `play`, and also prints the median of the last 5 commits, since the window median lags when the test set grows fast.
+
 Baseline when this started (`main`, 12 December 2026): gate median **2m 16s**. `checks` 12 s, `play` 2m 16s, of which the play tests themselves take 1m 43s (36 tests, 4 workers) and installing the browser takes 19 s.
 
 ## Each run

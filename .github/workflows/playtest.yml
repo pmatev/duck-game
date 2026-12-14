@@ -14,11 +14,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Every PR and push: all play tests, no video. This is the check that should block merging.
-  play:
+  # Every PR and push: all play tests, no video, split across 3 runners that run side by side.
+  play-shard:
     if: github.event_name != 'schedule' && github.event.action != 'labeled'
+    name: play (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,14 +36,24 @@ jobs:
       - name: Play the game
         run: npm run test:play
         env:
+          PLAYTEST_GROUP: ${{ matrix.shard }} # which spec files: see GROUPS in playwright.config.ts
           PLAYTEST_SERVE_BUILD: "1" # serve the build from the step above: faster page loads than the dev server
       - name: Upload report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playtest-report
+          name: playtest-report-${{ matrix.shard }}
           path: playtest-output/
           retention-days: 7
+
+  # The required check: passes only when every shard passed (a skipped or cancelled shard fails it).
+  play:
+    if: always() && github.event_name != 'schedule' && github.event.action != 'labeled'
+    needs: play-shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: test "${{ needs.play-shard.result }}" = "success"
 
   # Videos: nightly on main, on demand, or on a PR with the "videos" label. Never blocks merging.
   videos:

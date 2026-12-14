@@ -2,8 +2,23 @@ import { defineConfig } from "@playwright/test";
 
 const PORT = 5174;
 
+/**
+ * CI splits the play tests into 3 groups of spec files that run on separate runners
+ * (PLAYTEST_GROUP=1..3), balanced by how long each file takes. Group 3 takes every file not listed,
+ * so a new spec file always runs somewhere. The showcase clips render heavily, so they are kept away
+ * from waves.spec.ts, whose frame timer test measures real time.
+ */
+const GROUPS: Record<string, string[]> = {
+  "1": ["pipes", "pipesLight", "edges", "harness"],
+  "2": ["showcase", "npcs", "water", "float", "tap"],
+};
+const group = process.env.PLAYTEST_GROUP;
+const specs = (names: string[]) => names.map((n) => `**/${n}.spec.ts`);
+const grouping = !group ? {} : GROUPS[group] ? { testMatch: specs(GROUPS[group]) } : { testIgnore: specs(Object.values(GROUPS).flat()) };
+
 export default defineConfig({
   testDir: "tests/play",
+  ...grouping,
   outputDir: "playtest-output/test-results",
   snapshotPathTemplate: "tests/play/__screenshots__/{arg}{ext}",
   // Recording video is slow on machines without a GPU (GitHub runners), so allow more time for it
