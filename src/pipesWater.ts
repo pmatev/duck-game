@@ -20,7 +20,7 @@
  * functions, so unit tests can check it. Positions are Blender xy unless named otherwise.
  */
 import * as THREE from "three";
-import { CHAMBER, OUTFALL, PIPES, type Pipe, type PipesLevel, type Surge } from "./pipes";
+import { CHAMBER, OUTFALL, PIPES, radiusOf, type Pipe, type PipesLevel, type Surge } from "./pipes";
 import { Float } from "./float";
 import { Foam } from "./foam";
 import { foamOptions, makeFoamView, type FoamView } from "./foamView";
@@ -138,10 +138,15 @@ export function poolFlow(x: number, y: number, falls: readonly FallSpot[], drain
   return out;
 }
 
+/** How far the water's surface lies from a pipe's centre line (units): its radius less the water's depth. */
+export function waterRadius(pipe: Pipe) { return radiusOf(pipe.spec) - PIPES.depth; }
+/** Half the width of a pipe's water sheet, measured round the wall (units). */
+export function sheetHalf(pipe: Pipe) { return waterRadius(pipe) * THREE.MathUtils.degToRad(FLOW.sheet); }
+
 /** Where water leaving a pipe's end goes: a fall's centre line (Blender xyz), from the water's surface at the mouth down to `toZ`. */
 export function fallPath(pipe: Pipe, toZ: number, rows = FLOW.fallRows): THREE.Vector3[] {
   const end = pipe.samples[pipe.samples.length - 1];
-  const start = end.pos.clone().addScaledVector(end.up, -(PIPES.radius - PIPES.depth));
+  const start = end.pos.clone().addScaledVector(end.up, -waterRadius(pipe));
   const v = end.tangent.clone().multiplyScalar(end.water);
   const g = PIPES.jumpGravity; // the duck's gravity, so water and duck arc alike
   // Time to fall from the mouth to toZ: start.z + v.z t - g t²/2 = toZ
@@ -490,8 +495,8 @@ interface Sheet { pipe: Pipe; index: number; mesh: THREE.Mesh; rows: number; fra
 interface Fall { pipe: Pipe; index: number; mesh: THREE.Mesh; spot: FallSpot; mouthZ: number }
 
 /** Where on a sheet (across from its banked centre, units) a point round the pipe sits, `angle` degrees from the bottom. */
-export function acrossAt(angle: number, bankRad: number) {
-  return (PIPES.radius - PIPES.depth) * (THREE.MathUtils.degToRad(angle) - bankRad);
+export function acrossAt(angle: number, bankRad: number, rad = PIPES.radius - PIPES.depth) {
+  return rad * (THREE.MathUtils.degToRad(angle) - bankRad);
 }
 
 /** Options: `ripples` runs the live ripple simulations (off for most play tests, like the bath); `sync` reads them back at once (test mode). */
@@ -509,7 +514,6 @@ export class PipesWater {
   private readonly materials: THREE.ShaderMaterial[] = [];
   private readonly poolMat: THREE.ShaderMaterial;
   private poolVersion = -1;
-  private readonly halfWidth = (PIPES.radius - PIPES.depth) * THREE.MathUtils.degToRad(FLOW.sheet);
   /** Live ripples: the chamber's, and the pipes' (one simulation, for the pipe the duck is in). */
   private readonly chamberRipples?: RippleLayer;
   private readonly pipeRipples?: RippleLayer;
@@ -527,10 +531,9 @@ export class PipesWater {
 
   constructor(private readonly level: PipesLevel, scene: THREE.Scene, renderer: THREE.WebGLRenderer, private readonly b: ToThree, lights: BakedLight[], opts: PipesWaterOptions) {
     const water = new THREE.Color(GLOW.water);
-    const halfWidth = this.halfWidth;
-
     // --- The sheets down each pipe ---
     level.pipes.forEach((pipe, index) => {
+      const halfWidth = sheetHalf(pipe), wr = waterRadius(pipe);
       const rows = Math.ceil(pipe.length / FLOW.rowEvery) + 1, n = FLOW.across;
       const frames: Sheet["frames"] = [];
       const speeds: number[] = [];
@@ -548,7 +551,7 @@ export class PipesWater {
       const up = new THREE.Vector3(), col = new THREE.Color();
       for (let r = 0; r < rows; r++) {
         const p = pipe.at(frames[r].s);
-        const at = p.pos.clone().addScaledVector(p.up, -PIPES.radius + PIPES.depth);
+        const at = p.pos.clone().addScaledVector(p.up, -wr);
         litWater(lightAt(b(at.x, at.y, at.z), up.set(p.up.x, p.up.z, -p.up.y), 1, lights, col), water, col);
         for (let c = 0; c < n; c++) {
           const i = r * n + c;
@@ -579,10 +582,10 @@ export class PipesWater {
     level.pipes.forEach((pipe, index) => {
       if (pipe.spec.next !== "chamber") return;
       const end = pipe.samples[pipe.samples.length - 1];
-      const mouthZ = end.pos.z - (PIPES.radius - PIPES.depth);
+      const mouthZ = end.pos.z - waterRadius(pipe);
       if (mouthZ - CHAMBER.z < FLOW.fallMinDrop) return;
       const path = fallPath(pipe, CHAMBER.z - 0.3);
-      const half = halfWidth * 0.6, n = 5, rows = path.length;
+      const half = sheetHalf(pipe) * 0.6, n = 5, rows = path.length;
       const side = end.right.clone();
       const geo = new THREE.BufferGeometry();
       const pos = new Float32Array(rows * n * 3), fall = new Float32Array(rows * n * 2);
@@ -665,7 +668,9 @@ export class PipesWater {
       const tex = new THREE.DataTexture(data, 1, rows, THREE.RGBAFormat, THREE.HalfFloatType);
       tex.minFilter = tex.magFilter = THREE.LinearFilter;
       this.advect = { tex, data };
-      this.pipeRipples = new RippleLayer(renderer, { minX: -halfWidth, maxX: halfWidth, minY: 0, maxY: longest }, opts.sync, tex);
+      // Wide enough for the widest pipe's water; a narrower pipe uses the middle of it
+      const widest = Math.max(...level.pipes.map(sheetHalf));
+      this.pipeRipples = new RippleLayer(renderer, { minX: -widest, maxX: widest, minY: 0, maxY: longest }, opts.sync, tex);
     } else if (opts.ripples) console.warn("Pipes ripples are off: this browser can't render to half-float textures.");
 
     // --- Soap foam and bubbles, as in the bath (?foam=mix) ---
@@ -684,7 +689,7 @@ export class PipesWater {
 
   /** Foam for a pipe, spread along it: x across the middle of its water, y along. */
   private makePipeFoam(index: number) {
-    const pipe = this.level.pipes[index], w = this.halfWidth * 0.55;
+    const pipe = this.level.pipes[index], w = sheetHalf(pipe) * 0.55;
     const count = Math.min(FLOW.pipeFoamMax, Math.round(pipe.length * FLOW.pipeFoam));
     return new Foam({ minX: -w, maxX: w, minY: 0, maxY: pipe.length }, 13 + index, undefined, count, foamOptions("mix"));
   }
@@ -694,8 +699,8 @@ export class PipesWater {
     const w = this.sheets[index], n = w.rows;
     const f = w.frames[THREE.MathUtils.clamp(Math.round(y / FLOW.rowEvery), 0, n - 1)];
     const p = w.pipe.at(y);
-    const rad = PIPES.radius - PIPES.depth - this.level.levelAt(index, y) + 0.05 - z;
-    const a = f.bank + x / (PIPES.radius - PIPES.depth);
+    const rad = waterRadius(w.pipe) - this.level.levelAt(index, y) + 0.05 - z;
+    const a = f.bank + x / waterRadius(w.pipe);
     const ca = Math.cos(a), sa = Math.sin(a);
     return this.b(p.pos.x + rad * (-ca * p.up.x + sa * p.right.x), p.pos.y + rad * (-ca * p.up.y + sa * p.right.y), p.pos.z + rad * (-ca * p.up.z + sa * p.right.z));
   }
@@ -749,8 +754,8 @@ export class PipesWater {
     if (inPipe) {
       const sheet = this.sheets[level.pipe];
       const f = sheet.frames[THREE.MathUtils.clamp(Math.round(level.s / FLOW.rowEvery), 0, sheet.rows - 1)];
-      const x = acrossAt(level.angle, f.bank);
-      const across = level.angleVel * (PIPES.radius - PIPES.depth);
+      const x = acrossAt(level.angle, f.bank, waterRadius(sheet.pipe));
+      const across = level.angleVel * waterRadius(sheet.pipe);
       const along = level.v - FLOW.trailDrift * level.waterAt(level.pipe, level.s);
       const heading = Math.atan2(level.facing, across / Math.max(1, Math.abs(level.v)));
       pipeDuck = {
@@ -829,7 +834,7 @@ export class PipesWater {
       const row = w.mesh.geometry.getAttribute("aRow") as THREE.BufferAttribute;
       for (let r = 0; r < w.rows; r++) {
         const f = w.frames[r];
-        const rad = PIPES.radius - PIPES.depth - level.levelAt(w.index, f.s) + 0.05;
+        const rad = waterRadius(w.pipe) - level.levelAt(w.index, f.s) + 0.05;
         for (let c = 0; c < n; c++) {
           const a = f.bank - spread + (2 * spread * c) / (n - 1);
           const ca = Math.cos(a), sa = Math.sin(a);

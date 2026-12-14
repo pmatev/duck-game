@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { CHAMBER, DAMS, LEDGE, LOST, OUTFALL, PIPES, PIPE_SPECS, PipesLevel, KITCHEN, SOCK_START, WASHER, surgeShape } from "../../src/pipes";
+import { CHAMBER, DAMS, GRATE, GUTTER, LEDGE, LOST, OUTFALL, PIPES, PIPE_SPECS, PipesLevel, KITCHEN, SOCK_START, WASHER, radiusOf, surgeShape } from "../../src/pipes";
 import { EDGE_PAD } from "../../src/sim";
 
 const FORWARD = new THREE.Vector2(-7.2, 8.7);
@@ -26,7 +26,7 @@ describe("pipes: water", () => {
 
   it("every bend is wider than the pipe, so no tube folds through itself", () => {
     const l = new PipesLevel(FORWARD);
-    for (const p of l.pipes) for (const s of p.samples) expect(Math.abs(s.bend), p.spec.name).toBeLessThan(1 / (PIPES.radius * 1.05));
+    for (const p of l.pipes) for (const s of p.samples) expect(Math.abs(s.bend), p.spec.name).toBeLessThan(1 / (radiusOf(p.spec) * 1.05));
   });
 
   it("carries a duck that isn't paddling", () => {
@@ -455,6 +455,96 @@ describe("pipes: the kitchen pipe", () => {
   });
 });
 
+describe("pipes: the gutter pipe", () => {
+  /** Paddle south on the chamber's water into the gutter, then up the pipe until the duck has peeked out. */
+  function climb(x: PipesLevel) {
+    if (x.mode === "chamber" && !x.gutterReached) stickToward(x, 0, -1);
+    else { x.setStick(0, 0); if (!x.gutterReached) x.keys.add("ArrowUp"); else x.keys.clear(); }
+  }
+
+  it("is a snug downpipe whose trickle is slow enough to paddle up", () => {
+    const l = new PipesLevel(FORWARD);
+    const g = l.pipes[l.pipeIndex("gutter")];
+    expect(radiusOf(g.spec)).toBeLessThan(PIPES.radius);
+    for (const q of g.samples) expect(q.water).toBeLessThan(PIPES.paddleTop - 0.4);
+    // Its mouth tucks in under the high ledge, at water level
+    const mouth = g.samples.at(-1)!.pos;
+    expect(mouth.z + radiusOf(g.spec)).toBeLessThan(LEDGE.z);
+    expect(mouth.z - radiusOf(g.spec) + PIPES.depth).toBeCloseTo(CHAMBER.z, 2);
+    // Its top end is under the garden's drain grate
+    expect(Math.hypot(g.samples[0].pos.x - GRATE.x, g.samples[0].pos.y - GRATE.y)).toBeLessThan(0.1);
+    expect(g.samples[0].pos.z + radiusOf(g.spec)).toBeLessThan(GRATE.z);
+  });
+
+  it("is shut while its sock is in", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", GUTTER.x, CHAMBER.minY + 2);
+    const s = run(l, 2, (x) => stickToward(x, 0, -1));
+    expect(s.mode).toBe("chamber");
+  });
+
+  it("with the sock out, the duck paddles up to the drain grate, peeks out, and surfs a shower back into the chamber", () => {
+    const l = new PipesLevel(FORWARD);
+    l.popDam("gutter");
+    l.place("chamber", GUTTER.x, CHAMBER.minY + 2);
+    let inGutter = false, peekedAt = -1, rodeDown = false, rose = 0, waveOut = 0;
+    const s = run(l, 20, (x) => {
+      climb(x);
+      const st = x.state();
+      inGutter ||= st.pipe === "gutter" && st.mode === "pipe";
+      if (st.peeking && peekedAt < 0) peekedAt = x.t;
+      if (st.peeking) rose = Math.max(rose, st.z);
+      rodeDown ||= x.gutterReached && st.surfing && st.pipe === "gutter" && st.facing === 1;
+      if (x.gutterReached && st.mode === "chamber") waveOut = Math.max(waveOut, st.chamberPeak);
+    });
+    expect(inGutter, "paddled into the gutter").toBe(true);
+    expect(peekedAt, "reached the grate").toBeGreaterThan(0);
+    expect(peekedAt, "a climb of under 12 s").toBeLessThan(12);
+    expect(l.gutterReached).toBe(true);
+    expect(rose, "head up through the grate").toBeGreaterThan(GRATE.z - 0.7);
+    expect(rodeDown, "surfed the shower down").toBe(true);
+    expect(s.mode).toBe("chamber");
+    expect(waveOut, "the shower rolls into the chamber as a wave").toBeGreaterThan(0.3);
+    expect(l.goals().find((g) => g.name === "gutter")!.done).toBe(true);
+  });
+
+  it("its sock stays out while the duck is up the gutter, so the duck and the shower come out through an open mouth", () => {
+    const l = new PipesLevel(FORWARD);
+    l.popDam("gutter");
+    l.place("chamber", GUTTER.x, CHAMBER.minY + 2);
+    let shutWhileIn = false;
+    run(l, 20, (x) => {
+      climb(x);
+      if (x.mode !== "chamber" && x.mode !== "ledge" && !x.dams.find((d) => d.name === "gutter")!.popped) shutWhileIn = true;
+    });
+    expect(l.gutterReached).toBe(true);
+    expect(shutWhileIn).toBe(false);
+    // ...and goes back in once the duck is out and the shower has gone
+    run(l, PIPES.damRefill + 1);
+    expect(l.dams.find((d) => d.name === "gutter")!.popped).toBe(false);
+  });
+
+  it("can't be entered while the flood has risen over its mouth", () => {
+    const l = new PipesLevel(FORWARD);
+    l.plugOutfall();
+    run(l, PIPES.floodTop / PIPES.fillRate + 1);
+    l.popDam("gutter");
+    l.place("chamber", GUTTER.x, CHAMBER.minY + 2);
+    const s = run(l, 2, (x) => stickToward(x, 0, -1));
+    expect(s.mode).toBe("chamber");
+  });
+
+  it("echo squeak glows its mouth until the duck has peeked out", () => {
+    const l = new PipesLevel(FORWARD);
+    l.place("chamber", 33, 0);
+    l.squeakAloud();
+    expect(l.state().echo).toContain("gutter");
+    l.gutterReached = true;
+    l.squeakAloud();
+    expect(l.state().echo).not.toContain("gutter");
+  });
+});
+
 describe("pipes: echo squeak", () => {
   it("a squeak in the chamber makes the pipes that lead somewhere new glow, for a moment", () => {
     const l = new PipesLevel(FORWARD);
@@ -462,14 +552,14 @@ describe("pipes: echo squeak", () => {
     l.keyDown("Space");
     l.keyUp("Space");
     let s = run(l, 0.1);
-    expect(s.echo.sort()).toEqual(["kitchen", "outfall", "washer"]);
+    expect(s.echo.sort()).toEqual(["gutter", "kitchen", "outfall", "washer"]);
     s = run(l, PIPES.echoTime);
     expect(s.echo).toEqual([]);
     // Found places stop glowing
     l.washerReached = true;
     l.keyDown("Space");
     s = run(l, 0.1);
-    expect(s.echo.sort()).toEqual(["kitchen", "outfall"]);
+    expect(s.echo.sort()).toEqual(["gutter", "kitchen", "outfall"]);
   });
 
   it("doesn't echo from inside a pipe", () => {

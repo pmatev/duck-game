@@ -133,6 +133,18 @@ export const PIPES = {
   monsterUp: 11,
   monsterOn: 1.2,
   ledgeSettle: 0.6,
+  /**
+   * The gutter pipe, behind the gutter sock: a snug downpipe (gutterRadius) that climbs gently south to a drain
+   * grate in the garden. Its trickle is slow enough to paddle up. At the top the duck peeks out through the grate
+   * for gullyPeek seconds (lifted gullyRise units into the grate's shaft), then a rain shower (showerHeight) comes
+   * down the gutter and sweeps the duck onto it, surfing back down into the chamber, where it rolls out as a wave
+   * of showerWave.
+   */
+  gutterRadius: 0.85,
+  gullyPeek: 3,
+  gullyRise: 1.25,
+  showerHeight: 1,
+  showerWave: 0.8,
   /** Seconds out in the daylight before the ride starts again from the plughole. */
   daylight: 2,
 } as const;
@@ -152,7 +164,13 @@ export interface PipeSpec {
   kind: "plastic" | "iron" | "clay";
   /** Its lower end opens into the chamber, so when the chamber floods the water backs up it and lies still. */
   floods?: boolean;
+  /** Its own radius (units), if narrower than the storybook pipes', and its own extra speed per unit of slope. */
+  radius?: number;
+  slopeBoost?: number;
 }
+
+/** A pipe's radius (units). */
+export function radiusOf(spec: PipeSpec) { return spec.radius ?? PIPES.radius; }
 
 /** Where the plughole's shaft comes down into the bath's waste pipe (Blender xy), just past the pipe's capped upstream end. */
 export const PLUGHOLE = { x: 0, y: 0 };
@@ -179,6 +197,10 @@ export const LEDGE = { minX: 31.2, maxX: 34.8, minY: CHAMBER.minY, maxY: CHAMBER
 
 /** The kitchen pipe's mouth: behind the kitchen sock on the north wall, at water level. */
 export const KITCHEN = { x: 33, halfWidth: 1.1 };
+/** The gutter pipe's mouth, behind the gutter sock on the south wall under the high ledge (its centre at mouthZ). */
+export const GUTTER = { x: 33, halfWidth: 0.9, mouthZ: CHAMBER.z + PIPES.gutterRadius - PIPES.depth };
+/** The drain grate at the gutter's top, in the garden lawn (Blender xy, the lawn's height there). */
+export const GRATE = { x: 33.6, y: -14.2, z: 4.3 };
 
 /** The helix of the big drop: centre, radius, start and end height, turns (whole turns, so it ends heading east towards the chamber). */
 const HELIX = { cx: 18, cy: 6, r: 4, top: 22.5, bottom: 4, turns: 2 };
@@ -220,6 +242,11 @@ export const PIPE_SPECS: PipeSpec[] = [
       [KITCHEN.x, 7.6, 1.42], [KITCHEN.x, 6.3, 1.34], [KITCHEN.x, CHAMBER.maxY, 1.3]],
   },
   {
+    // From the drain grate in the garden, gently down and round under the house to its mouth behind the gutter sock
+    name: "gutter", kind: "iron", flow: 0.2, slopeBoost: 0.4, next: "chamber", floods: true, radius: PIPES.gutterRadius,
+    points: [[GRATE.x, GRATE.y, 3.05], [GRATE.x, -13, 2.95], [34.6, -10.8, 2.3], [34.4, -8.4, 1.5], [33.3, -6.4, GUTTER.mouthZ + 0.08], [GUTTER.x, CHAMBER.minY, GUTTER.mouthZ]],
+  },
+  {
     // From the washing machine down to its mouth high in the chamber's north wall; only reachable when the chamber floods
     name: "washer", kind: "plastic", flow: 0.3, next: "chamber", floods: true,
     points: [[WASHER.x, 13, WASHER.mouthZ + 0.35], [WASHER.x, 10, WASHER.mouthZ + 0.2], [WASHER.x, 7.5, WASHER.mouthZ + 0.06], [WASHER.x, CHAMBER.maxY, WASHER.mouthZ]],
@@ -248,7 +275,7 @@ export class Pipe {
       if (right.lengthSq() < 1e-6) right.copy(prevRight); else right.normalize();
       prevRight = right;
       const up = new THREE.Vector3().crossVectors(right, tangent).normalize();
-      const water = Math.min(PIPES.maxWater, spec.flow + PIPES.slopeBoost * Math.max(0, -tangent.z));
+      const water = Math.min(PIPES.maxWater, spec.flow + (spec.slopeBoost ?? PIPES.slopeBoost) * Math.max(0, -tangent.z));
       this.samples.push({ pos, tangent, right, up, bend: 0, water });
     }
     for (let i = 0; i <= n; i++) {
@@ -307,6 +334,8 @@ export interface PipesState {
   monsterWave: boolean;
   /** The kitchen pipe: reached the sink, riding a burp up, peeking out of the sink; and which mouths glow after an echo squeak. */
   kitchenReached: boolean;
+  /** Peeked out of the garden's drain grate. */
+  gutterReached: boolean;
   lifting: boolean;
   peeking: boolean;
   echo: string[];
@@ -351,6 +380,8 @@ export class PipesLevel {
   lift = 0;
   peek = 0;
   kitchenReached = false;
+  /** Peeked out of the garden's drain grate at the top of the gutter pipe. */
+  gutterReached = false;
   /** Stacked a monster wave (thrown onto the ledge by it), and how long the duck has sat on the ledge. */
   monsterWave = false;
   ledgeFor = 0;
@@ -405,7 +436,7 @@ export class PipesLevel {
   squeakAloud() {
     this.squeakNow();
     if (this.mode !== "chamber") return;
-    const fresh: [string, boolean][] = [["kitchen", !this.kitchenReached], ["washer", !this.washerReached], ["outfall", this.exits === 0]];
+    const fresh: [string, boolean][] = [["kitchen", !this.kitchenReached], ["washer", !this.washerReached], ["gutter", !this.gutterReached], ["outfall", this.exits === 0]];
     this.echo = { age: 0, glowing: fresh.filter(([, f]) => f).map(([n]) => n) };
   }
 
@@ -423,11 +454,14 @@ export class PipesLevel {
     let h = 0;
     if (this.pipes[p].spec.floods && this.flood > 0) {
       // Backed up from the flooded chamber: level with the chamber's water, up to the pipe's crown
-      const rest = this.pipes[p].at(s).pos.z - (PIPES.radius - PIPES.depth);
-      h = clamp(CHAMBER.z + this.flood - rest, 0, PIPES.radius - PIPES.depth);
+      const r = radiusOf(this.pipes[p].spec);
+      const rest = this.pipes[p].at(s).pos.z - (r - PIPES.depth);
+      h = clamp(CHAMBER.z + this.flood - rest, 0, r - PIPES.depth);
     }
     for (const g of this.surges) if (g.pipe === p) h += g.height * surgeShape(g.front - s, g.length);
-    return h;
+    // (a narrow pipe's water never rises above its crown, less a little headroom for the duck)
+    const spec = this.pipes[p].spec;
+    return spec.radius === undefined ? h : Math.min(h, spec.radius - PIPES.depth - 0.1);
   }
 
   /** Water speed at `s` along pipe `p` (units/s): the pipe's own flow plus the surges' push. */
@@ -445,7 +479,7 @@ export class PipesLevel {
   flooded(p: number, s: number) {
     const pipe = this.pipes[p];
     if (!pipe.spec.floods || this.flood <= 0) return false;
-    return pipe.at(s).pos.z - (PIPES.radius - PIPES.depth) <= CHAMBER.z + this.flood + 0.05;
+    return pipe.at(s).pos.z - (radiusOf(pipe.spec) - PIPES.depth) <= CHAMBER.z + this.flood + 0.05;
   }
 
   /** Start a surge at the top of a pipe (as when something upstairs empties). */
@@ -572,7 +606,8 @@ export class PipesLevel {
       if (next === "chamber") {
         const end = p.samples[p.samples.length - 1];
         const washer = p.spec.name === "washer";
-        this.chamberWaves.launch(end.pos.x, end.pos.y, Math.atan2(end.tangent.y, end.tangent.x), (washer ? PIPES.setWave : 0.5) * g.height);
+        const size = washer ? PIPES.setWave : p.spec.name === "gutter" ? PIPES.showerWave : 0.5;
+        this.chamberWaves.launch(end.pos.x, end.pos.y, Math.atan2(end.tangent.y, end.tangent.x), size * g.height);
         if (washer) this.set.waveAt = this.t;
         this.surges.splice(this.surges.indexOf(g), 1);
       } else if (next === "daylight") this.surges.splice(this.surges.indexOf(g), 1);
@@ -597,11 +632,14 @@ export class PipesLevel {
       if (this.s === 0) this.reachTop(pipe.spec.name);
       return;
     }
-    // Peeking out of the kitchen sink's plughole
+    // Peeking out of the kitchen sink's plughole, or the garden's drain grate
     if (this.peek > 0) {
       this.peek -= dt;
       this.v = 0;
-      if (this.peek <= 0) this.facing = 1;
+      if (this.peek <= 0) {
+        this.facing = 1;
+        if (pipe.spec.name === "gutter") this.shower();
+      }
       return;
     }
     const water = this.waterAt(this.pipe, this.s);
@@ -634,8 +672,9 @@ export class PipesLevel {
     // Steering beats bends (Peter's pick): steering against the throw cancels it, so either wall can be ridden anywhere
     if (input.x * throwOut < 0) throwOut *= 1 - Math.min(1, Math.abs(input.x));
     const a = THREE.MathUtils.degToRad(this.angle);
-    const acc = throwOut * Math.cos(a) - P.wallGravity * Math.sin(a) + input.x * this.facing * P.steer - P.wallDamp * this.angleVel * P.radius;
-    this.angleVel += (acc / P.radius) * dt;
+    const r = radiusOf(pipe.spec);
+    const acc = throwOut * Math.cos(a) - P.wallGravity * Math.sin(a) + input.x * this.facing * P.steer - P.wallDamp * this.angleVel * r;
+    this.angleVel += (acc / r) * dt;
     this.angle += THREE.MathUtils.radToDeg(this.angleVel * dt);
     if (Math.abs(this.angle) > P.maxAngle) { this.angle = Math.sign(this.angle) * P.maxAngle; this.angleVel = 0; }
     let ds = this.surfing ? 0 : this.v * dt;
@@ -670,6 +709,23 @@ export class PipesLevel {
       this.peek = PIPES.peekTime;
       this.facing = -1; // still looking up, out of the plughole
       this.squeakNow();
+    } else if (name === "gutter") {
+      if (!this.gutterReached) this.gutterReached = true;
+      this.peek = PIPES.gullyPeek;
+      this.facing = -1; // still looking out through the grate
+      this.squeakNow();
+    }
+  }
+
+  /** A rain shower comes down the gutter; a duck at the top (done peeking) is swept onto it and surfs it down. */
+  shower() {
+    // (starting just far enough down that the duck's seat behind its front is inside the pipe)
+    this.surge("gutter", PIPES.showerHeight, PIPES.surfSeat + 0.1);
+    const g = this.surges[this.surges.length - 1];
+    if (this.mode === "pipe" && this.current.spec.name === "gutter" && this.s < PIPES.surgeFace + 0.3) {
+      this.surfing = g;
+      this.facing = 1;
+      this.squeakNow();
     }
   }
 
@@ -681,7 +737,7 @@ export class PipesLevel {
       const end = pipe.samples[pipe.samples.length - 1];
       this.mode = "air";
       this.surfing = null;
-      this.air.pos.copy(end.pos).addScaledVector(end.up, -(PIPES.radius - PIPES.depth));
+      this.air.pos.copy(end.pos).addScaledVector(end.up, -(radiusOf(pipe.spec) - PIPES.depth));
       this.air.vel.copy(end.tangent).multiplyScalar(Math.max(this.v, PIPES.jumpSpeed));
       this.air.vel.z += PIPES.jumpHop;
     } else if (next === "daylight") {
@@ -763,17 +819,23 @@ export class PipesLevel {
       this.surfing = null;
       return;
     }
-    // Into the kitchen pipe: only while its sock is out, paddling into the north wall at its mouth
-    const kitchenDam = this.dams.find((d) => d.name === "kitchen")!;
+    // Into the kitchen or gutter pipe: only while its sock is out, paddling into the wall at its mouth
     // (not on the bump that knocked the sock out, which turns the duck round onto the wave instead)
-    if (kitchenDam.popped && kitchenDam.refill < PIPES.damRefill - 0.5 && sim.pos.y >= c.maxY - EDGE_PAD - 0.05 && Math.abs(sim.pos.x - KITCHEN.x) <= KITCHEN.halfWidth
-      && (sim.vel.y > 0.2 || (hit?.axis === "y" && hit.away === -1))) {
-      const kitchen = this.pipeIndex("kitchen");
+    for (const [name, x, halfWidth] of [["kitchen", KITCHEN.x, KITCHEN.halfWidth], ["gutter", GUTTER.x, GUTTER.halfWidth]] as const) {
+      const dam = this.dams.find((d) => d.name === name)!;
+      const wallY = dam.away < 0 ? c.maxY - EDGE_PAD - 0.05 : c.minY + EDGE_PAD + 0.05;
+      const atWall = dam.away < 0 ? sim.pos.y >= wallY : sim.pos.y <= wallY;
+      const into = -dam.away; // which way along y is into the wall
+      if (!dam.popped || dam.refill >= PIPES.damRefill - 0.5 || !atWall || Math.abs(sim.pos.x - x) > halfWidth) continue;
+      // (not while the flood has risen over its mouth: the duck floats above it)
+      const i = this.pipeIndex(name), mouth = this.pipes[i].samples.at(-1)!.pos;
+      if (CHAMBER.z + this.flood > mouth.z + radiusOf(this.pipes[i].spec) - PIPES.depth) continue;
+      if (!(sim.vel.y * into > 0.2 || (hit?.axis === "y" && hit.away === dam.away))) continue;
       this.mode = "pipe";
-      this.pipe = kitchen;
-      this.s = this.pipes[kitchen].length - 0.3;
+      this.pipe = i;
+      this.s = this.pipes[i].length - 0.3;
       this.facing = -1;
-      this.v = -Math.max(0.8, sim.vel.y);
+      this.v = -Math.max(0.8, sim.vel.y * into);
       this.angle = this.angleVel = 0;
       this.surfing = null;
       return;
@@ -807,7 +869,7 @@ export class PipesLevel {
   goals(): { name: string; label: string; done: boolean; count?: string }[] {
     const done: Record<string, boolean> = {
       uBend: this.passedUBend, bigDrop: this.rodeDrop, monster: this.monsterWave, set: this.setSurfed, washer: this.washerReached,
-      kitchen: this.kitchenReached, daylight: this.exits > 0, lost: this.found.size === LOST.length,
+      kitchen: this.kitchenReached, gutter: this.gutterReached, daylight: this.exits > 0, lost: this.found.size === LOST.length,
     };
     return GOALS.map((g) => ({ ...g, done: done[g.name], ...(g.name === "lost" ? { count: `${this.found.size}/${LOST.length}` } : {}) }));
   }
@@ -858,7 +920,12 @@ export class PipesLevel {
 
   private stepChamberWater(dt: number) {
     this.chamberWaves.update(dt);
-    for (const d of this.dams) if (d.popped && (d.refill -= dt) <= 0) d.popped = false;
+    // (a side pipe's sock stays out while the duck is up that pipe, or a surge is still coming down it)
+    for (const d of this.dams) {
+      const i = this.pipeIndex(d.name);
+      const busy = i >= 0 && ((this.mode === "pipe" && this.pipe === i) || this.surges.some((g) => g.pipe === i));
+      if (d.popped && !busy && (d.refill -= dt) <= 0) d.popped = false;
+    }
     // A big enough wave reaching a sock knocks it out
     for (const d of this.dams) {
       if (d.popped) continue;
@@ -991,8 +1058,14 @@ export class PipesLevel {
       // Round the wall: down is -up; positive angles climb the right-hand wall
       const out = p.up.clone().multiplyScalar(-Math.cos(a)).addScaledVector(p.right, Math.sin(a));
       const lift = this.levelAt(this.pipe, this.s);
-      const pos = p.pos.clone().addScaledVector(out, PIPES.radius - PIPES.depth - lift);
+      const pos = p.pos.clone().addScaledVector(out, radiusOf(this.current.spec) - PIPES.depth - lift);
+      // Peeking out of the drain grate: up on tiptoe in the grate's shaft, head out in the garden
       const up = out.negate();
+      if (this.peek > 0 && this.current.spec.name === "gutter") {
+        pos.z += PIPES.gullyRise * Math.min(1, (PIPES.gullyPeek - this.peek) / 0.4, this.peek / 0.3);
+        // looking out east over the lawn, towards the stream
+        return { pos, forward: new THREE.Vector3(1, -0.6, 0).normalize(), up: new THREE.Vector3(0, 0, 1) };
+      }
       return { pos, forward: spun(p.tangent.clone().multiplyScalar(this.facing), up), up };
     }
     if (this.mode === "ledge") return { pos: this.air.pos.clone(), forward: new THREE.Vector3(0, 1, 0), up: new THREE.Vector3(0, 0, 1) };
@@ -1018,7 +1091,7 @@ export class PipesLevel {
       chamberPeak: this.chamberWaves.peak(), dams: this.dams.map((d) => ({ name: d.name, popped: d.popped })),
       landings: this.landings, exits: this.exits, t: this.t, facing: this.facing,
       found: [...this.found], goalsDone: this.goals().filter((g) => g.done).map((g) => g.name),
-      monsterWave: this.monsterWave, kitchenReached: this.kitchenReached, lifting: this.lift > 0, peeking: this.peek > 0, echo: this.echo.age < PIPES.echoTime ? this.echo.glowing : [],
+      monsterWave: this.monsterWave, kitchenReached: this.kitchenReached, gutterReached: this.gutterReached, lifting: this.lift > 0, peeking: this.peek > 0, echo: this.echo.age < PIPES.echoTime ? this.echo.glowing : [],
       setCatches: this.set.catches, setLive: this.set.live > 0 || this.set.left > 0, setSurfed: this.setSurfed,
       flood: this.flood, sock: { x: this.sock.pos.x, y: this.sock.pos.y, plugged: this.sock.plugged }, washerReached: this.washerReached, spinRate: this.spinRate, fallHeight: this.mode === "fall" ? this.fallHeight : 0,
     };
@@ -1081,6 +1154,7 @@ export const GOALS: { name: string; label: string }[] = [
   { name: "set", label: "Surf the washing machine set" },
   { name: "washer", label: "Float up the washing machine pipe" },
   { name: "kitchen", label: "Peek into the kitchen" },
+  { name: "gutter", label: "Peek out into the garden" },
   { name: "daylight", label: "Find the daylight" },
   { name: "lost", label: "Find the lost things" },
 ];
