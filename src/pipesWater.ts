@@ -491,7 +491,7 @@ class RippleLayer {
   peak() { return this.sim.peak(); }
 }
 
-interface Sheet { pipe: Pipe; index: number; mesh: THREE.Mesh; rows: number; frames: { pos: THREE.Vector3; up: THREE.Vector3; right: THREE.Vector3; s: number; bank: number }[] }
+interface Sheet { pipe: Pipe; index: number; mesh: THREE.Mesh; rows: number; laid: Float32Array; frames: { pos: THREE.Vector3; up: THREE.Vector3; right: THREE.Vector3; s: number; bank: number }[] }
 interface Fall { pipe: Pipe; index: number; mesh: THREE.Mesh; spot: FallSpot; mouthZ: number }
 
 /** Where on a sheet (across from its banked centre, units) a point round the pipe sits, `angle` degrees from the bottom. */
@@ -575,7 +575,7 @@ export class PipesWater {
       mesh.frustumCulled = false;
       mesh.renderOrder = 1;
       scene.add(mesh);
-      this.sheets.push({ pipe, index, mesh, rows, frames });
+      this.sheets.push({ pipe, index, mesh, rows, frames, laid: new Float32Array(rows * 3).fill(NaN) });
     });
 
     // --- Falls: wherever a pipe pours out above the chamber's water ---
@@ -826,15 +826,23 @@ export class PipesWater {
     }
   }
 
-  /** Lay each pipe's water sheet: lifted where surges are, banked round bends, foamy on surge fronts, still where flooded. */
+  /** Lay each pipe's water sheet: lifted where surges are, banked round bends, foamy on surge fronts, still where flooded.
+   *  Only rows whose water changed since last frame are rewritten and sent to the GPU (most of the level is calm). */
   private laySheets() {
     const level = this.level, n = FLOW.across, spread = THREE.MathUtils.degToRad(FLOW.sheet);
     for (const w of this.sheets) {
       const pos = w.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
       const row = w.mesh.geometry.getAttribute("aRow") as THREE.BufferAttribute;
+      let first = -1, last = -1;
       for (let r = 0; r < w.rows; r++) {
         const f = w.frames[r];
         const rad = waterRadius(w.pipe) - level.levelAt(w.index, f.s) + 0.05;
+        const foam = surgeFoam(level.surges, w.index, f.s), still = level.flooded(w.index, f.s) ? 0 : 1;
+        const k = r * 3;
+        if (Math.abs(w.laid[k] - rad) < 1e-4 && Math.abs(w.laid[k + 1] - foam) < 1e-3 && w.laid[k + 2] === still) continue;
+        w.laid[k] = rad; w.laid[k + 1] = foam; w.laid[k + 2] = still;
+        if (first < 0) first = r;
+        last = r;
         for (let c = 0; c < n; c++) {
           const a = f.bank - spread + (2 * spread * c) / (n - 1);
           const ca = Math.cos(a), sa = Math.sin(a);
@@ -842,12 +850,16 @@ export class PipesWater {
           const y = f.pos.y + rad * (-ca * f.up.y + sa * f.right.y);
           const z = f.pos.z + rad * (-ca * f.up.z + sa * f.right.z);
           pos.setXYZ(r * n + c, x, z, -y);
+          row.setX(r * n + c, foam); row.setZ(r * n + c, still);
         }
-        const foam = surgeFoam(level.surges, w.index, f.s), still = level.flooded(w.index, f.s) ? 0 : 1;
-        for (let c = 0; c < n; c++) { row.setX(r * n + c, foam); row.setZ(r * n + c, still); }
       }
-      pos.needsUpdate = true;
-      row.needsUpdate = true;
+      if (first < 0) continue;
+      // Send only the changed span of rows
+      for (const attr of [pos, row]) {
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(first * n * attr.itemSize, (last - first + 1) * n * attr.itemSize);
+        attr.needsUpdate = true;
+      }
     }
   }
 

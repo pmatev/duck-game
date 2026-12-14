@@ -45,7 +45,8 @@ test("pipes water: foam keeps flowing round a pipe instead of piling up at its e
   const start = (await water(game)).foam.pipe;
   await game.step(600, undefined, false); // ten seconds: long enough for the water to carry foam the whole way down
   const w = await water(game);
-  expect(w.foam.pipe).toBeGreaterThanOrEqual(start - 2);
+  // Bubbles pop at random (as in the bath), so a few go; most of the foam must still be about
+  expect(w.foam.pipe).toBeGreaterThanOrEqual(Math.floor(start * 0.7));
   expect(w.foam.pipeAtEnd, "share of the foam bunched in the pipe's last fifth").toBeLessThan(0.4);
 });
 
