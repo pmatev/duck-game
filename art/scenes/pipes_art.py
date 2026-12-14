@@ -211,11 +211,16 @@ def free_runs(length, v0, v1, holes, extra):
     """Intervals of a course (v0..v1) not covered by any round hole (radius r + ring) or blocked span."""
     cuts = []
     for h in holes:
-        R = h["r"] + h["ring"] + MORTAR
-        # widest the circle gets inside this course
-        dv = 0 if v0 <= h["v"] <= v1 else min(abs(v0 - h["v"]), abs(v1 - h["v"]))
-        if dv < R:
-            w = math.sqrt(R * R - dv * dv)
+        # Bricks run up to the arch at the course's middle height, so they tuck in behind its (prouder) wedges with
+        # no gap; but never into the opening itself, where the course's nearest edge is widest
+        R = h["r"] + h["ring"]
+        dv_mid = abs((v0 + v1) / 2 - h["v"])
+        dv_near = 0 if v0 <= h["v"] <= v1 else min(abs(v0 - h["v"]), abs(v1 - h["v"]))
+        w = math.sqrt(R * R - dv_mid * dv_mid) if dv_mid < R else 0.0
+        inner = h["r"] + 0.12
+        if dv_near < inner:
+            w = max(w, math.sqrt(inner * inner - dv_near * dv_near))
+        if w > 0:
             cuts.append((h["u"] - w, h["u"] + w))
     for (a, b), (z0, z1) in extra:
         if v1 > z0 and v0 < z1:
@@ -277,28 +282,46 @@ def wall_piece(wall, top, name):
     for i in range(nu):
         for j in range(nv):
             cu, cv = (i + 0.5) * cell, WALL_BOTTOM + (j + 0.5) * cell
-            if any((cu - h["u"]) ** 2 + (cv - h["v"]) ** 2 < (h["r"] - 0.02) ** 2 for h in holes):
+            # cells near a mouth are left to its smooth mortar ring (below), which they overlap a little
+            if any((cu - h["u"]) ** 2 + (cv - h["v"]) ** 2 < (h["r"] + h["ring"] + 0.05) ** 2 for h in holes):
                 continue
             f = bm.faces.new([vert(i, j), vert(i + 1, j), vert(i + 1, j + 1), vert(i, j + 1)])
             if f.normal.dot(n) < 0:
                 f.normal_flip()
     W.add(bm, PAINT["mortar"])
     bm.free()
+    # A smooth mortar ring round each mouth, from just inside the pipe out past the arch, so no gaps show
+    for h in holes:
+        bm = bmesh.new()
+        seg, r0, r1 = 48, h["r"] - 0.03, h["r"] + h["ring"] + 0.35
+        ring_pts = [[bm.verts.new(to_world(wall, h["u"] + r * math.cos(2 * math.pi * k / seg), min(max(h["v"] + r * math.sin(2 * math.pi * k / seg), WALL_BOTTOM), top), -0.008))
+                     for k in range(seg)] for r in (r0, r1)]
+        for k in range(seg):
+            f = bm.faces.new([ring_pts[0][k], ring_pts[0][(k + 1) % seg], ring_pts[1][(k + 1) % seg], ring_pts[1][k]])
+            if f.normal.dot(n) < 0:
+                f.normal_flip()
+        W.add(bm, PAINT["mortar"])
+        bm.free()
     # The arch round each mouth: a full ring of wedge bricks (only where the wall reaches)
     for h in holes:
         if h["m"]["stub"]:
             continue
         rm = h["r"] + h["ring"] / 2
         count = max(10, round(2 * math.pi * rm / 0.55))
+        others = [o for o in holes if o is not h and not o["m"]["stub"] and holes.index(o) < holes.index(h)]
         for i in range(count):
-            a0 = 2 * math.pi * i / count + 0.025
-            a1 = 2 * math.pi * (i + 1) / count - 0.025
+            a0 = 2 * math.pi * i / count + 0.012
+            a1 = 2 * math.pi * (i + 1) / count - 0.012
+            umid = h["u"] + rm * math.cos((a0 + a1) / 2)
             vmid = h["v"] + rm * math.sin((a0 + a1) / 2)
             if vmid > top - 0.1 or vmid < WALL_BOTTOM:
                 continue
+            # Where two arches meet, the first one laid stays whole and this one stops against it
+            if any((umid - o["u"]) ** 2 + (vmid - o["v"]) ** 2 < (o["r"] + o["ring"] + 0.25) ** 2 for o in others):
+                continue
             bm = bmesh.new()
             pts = []
-            d = DEPTH * 1.15
+            d = DEPTH * 1.4  # prouder than any brick, so brick ends tuck in behind it
             for (r, a) in ((h["r"], a0), (h["r"] + h["ring"], a0), (h["r"] + h["ring"], a1), (h["r"], a1)):
                 pts.append((h["u"] + r * math.cos(a), h["v"] + r * math.sin(a)))
             vs = [bm.verts.new(to_world(wall, uu, vv, 0)) for uu, vv in pts] + [bm.verts.new(to_world(wall, uu, vv, d)) for uu, vv in pts]
