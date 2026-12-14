@@ -7,7 +7,7 @@ interface PipesState {
   dams: { name: string; popped: boolean }[]; landings: number; exits: number; t: number; spinRate: number; fallHeight: number;
   flood: number; sock: { x: number; y: number; plugged: boolean }; washerReached: boolean; facing: number;
   setCatches: number; setLive: boolean; setSurfed: boolean;
-  kitchenReached: boolean; gutterReached: boolean; lifting: boolean; peeking: boolean; echo: string[]; monsterWave: boolean;
+  kitchenReached: boolean; gutterReached: boolean; afloat: boolean; finished: boolean; lifting: boolean; peeking: boolean; echo: string[]; monsterWave: boolean;
   found: string[]; goalsDone: string[];
 }
 
@@ -192,6 +192,25 @@ test.describe("pipes: the gutter pipe", () => {
   });
 });
 
+test.describe("pipes: the garden stream finale", () => {
+  test("ride the outfall out into the garden stream, see the to-do list, and ride again", async ({ game }) => {
+    await place(game, "outfall", 8);
+    let s = await hold(game, ["ArrowUp"], 8);
+    expect(s.mode).toBe("daylight");
+    expect((await camera(game)).kind).toBe("garden");
+    s = await hold(game, [], 4);
+    expect(s.afloat).toBe(true);
+    expect(s.finished).toBe(true);
+    await expect(game.page.locator("#finale")).toBeVisible();
+    await expect(game.page.locator("#finale")).toContainText("☑ Ride out to the garden stream");
+    await game.page.locator("#ride-again").dispatchEvent("pointerdown");
+    s = await state(game);
+    expect(s.mode).toBe("fall");
+    await game.step(1);
+    await expect(game.page.locator("#finale")).toBeHidden();
+  });
+});
+
 /** Steer by state: every 3 frames, hold whatever keys `decide` picks for the current state. */
 async function drive(game: Game, seconds: number, decide: (s: PipesState) => string[]) {
   let held: string[] = [];
@@ -263,6 +282,11 @@ test.describe("pipes showcase", () => {
     await game.play([{ seconds: 0.5 }, { tap: "Space", seconds: 1.5 }]);
     await game.page.evaluate(() => (window as any).__game.pipes.popDam("gutter"));
     await game.play([{ seconds: 0.8 }, { hold: ["ArrowDown", "ArrowLeft"], seconds: 2.2 }, { hold: ["ArrowUp"], seconds: 11.5 }, { seconds: 7 }]);
+  });
+
+  test("ride out of the outfall into the sunny garden stream: the finale", async ({ game }) => {
+    await place(game, "outfall", 6);
+    await game.play([{ hold: ["ArrowUp"], seconds: 7 }, { seconds: 3 }, { hold: ["ArrowRight"], seconds: 2 }, { seconds: 5 }]);
   });
 
   test("stack a monster wave and land on the high ledge", async ({ game }) => {

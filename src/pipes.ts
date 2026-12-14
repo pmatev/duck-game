@@ -11,7 +11,7 @@
  *   - A pipe that ends in the chamber throws the duck out in an arc; it lands with a splash and paddles
  *     about as in the bath (DuckSim and Waves on the chamber's water).
  *   - Socks jam two side pipes. Bump one and the water behind it bursts out as a wave; two waves meeting
- *     stack up. Paddle into the outfall pipe to ride out to daylight, which starts the ride again.
+ *     stack up. Paddle into the outfall pipe to ride out into the garden stream: the level's finale.
  *
  * Plain code on a fixed step (no drawing), so play tests and unit tests can inspect it.
  * Positions are Blender axes (x, y ground, z up), in units of 10 cm.
@@ -145,8 +145,17 @@ export const PIPES = {
   gullyRise: 1.25,
   showerHeight: 1,
   showerWave: 0.8,
-  /** Seconds out in the daylight before the ride starts again from the plughole. */
-  daylight: 2,
+  /**
+   * The finale (Peter's pick, "Garden stream finale"): the outfall shoots the duck out into the garden stream.
+   * It splashes down and floats south with the stream at streamFlow units/s; left/right steer it across at
+   * streamSteer. finaleAfter seconds after the splash the to-do list comes up with "Ride again".
+   */
+  streamFlow: 0.9,
+  /** Shooting out of the outfall: at least gardenSpeed, with gardenHop more lift than a jump into the chamber, so it clears the bank. */
+  gardenSpeed: 6,
+  gardenHop: 3,
+  streamSteer: 1.6,
+  finaleAfter: 2.5,
 } as const;
 
 type V3 = [number, number, number];
@@ -184,6 +193,9 @@ export const DAMS: DamSpec[] = [
   { name: "kitchen", x: 33, y: CHAMBER.maxY, axis: "y", away: -1 },
   { name: "gutter", x: 33, y: CHAMBER.minY, axis: "y", away: 1 },
 ];
+/** The garden stream the outfall pours into: it runs south between fromX and toX, its water at z, and slows to a stop at endY. */
+export const STREAM = { fromX: 56.2, toX: 62.5, water: -2.6, endY: -34 };
+
 /** Where the outfall leaves the chamber (east wall), and how wide its mouth is (units). */
 export const OUTFALL = { y: 2, halfWidth: 1.1 };
 /**
@@ -219,7 +231,7 @@ function helixPoints(): V3[] {
 const helix = helixPoints();
 const helixEnd = helix[helix.length - 1];
 
-/** The grey-box route: plughole -> under the bath (U-bend) -> the big drop -> the chamber; outfall -> daylight. */
+/** The grey-box route: plughole -> under the bath (U-bend) -> the big drop -> the chamber; outfall -> the garden stream ("daylight"). */
 export const PIPE_SPECS: PipeSpec[] = [
   {
     name: "bath", kind: "plastic", flow: 1.6, next: "drop",
@@ -316,7 +328,7 @@ export interface PipesState {
   /** Tallest wave in the chamber (units), and which socks are out. */
   chamberPeak: number;
   dams: { name: string; popped: boolean }[];
-  /** Times the duck has reached the chamber, and the daylight. */
+  /** Times the duck has reached the chamber, and the garden stream. */
   landings: number;
   exits: number;
   t: number;
@@ -342,6 +354,9 @@ export interface PipesState {
   setSurfed: boolean;
   /** Which way the duck faces along its pipe: 1 downstream, -1 upstream. */
   facing: number;
+  /** Afloat on the garden stream, and the finale's to-do list showing. */
+  afloat: boolean;
+  finished: boolean;
   /** The whirlpool's spin still on the duck (radians/s), and how far it still has to fall (units). */
   spinRate: number;
   fallHeight: number;
@@ -409,7 +424,12 @@ export class PipesLevel {
   splashed = 0;
   popped: string | null = null;
   readonly air = { pos: new THREE.Vector3(), vel: new THREE.Vector3() };
-  private daylightFor = 0;
+  /** Out in the garden: flying from the outfall's end, then afloat on the stream, and for how long. */
+  readonly garden = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), afloat: false, for: 0, heading: new THREE.Vector3(0, -1, 0),
+    /** Which ways screen-right and screen-up point on the stream (Blender xy, unit), set by the camera: the stick steers across it. */
+    right: new THREE.Vector2(-1, 0), ahead: new THREE.Vector2(0, -1) };
+  /** Floating down the garden stream long enough for the finale's to-do list and "Ride again". */
+  get finished() { return this.mode === "daylight" && this.garden.afloat && this.garden.for >= PIPES.finaleAfter; }
   private glugIn: number = PIPES.glugFirst;
   readonly keys = new Set<string>();
   readonly stick = new THREE.Vector2();
@@ -510,7 +530,7 @@ export class PipesLevel {
     else if (this.mode === "air") this.fly(dt);
     else if (this.mode === "ledge") this.sitOnLedge(dt, input);
     else if (this.mode === "chamber") this.paddleChamber(dt);
-    else if ((this.daylightFor += dt) >= PIPES.daylight) this.restart();
+    else this.floatStream(dt, input);
     if (this.mode !== "chamber") this.stepChamberWater(dt);
     this.pickUp();
   }
@@ -741,10 +761,17 @@ export class PipesLevel {
       this.air.vel.copy(end.tangent).multiplyScalar(Math.max(this.v, PIPES.jumpSpeed));
       this.air.vel.z += PIPES.jumpHop;
     } else if (next === "daylight") {
+      // Shot out of the pipe's end, over the bank, into the garden stream
+      const end = pipe.samples[pipe.samples.length - 1];
       this.mode = "daylight";
-      this.daylightFor = 0;
       this.exits++;
       this.surfing = null;
+      const g = this.garden;
+      g.afloat = false;
+      g.for = 0;
+      g.pos.copy(end.pos).addScaledVector(end.up, -(radiusOf(pipe.spec) - PIPES.depth));
+      g.vel.copy(end.tangent).multiplyScalar(Math.max(this.v, PIPES.gardenSpeed));
+      g.vel.z += PIPES.jumpHop + PIPES.gardenHop;
     } else {
       const over = this.s - pipe.length;
       const surf = this.surfing;
@@ -851,6 +878,39 @@ export class PipesLevel {
       this.surfing = null;
     }
   }
+
+  /** The finale: flying out of the outfall, splashing into the garden stream, then floating south with it. */
+  private floatStream(dt: number, input: { x: number; y: number }) {
+    const g = this.garden, S = STREAM, pad = 0.7;
+    if (!g.afloat) {
+      g.vel.z -= PIPES.jumpGravity * dt;
+      g.pos.addScaledVector(g.vel, dt);
+      if (g.pos.z > S.water || g.vel.z > 0) return;
+      this.splashed = -g.vel.z;
+      g.afloat = true;
+      g.pos.z = S.water;
+      g.vel.set(g.vel.x * PIPES.landKeep, g.vel.y * PIPES.landKeep, 0);
+      this.squeakNow();
+      return;
+    }
+    g.for += dt;
+    // Left/right steer across the stream, whichever way the camera looks along it
+    const slow = clamp((g.pos.y - S.endY) / 4, 0, 1); // the stream widens into a still pool at its end
+    const across = clamp(input.x * g.right.x + input.y * g.ahead.x, -1, 1) * PIPES.streamSteer;
+    const want = new THREE.Vector3(across, -PIPES.streamFlow * slow, 0);
+    g.vel.lerp(want, 1 - Math.exp(-2 * dt));
+    g.pos.addScaledVector(g.vel, dt);
+    // The banks: a duck that lands near one is nudged off it, and can't steer into it
+    if (g.pos.x < S.fromX + pad) { g.pos.x += (S.fromX + pad - g.pos.x) * (1 - Math.exp(-6 * dt)); g.vel.x = Math.max(0, g.vel.x); }
+    if (g.pos.x > S.toX - pad) { g.pos.x += (S.toX - pad - g.pos.x) * (1 - Math.exp(-6 * dt)); g.vel.x = Math.min(0, g.vel.x); }
+    g.pos.x = clamp(g.pos.x, S.fromX + 0.2, S.toX - 0.2);
+    if (g.vel.x * g.vel.x + g.vel.y * g.vel.y > 0.01) g.heading.set(g.vel.x, g.vel.y, 0).normalize();
+    g.pos.y = Math.max(g.pos.y, S.endY);
+    g.pos.z = S.water + 0.04 * Math.sin(this.t * 2.2); // a gentle bob
+  }
+
+  /** "Ride again" from the finale: back to the plughole (the to-do list keeps its ticks). */
+  rideAgain() { this.restart(); }
 
   /** Pick up a lost thing the duck is touching. */
   private pickUp() {
@@ -1011,7 +1071,9 @@ export class PipesLevel {
     this.angle = this.angleVel = 0;
     this.surfing = null;
     this.waiting = false;
-    this.daylightFor = 0;
+    this.garden.afloat = false;
+    this.garden.for = 0;
+    this.garden.heading.set(0, -1, 0);
     this.facing = 1;
     this.lift = this.peek = 0;
     this.sinceSurf = Infinity;
@@ -1052,7 +1114,13 @@ export class PipesLevel {
       const up = new THREE.Vector3(0, 0, 1);
       return { pos, forward: spun(p.tangent.clone().setZ(0).normalize(), up), up };
     }
-    if (this.mode === "pipe" || this.mode === "daylight") {
+    if (this.mode === "daylight") {
+      const g = this.garden;
+      // (afloat, it keeps facing the way it last drifted)
+      const forward = !g.afloat ? g.vel.clone().normalize() : g.heading.clone();
+      return { pos: g.pos.clone(), forward, up: new THREE.Vector3(0, 0, 1) };
+    }
+    if (this.mode === "pipe") {
       const p = this.current.at(this.s);
       const a = THREE.MathUtils.degToRad(this.angle);
       // Round the wall: down is -up; positive angles climb the right-hand wall
@@ -1084,7 +1152,8 @@ export class PipesLevel {
     // (a falling duck reports its fall speed and height)
     return {
       mode: this.mode, pipe: this.current.spec.name, s: this.s,
-      speed: this.mode === "chamber" ? this.chamberSim.vel.length() : this.mode === "air" ? this.air.vel.length() : this.mode === "fall" ? this.fallSpeed : this.v,
+      speed: this.mode === "chamber" ? this.chamberSim.vel.length() : this.mode === "air" ? this.air.vel.length() : this.mode === "fall" ? this.fallSpeed
+        : this.mode === "daylight" ? this.garden.vel.length() : this.v,
       water: inPipe ? this.waterAt(this.pipe, this.s) : 0, angle: this.angle, surfing: inPipe ? !!this.surfing : this.chamberSim.surfing,
       waiting: this.waiting, level: inPipe ? this.levelAt(this.pipe, this.s) : 0,
       x: pos.x, y: pos.y, z: pos.z, heading: THREE.MathUtils.radToDeg(Math.atan2(forward.y, forward.x)), squeak: this.squeak,
@@ -1093,7 +1162,7 @@ export class PipesLevel {
       found: [...this.found], goalsDone: this.goals().filter((g) => g.done).map((g) => g.name),
       monsterWave: this.monsterWave, kitchenReached: this.kitchenReached, gutterReached: this.gutterReached, lifting: this.lift > 0, peeking: this.peek > 0, echo: this.echo.age < PIPES.echoTime ? this.echo.glowing : [],
       setCatches: this.set.catches, setLive: this.set.live > 0 || this.set.left > 0, setSurfed: this.setSurfed,
-      flood: this.flood, sock: { x: this.sock.pos.x, y: this.sock.pos.y, plugged: this.sock.plugged }, washerReached: this.washerReached, spinRate: this.spinRate, fallHeight: this.mode === "fall" ? this.fallHeight : 0,
+      flood: this.flood, sock: { x: this.sock.pos.x, y: this.sock.pos.y, plugged: this.sock.plugged }, washerReached: this.washerReached, afloat: this.mode === "daylight" && this.garden.afloat, finished: this.finished, spinRate: this.spinRate, fallHeight: this.mode === "fall" ? this.fallHeight : 0,
     };
   }
 }
@@ -1155,6 +1224,6 @@ export const GOALS: { name: string; label: string }[] = [
   { name: "washer", label: "Float up the washing machine pipe" },
   { name: "kitchen", label: "Peek into the kitchen" },
   { name: "gutter", label: "Peek out into the garden" },
-  { name: "daylight", label: "Find the daylight" },
+  { name: "daylight", label: "Ride out to the garden stream" },
   { name: "lost", label: "Find the lost things" },
 ];

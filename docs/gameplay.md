@@ -40,7 +40,8 @@ Pull the bath plug (bump the far end by its chain) and sit in the whirlpool's ca
 - **Kitchen pipe.** Behind the kitchen sock. An air vent burps every 3.5 s, and a duck sitting over it is bounced up to peek out of the kitchen sink.
 - **Gutter pipe.** Behind the gutter sock, under the high ledge: a snug downpipe that climbs gently to a drain grate in the garden. Its trickle is slow enough to paddle up. At the top the duck pokes its head through the grate for 3 s and looks out over the rainy lawn to the stream, then a rain shower comes down the gutter and sweeps it back down, surfing, into the chamber.
 - **Echo squeak.** Squeak in the chamber, and the mouths of pipes leading somewhere you haven't been yet glow.
-- **Lost things and the to-do note.** Dad's razor cap (U-bend), a teaspoon (high on the big drop's wall), Grandma's hair clip (under the kitchen sink) and Pip's marble (the high ledge). A note in the corner ticks the level's goals. Riding out of the outfall to daylight starts the ride again from the plughole, and R restarts it any time.
+- **Lost things and the to-do note.** Dad's razor cap (U-bend), a teaspoon (high on the big drop's wall), Grandma's hair clip (under the kitchen sink) and Pip's marble (the high ledge). A note in the corner ticks the level's goals. R restarts from the plughole any time.
+- **The garden stream (the finale).** Riding out of the outfall shoots the duck over the bank into the sunny garden stream. It floats gently downstream (left/right steer across) as the camera lifts away, and the to-do list comes up with "Ride again" (click it, press Enter, or the pad's squeak button), which goes back to the plughole keeping the ticks.
 
 ## Views and test mode
 
