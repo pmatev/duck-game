@@ -736,3 +736,30 @@ describe("pipes: lost things and the to-do list", () => {
     expect(l.goals().find((g) => g.name === "lost")).toMatchObject({ done: true, count: "4/4" });
   });
 });
+
+describe("pipes: the ride and the hub are two levels", () => {
+  it("the ride ends as the duck shoots out of the spout, with only the ride's goals and lost things", () => {
+    const l = new PipesLevel(FORWARD, { need: 0, part: "ride" });
+    expect(l.goals().map((g) => g.name)).toEqual(["uBend", "bigDrop", "lost"]);
+    expect(l.lost.map((x) => x.name)).toEqual(["razor", "teaspoon"]);
+    l.keyDown("ArrowUp");
+    let over = -1;
+    run(l, 25, (x) => { if (over < 0 && x.rideOver) over = x.t; });
+    expect(over).toBeGreaterThan(5);
+    expect(l.goals().find((g) => g.name === "bigDrop")!.done).toBe(true);
+    l.restart();
+    expect(l.rideOver).toBe(false);
+  });
+
+  it("the hub starts with the duck flying in from the spout, with the hub's goals; starting again flies in again", () => {
+    const l = new PipesLevel(FORWARD, { part: "hub" });
+    expect(l.mode).toBe("air");
+    expect(l.goals().map((g) => g.name)).toEqual(["monster", "set", "washer", "kitchen", "gutter", "daylight", "lost"]);
+    expect(l.lost.map((x) => x.name)).toEqual(["clip", "marble"]);
+    expect(run(l, 2).mode).toBe("chamber");
+    run(l, 10); // (the bath's glugs keep coming, with nowhere to go: they just stop)
+    l.restart();
+    expect(l.mode).toBe("air");
+    expect(l.rideOver).toBe(false);
+  });
+});
