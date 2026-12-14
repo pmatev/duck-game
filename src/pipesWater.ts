@@ -427,7 +427,8 @@ class RippleLayer {
 
   constructor(renderer: THREE.WebGLRenderer, readonly box: { minX: number; minY: number; maxX: number; maxY: number }, private readonly sync: boolean, advect?: THREE.Texture) {
     const hx = (box.maxX - box.minX) / 2, hy = (box.maxY - box.minY) / 2;
-    const res = { x: Math.ceil((2 * hx) / FLOW.rippleCell), y: Math.ceil((2 * hy) / FLOW.rippleCell) };
+    // At least as many cells as the patch read back under the duck, each way (a narrow pipe gets finer cells across)
+    const res = { x: Math.max(HULL_PATCH, Math.ceil((2 * hx) / FLOW.rippleCell)), y: Math.max(HULL_PATCH, Math.ceil((2 * hy) / FLOW.rippleCell)) };
     this.cell = { x: (2 * hx) / res.x, y: (2 * hy) / res.y };
     const shared = {
       uBox: { value: new THREE.Vector4(box.minX + hx, box.minY + hy, hx, hy) },
@@ -470,7 +471,6 @@ class RippleLayer {
     const { x: cw, y: ch } = this.cell, res = this.sim.res;
     const i0 = THREE.MathUtils.clamp(Math.round((x - this.box.minX) / cw - HULL_PATCH / 2), 0, res.x - HULL_PATCH);
     const j0 = THREE.MathUtils.clamp(Math.round((y - this.box.minY) / ch - HULL_PATCH / 2), 0, res.y - HULL_PATCH);
-    if (i0 < 0 || j0 < 0) return;
     const fit = () => {
       const heights = new Float32Array(HULL_PATCH * HULL_PATCH);
       for (let k = 0; k < heights.length; k++) heights[k] = THREE.DataUtils.fromHalfFloat(this.hullBuf[k * 4]) * WATER.heightScale;
