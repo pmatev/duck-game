@@ -579,6 +579,10 @@ if (params.has("test")) {
         return { here: l.chamberWaves.heightAt(p.x, p.y), behind: l.chamberWaves.heightAt(p.x, p.y + 0.6) };
       },
       camera() { return pipes?.camera() ?? null; },
+      /** How deep under the pipes' water the camera is (units; negative = in the air). */
+      cameraUnderWater() { return pipes?.cameraUnderWater() ?? null; },
+      /** How deep in the pipes' water the duck sits (units; negative = floating above it). */
+      duckUnderWater() { return pipes?.duckUnderWater() ?? null; },
       /** Chamber walls cut down to a parapet, because the camera is behind them. */
       cutWalls() { return pipes?.cutWalls() ?? []; },
       /** The water's look (?flow=), its clock (s), and where the falls into the chamber land. */

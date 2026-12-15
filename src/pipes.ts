@@ -25,8 +25,8 @@ import { seeded } from "./pipesLight";
 export const PIPES = {
   /** Pipe radius (units): storybook pipes 35 cm across (Peter's pick). */
   radius: 1.75,
-  /** Resting water depth at the bottom of a pipe (units). */
-  depth: 0.45,
+  /** Resting water depth at the bottom of a pipe (units). Shallow, so the pipes feel roomy. */
+  depth: 0.3,
   /** How quickly the duck's speed follows the water's (per second). */
   carry: 2.2,
   /** Paddling push along the pipe (units/s²), and the most it adds to or takes from the water's speed. */
@@ -50,8 +50,13 @@ export const PIPES = {
   glugEvery: 5,
   glugFirst: 2,
   glugHeight: 1,
-  /** A U-bend lets the duck through only when the water there is at least trapFill above resting. */
-  trapFill: 0.7,
+  /**
+   * How high a surge lifts a pipe's water, per unit of its height (its height still sets how big a wave it makes
+   * in the chamber). Under 1, so a surge rolls along the bottom half of the pipe rather than filling it.
+   */
+  surgeRise: 0.6,
+  /** A U-bend lets the duck through only when the water there is at least trapFill above resting (a surge of 1 lifts it 0.6). */
+  trapFill: 0.42,
   /** How far before the U-bend's bottom the duck waits (units). */
   trapWait: 1.2,
   /** Gravity in the air (units/s²): floatier than real (98) so the jump reads. The water shoots the duck out at least jumpSpeed, with a little hop. */
@@ -320,7 +325,8 @@ export class Pipe {
   }
 }
 
-export interface Surge { pipe: number; front: number; height: number; speed: number; length: number }
+/** A surge: its front is `front` along pipe `pipe`. `out` once its front has poured out of the pipe's end (its tail is still in it). */
+export interface Surge { pipe: number; front: number; height: number; speed: number; length: number; out?: boolean }
 
 export type Mode = "fall" | "pipe" | "air" | "chamber" | "ledge" | "daylight";
 
@@ -618,7 +624,7 @@ export class PipesLevel {
       const rest = this.pipes[p].at(s).pos.z - (r - PIPES.depth);
       h = clamp(CHAMBER.z + this.flood - rest, 0, r - PIPES.depth);
     }
-    for (const g of this.surges) if (g.pipe === p) h += g.height * surgeShape(g.front - s, g.length);
+    for (const g of this.surges) h += PIPES.surgeRise * g.height * surgeShape(this.behindFront(g, p, s), g.length);
     // (a narrow pipe's water never rises above its crown, less a little headroom for the duck)
     const spec = this.pipes[p].spec;
     return spec.radius === undefined ? h : Math.min(h, spec.radius - PIPES.depth - 0.1);
@@ -628,8 +634,20 @@ export class PipesLevel {
   waterAt(p: number, s: number) {
     if (this.flooded(p, s)) return 0;
     let w = this.pipes[p].at(s).water;
-    for (const g of this.surges) if (g.pipe === p) w += 0.6 * g.speed * g.height * surgeShape(g.front - s, g.length);
+    for (const g of this.surges) w += 0.6 * g.speed * g.height * surgeShape(this.behindFront(g, p, s), g.length);
     return w;
+  }
+
+  /**
+   * How far behind surge `g`'s front the point `s` along pipe `p` is (units; negative = ahead of it, NaN = not on its way).
+   * A surge's front runs on into the next pipe while its tail is still coming out of this one, so the water rises and
+   * falls smoothly across the joint rather than jumping.
+   */
+  behindFront(g: Surge, p: number, s: number) {
+    if (g.pipe === p) return g.front - s;
+    const next = this.pipes[p].spec.next;
+    if (next === "chamber" || next === "daylight" || this.pipeIndex(next) !== g.pipe) return NaN;
+    return g.front + this.pipes[p].length - s;
   }
 
   /** The chamber's water surface height (Blender z) at (x, y): normal level, plus the flood, plus the waves. */
@@ -762,6 +780,11 @@ export class PipesLevel {
       g.speed = p.at(g.front).water + PIPES.surgeBoost;
       g.front += g.speed * dt;
       if (g.front <= p.length) continue;
+      // Poured out of the end: gone once its tail has followed it
+      if (g.out) {
+        if (g.front - g.length > p.length) this.surges.splice(this.surges.indexOf(g), 1);
+        continue;
+      }
       // The surge's front has reached the end of this pipe: it carries on into the next one, or out into the chamber as a wave
       const next = p.spec.next;
       if (next === "chamber") {
@@ -770,12 +793,12 @@ export class PipesLevel {
         const size = washer ? PIPES.setWave : p.spec.name === "gutter" ? PIPES.showerWave : 0.5;
         this.chamberWaves.launch(end.pos.x, end.pos.y, Math.atan2(end.tangent.y, end.tangent.x), size * g.height);
         if (washer) this.set.waveAt = this.t;
-        this.surges.splice(this.surges.indexOf(g), 1);
-      } else if (next === "daylight") this.surges.splice(this.surges.indexOf(g), 1);
+        g.out = true;
+      } else if (next === "daylight") g.out = true;
       else {
         // (into the long pipe's next piece, if it has been made yet)
         const into = this.pipeIndex(next);
-        if (into < 0 || this.retired.has(into)) this.surges.splice(this.surges.indexOf(g), 1);
+        if (into < 0 || this.retired.has(into)) g.out = true;
         else { g.pipe = into; g.front -= p.length; }
       }
     }
@@ -810,11 +833,12 @@ export class PipesLevel {
     }
     const water = this.waterAt(this.pipe, this.s);
     // Surfing: carried at the surge's speed, seated just behind its front, until it runs out or the duck brakes
-    if (this.surfing && (!this.surges.includes(this.surfing) || input.y < -0.5)) this.surfing = null;
+    // (a surge that has poured out of the pipe's end only has its tail left: it can't be ridden)
+    if (this.surfing && (!this.surges.includes(this.surfing) || this.surfing.out || input.y < -0.5)) this.surfing = null;
     if (this.surfing && this.surfing.pipe !== this.pipe) this.surfing = null;
     if (!this.surfing) {
       for (const g of this.surges) {
-        if (g.pipe !== this.pipe || g.height < 0.3) continue;
+        if (g.pipe !== this.pipe || g.out || g.height < 0.3) continue;
         const behind = g.front - this.s;
         if (behind < 0 || behind > P.surgeFace) continue;
         // Caught: paddling with it, or swept up while waiting at the U-bend
@@ -1153,7 +1177,7 @@ export class PipesLevel {
     // (a side pipe's sock stays out while the duck is up that pipe, or a surge is still coming down it)
     for (const d of this.dams) {
       const i = this.pipeIndex(d.name);
-      const busy = i >= 0 && ((this.mode === "pipe" && this.pipe === i) || this.surges.some((g) => g.pipe === i));
+      const busy = i >= 0 && ((this.mode === "pipe" && this.pipe === i) || this.surges.some((g) => g.pipe === i && !g.out));
       if (d.popped && !busy && (d.refill -= dt) <= 0) d.popped = false;
     }
     // A big enough wave reaching a sock knocks it out
@@ -1353,7 +1377,7 @@ export class PipesLevel {
 
 /** A surge's height profile, 0..1, at `behind` units behind its front: a steep front face, then a long tail. */
 export function surgeShape(behind: number, length: number) {
-  if (behind < 0 || behind > length) return 0;
+  if (!(behind >= 0 && behind <= length)) return 0; // (NaN: not on its way)
   const face = 0.6;
   return behind < face ? behind / face : 1 - (behind - face) / (length - face);
 }

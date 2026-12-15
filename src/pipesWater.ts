@@ -32,12 +32,31 @@ export const FLOW = {
   /** Points across a pipe's water sheet, how far up each wall it reaches (degrees from the bottom), and rows (units apart). */
   across: 13,
   sheet: 72,
+  /** How far below the gameplay's water line the drawn surface lies (units). */
+  sheetDrop: 0.05,
+  /**
+   * The lip: where each edge of a pipe's water curls out to meet the wall, so the water always joins the pipe and
+   * you never see under it. Columns per side; how far round the wall it climbs past the sheet, in radians per unit
+   * of water depth (so a surge, being deeper, wraps further up the walls), at most lipMax degrees from the water's
+   * bottom; how far into the wall it tucks (units); and how wide its foam line is, across (units).
+   */
+  lip: 5,
+  lipClimb: 0.25,
+  lipMax: 100,
+  lipInto: 0.06,
+  lipAcross: 0.35,
+  /** The water seen from underneath: its tint (times the lit colour), how much of the top's pattern and foam shows through, and its opacity. */
+  underTint: [0.5, 0.74, 0.8],
+  underShow: 0.35,
+  underAlpha: 0.9,
   rowEvery: 0.4,
   /** Streak pattern: the speed (units/s) at which a streak is its "natural" length; faster water stretches them. */
   refSpeed: 2,
   /** Banking: share of the duck's resting angle in a bend the water takes, and the most it ever tilts (degrees). */
   bank: 1,
   bankMax: 32,
+  /** Where two pipes join, how far back from the joint (units) each eases its banking to meet the other's. */
+  joinBlend: 1.6,
   /** Rapids: water speed (units/s) where white water starts, and where it is at its frothiest. */
   rapidsFrom: 3.2,
   rapidsFull: 6.5,
@@ -91,18 +110,35 @@ export function bankAngle(bend: number, water: number): number {
   return THREE.MathUtils.clamp(deg, -FLOW.bankMax, FLOW.bankMax);
 }
 
+/**
+ * A pipe's banking down its rows (radians), rolled smoothly into the banking where it joins the pipes before and after
+ * (`startTo`, `endTo`; undefined where nothing joins), then smoothed, so the water never steps at a joint.
+ */
+export function joinBanks(raw: number[], startTo?: number, endTo?: number, rowEvery = FLOW.rowEvery): number[] {
+  const out = raw.slice(), n = out.length, reach = Math.max(1, Math.round(FLOW.joinBlend / rowEvery));
+  for (let r = 0; r < n; r++) {
+    const fromStart = r, fromEnd = n - 1 - r;
+    if (startTo !== undefined && fromStart < reach) out[r] = THREE.MathUtils.lerp(startTo, out[r], THREE.MathUtils.smoothstep(fromStart / reach, 0, 1));
+    if (endTo !== undefined && fromEnd < reach) out[r] = THREE.MathUtils.lerp(endTo, out[r], THREE.MathUtils.smoothstep(fromEnd / reach, 0, 1));
+  }
+  for (let pass = 0; pass < 3; pass++) for (let r = 1; r < n - 1; r++) out[r] = (out[r - 1] + 2 * out[r] + out[r + 1]) / 4;
+  return out;
+}
+
 /** White water from speed alone (0..1): calm along the flat, frothing down the big drop. */
 export function rapids(water: number): number {
   return THREE.MathUtils.smoothstep(water, FLOW.rapidsFrom, FLOW.rapidsFull);
 }
 
-/** How white the water is at `s` along pipe `pipe` from the surges passing (0..1): a cap at each front, trailing off behind. */
-export function surgeFoam(surges: readonly Surge[], pipe: number, s: number): number {
+/**
+ * How white the water is at `s` along pipe `pipe` from the surges passing (0..1): a cap at each front, trailing off behind.
+ * `behind` says how far behind a surge's front that point is (NaN if the surge isn't on its way): PipesLevel.behindFront.
+ */
+export function surgeFoam(surges: readonly Surge[], pipe: number, s: number, behind = (g: Surge) => (g.pipe === pipe ? g.front - s : NaN)): number {
   let f = 0;
   for (const g of surges) {
-    if (g.pipe !== pipe) continue;
-    const d = g.front - s; // how far behind the front (units)
-    if (d < -0.3 || d > g.length) continue;
+    const d = behind(g); // how far behind the front (units)
+    if (!(d >= -0.3 && d <= g.length)) continue;
     const cap = THREE.MathUtils.smoothstep(d, -0.3, 0.05) * (1 - THREE.MathUtils.smoothstep(d, 0.4, 1.3));
     const trail = d > 0 ? FLOW.surgeTrail * (1 - d / g.length) : 0;
     f = Math.max(f, Math.min(1, g.height * FLOW.surgeFoam) * Math.max(cap, trail));
@@ -143,6 +179,55 @@ export function waterRadius(pipe: Pipe) { return radiusOf(pipe.spec) - PIPES.dep
 /** Half the width of a pipe's water sheet, measured round the wall (units). */
 export function sheetHalf(pipe: Pipe) { return waterRadius(pipe) * THREE.MathUtils.degToRad(FLOW.sheet); }
 
+/** Columns across a pipe's water: the sheet and a lip each side. */
+export const SHEET_COLUMNS = FLOW.across + 2 * FLOW.lip;
+
+/** How far round the wall (radians) a sheet's lip climbs past the sheet's edge, for water whose surface lies `rad` from the centre of a pipe `wall` in radius. */
+export function lipReach(rad: number, wall: number) {
+  const spread = THREE.MathUtils.degToRad(FLOW.sheet);
+  return Math.max(0.05, Math.min(THREE.MathUtils.degToRad(FLOW.lipMax) - spread, FLOW.lipClimb * (wall - rad)));
+}
+
+/**
+ * Column `c` of a pipe's water, whose surface lies `rad` from the centre line of a pipe of radius `wall`: how far round
+ * the pipe it sits (radians from the water's banked bottom), how far out from the centre line, and where it is across
+ * the water (units, the pattern's coordinate). The middle FLOW.across columns are the surface; FLOW.lip columns each
+ * side curl out from its edges, steepening as they go, and tuck into the wall, so the water is always joined to the pipe.
+ */
+export function sheetColumn(c: number, rad: number, wall: number, halfWidth: number) {
+  const spread = THREE.MathUtils.degToRad(FLOW.sheet), L = FLOW.lip;
+  const m = c - L;
+  if (m >= 0 && m <= FLOW.across - 1) {
+    const u = (2 * m) / (FLOW.across - 1) - 1;
+    return { angle: u * spread, radius: rad, across: u * halfWidth };
+  }
+  const side = m < 0 ? -1 : 1, t = m < 0 ? -m / L : (m - FLOW.across + 1) / L;
+  const outer = wall + FLOW.lipInto;
+  return { angle: side * (spread + t * lipReach(rad, wall)), radius: rad + (outer - rad) * t * t, across: side * (halfWidth + t * FLOW.lipAcross) };
+}
+
+/**
+ * How far out from a pipe's centre line its water's surface is (units), `angle` radians round from the water's banked
+ * bottom, for water whose middle lies `rad` out in a pipe `wall` in radius: `rad` across the middle, further out up the
+ * lips, and Infinity above them, where there is no water.
+ */
+export function surfaceRadius(angle: number, rad: number, wall: number) {
+  const spread = THREE.MathUtils.degToRad(FLOW.sheet), a = Math.abs(angle), reach = lipReach(rad, wall);
+  if (a <= spread) return rad;
+  if (a > spread + reach) return Infinity;
+  const t = (a - spread) / reach;
+  return rad + (wall + FLOW.lipInto - rad) * t * t;
+}
+
+/**
+ * How far below a pipe's water surface a point is (units; negative = above it, in the air): the point lies `dist`
+ * from the centre line, `angle` radians round from the water's banked bottom. Where no water reaches (high on the
+ * walls), it is in the air.
+ */
+export function underWater(dist: number, angle: number, rad: number, wall: number) {
+  return dist - surfaceRadius(angle, rad, wall);
+}
+
 /** Where water leaving a pipe's end goes: a fall's centre line (Blender xyz), from the water's surface at the mouth down to `toZ`. */
 export function fallPath(pipe: Pipe, toZ: number, rows = FLOW.fallRows): THREE.Vector3[] {
   const end = pipe.samples[pipe.samples.length - 1];
@@ -163,6 +248,9 @@ export function fallPath(pipe: Pipe, toZ: number, rows = FLOW.fallRows): THREE.V
 // --- Shaders ---
 
 const COMMON = /* glsl */ `
+  #define UNDER_TINT vec3(${FLOW.underTint.join(", ")})
+  #define UNDER_SHOW ${FLOW.underShow.toFixed(3)}
+  #define UNDER_ALPHA ${FLOW.underAlpha.toFixed(3)}
   uniform float uTime;
   uniform vec3 uFoam;
   // Live ripples (src/water.ts's simulation): heights in r, the duck's foam trail in b
@@ -226,6 +314,16 @@ const COMMON = /* glsl */ `
     c = mix(c, uFoam, foam);
     a = mix(a, 0.95, foam);
     return vec4(c, a);
+  }
+  /**
+   * The same water seen from underneath (a surge's front from downstream, a lip from the far side): as from under
+   * water, the surface mirrors the deep water below it, so it reads as a solid, deeper body with its patterns showing
+   * through dimly, rather than a see-through film.
+   */
+  vec4 underside(vec4 top, vec3 pat) {
+    vec3 deep = top.rgb * UNDER_TINT;
+    vec3 c = mix(deep, top.rgb, UNDER_SHOW * (0.6 + 0.4 * pat.z));
+    return vec4(c, max(top.a, UNDER_ALPHA));
   }
 `;
 
@@ -298,6 +396,8 @@ const PIPE_FRAGMENT = /* glsl */ `
     float froth = noise(vec2(vP.x * 3.2, vP.y * 0.35) + 5.0) * 0.75 + noise(vP * vec2(6.0, 1.2)) * 0.25;
     float white = cut(1.0 - 0.4 * vRow.y, froth);
     gl_FragColor = surface(vColor, pat, ripples(vQ), foam, white, vP);
+    // (the sheet's back faces are its top: seen from its front, it is seen from underneath)
+    if (gl_FrontFacing) gl_FragColor = underside(gl_FragColor, pat);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     #include <fog_fragment>
@@ -491,7 +591,7 @@ class RippleLayer {
   peak() { return this.sim.peak(); }
 }
 
-interface Sheet { pipe: Pipe; index: number; mesh: THREE.Mesh; rows: number; laid: Float32Array; frames: { pos: THREE.Vector3; up: THREE.Vector3; right: THREE.Vector3; s: number; bank: number }[] }
+interface Sheet { pipe: Pipe; index: number; mesh: THREE.Mesh; rows: number; laid: Float32Array; frames: { pos: THREE.Vector3; up: THREE.Vector3; right: THREE.Vector3; tangent: THREE.Vector3; s: number; bank: number }[]; phase: [number, number] }
 interface Fall { pipe: Pipe; index: number; mesh: THREE.Mesh; spot: FallSpot; mouthZ: number }
 
 /** Where on a sheet (across from its banked centre, units) a point round the pipe sits, `angle` degrees from the bottom. */
@@ -649,18 +749,21 @@ export class PipesWater {
   addPipe(index: number, lights: BakedLight[]) {
     const pipe = this.level.pipes[index], b = this.b, scene = this.scene;
     const water = new THREE.Color(GLOW.water);
-      const halfWidth = sheetHalf(pipe), wr = waterRadius(pipe);
-    const rows = Math.ceil(pipe.length / FLOW.rowEvery) + 1, n = FLOW.across;
+    const halfWidth = sheetHalf(pipe), wr = waterRadius(pipe), wall = radiusOf(pipe.spec);
+    const rows = Math.ceil(pipe.length / FLOW.rowEvery) + 1, n = SHEET_COLUMNS;
     const frames: Sheet["frames"] = [];
     const speeds: number[] = [];
     for (let r = 0; r < rows; r++) {
       const s = Math.min(pipe.length, r * FLOW.rowEvery), p = pipe.at(s);
-      frames.push({ pos: p.pos, up: p.up, right: p.right, s, bank: THREE.MathUtils.degToRad(bankAngle(p.bend, p.water)) });
+      frames.push({ pos: p.pos, up: p.up, right: p.right, tangent: p.tangent, s, bank: 0 });
       speeds.push(p.water);
     }
-    // Smooth the banking so the water rolls into and out of a bend rather than snapping
-    for (let pass = 0; pass < 3; pass++) for (let r = 1; r < rows - 1; r++) frames[r].bank = (frames[r - 1].bank + 2 * frames[r].bank + frames[r + 1].bank) / 4;
+    // The streaks carry on across the joint from the pipe before (or into the pipe after, if only that one is drawn yet)
     const phase = flowPhase(speeds, FLOW.rowEvery);
+    const before = this.sheets[this.feeder(index)], after = this.sheets[this.nextOf(index)];
+    const shift = before ? before.phase[1] : after ? after.phase[0] - phase[rows - 1] : 0;
+    for (let r = 0; r < rows; r++) phase[r] += shift;
+    this.banksFor(index, frames).forEach((b, r) => { frames[r].bank = b; });
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(rows * n * 3), 3));
     const flow = new Float32Array(rows * n * 3), row = new Float32Array(rows * n * 3), cols = new Float32Array(rows * n * 3);
@@ -671,7 +774,7 @@ export class PipesWater {
       litWater(lightAt(b(at.x, at.y, at.z), up.set(p.up.x, p.up.z, -p.up.y), 1, lights, col), water, col);
       for (let c = 0; c < n; c++) {
         const i = r * n + c;
-        flow.set([(c / (n - 1) - 0.5) * 2 * halfWidth, phase[r], frames[r].s], i * 3);
+        flow.set([sheetColumn(c, wr, wall, halfWidth).across, phase[r], frames[r].s], i * 3);
         row.set([0, rapids(p.water) + Math.min(0.3, Math.abs(frames[r].bank) * 0.4), 1], i * 3);
         cols.set([col.r, col.g, col.b], i * 3);
       }
@@ -685,14 +788,51 @@ export class PipesWater {
       idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
     }
     geo.setIndex(idx);
-    const mat = waterMaterial(PIPE_VERTEX, PIPE_FRAGMENT, { uRef: { value: FLOW.refSpeed }, uHalf: { value: halfWidth } });
+    const mat = waterMaterial(PIPE_VERTEX, PIPE_FRAGMENT, { uRef: { value: FLOW.refSpeed }, uHalf: { value: halfWidth + FLOW.lipAcross } });
     this.materials.push(mat);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
     mesh.renderOrder = 1;
     scene.add(mesh);
-    this.sheets[index] = { pipe, index, mesh, rows, frames, laid: new Float32Array(rows * 3).fill(NaN) };
+    this.sheets[index] = { pipe, index, mesh, rows, frames, laid: new Float32Array(rows * 3).fill(NaN), phase: [phase[0], phase[rows - 1]] };
+    // Its neighbours bank again, now that they meet it
+    for (const i of [this.feeder(index), this.nextOf(index)]) this.bank(i);
     }
+
+  /** The pipe that runs into pipe `index` (-1 if none, or it's gone). */
+  private feeder(index: number) {
+    const level = this.level;
+    for (let i = level.pipes.length - 1; i >= 0; i--) if (i !== index && !level.retired.has(i) && level.pipeIndex(level.pipes[i].spec.next) === index) return i;
+    return -1;
+  }
+
+  /** The pipe that pipe `index` runs into (-1 if it pours out into the chamber or the garden, or that piece isn't made). */
+  private nextOf(index: number) {
+    const level = this.level, next = level.pipes[index].spec.next;
+    if (next === "chamber" || next === "daylight") return -1;
+    const i = level.pipeIndex(next);
+    return i < 0 || level.retired.has(i) ? -1 : i;
+  }
+
+  /** Bank pipe `index`'s sheet round its bends, meeting the banking of the pipes it joins (and lay it again). */
+  private bank(index: number) {
+    const w = this.sheets[index];
+    if (!w) return;
+    this.banksFor(index, w.frames).forEach((b, r) => { w.frames[r].bank = b; });
+    w.laid.fill(NaN);
+  }
+
+  /** The banking (radians) down pipe `index` at each of `frames`, meeting the pipes it joins. */
+  private banksFor(index: number, frames: readonly { s: number }[]) {
+    const level = this.level, pipe = level.pipes[index];
+    const rad = (p: Pipe, s: number) => { const q = p.at(s); return THREE.MathUtils.degToRad(bankAngle(q.bend, q.water)); };
+    const raw = frames.map((f) => rad(pipe, f.s));
+    const before = this.feeder(index), after = this.nextOf(index);
+    // Where two pipes meet, both bank to the same angle: halfway between theirs
+    const startTo = before >= 0 ? (raw[0] + rad(level.pipes[before], level.pipes[before].length)) / 2 : undefined;
+    const endTo = after >= 0 ? (raw[raw.length - 1] + rad(level.pipes[after], 0)) / 2 : undefined;
+    return joinBanks(raw, startTo, endTo);
+  }
 
   /** Take away pipe `index`'s sheet (a piece of the long pipe no longer drawn). */
   removePipe(index: number) {
@@ -723,10 +863,91 @@ export class PipesWater {
     const w = this.sheets[index]!, n = w.rows;
     const f = w.frames[THREE.MathUtils.clamp(Math.round(y / FLOW.rowEvery), 0, n - 1)];
     const p = w.pipe.at(y);
-    const rad = waterRadius(w.pipe) - this.level.levelAt(index, y) + 0.05 - z;
+    const rad = waterRadius(w.pipe) - this.level.levelAt(index, y) + FLOW.sheetDrop - z;
     const a = f.bank + x / waterRadius(w.pipe);
     const ca = Math.cos(a), sa = Math.sin(a);
     return this.b(p.pos.x + rad * (-ca * p.up.x + sa * p.right.x), p.pos.y + rad * (-ca * p.up.y + sa * p.right.y), p.pos.z + rad * (-ca * p.up.z + sa * p.right.z));
+  }
+
+  /**
+   * How deep under the pipes' water a point is (Blender xyz; units, negative = in the air above it), going by the
+   * cross-section of water it is in (the nearest row of a drawn sheet). Points in no pipe's water are in the air.
+   */
+  depthAt(point: THREE.Vector3) {
+    let best = -Infinity;
+    const d = new THREE.Vector3();
+    for (const w of this.sheets) {
+      if (!w) continue;
+      const wall = radiusOf(w.pipe.spec);
+      // (the row whose cross-section the point is in: nearest along the pipe)
+      let row = -1, along = FLOW.rowEvery * 0.75;
+      for (let r = 0; r < w.rows; r++) {
+        d.subVectors(point, w.frames[r].pos);
+        const t = Math.abs(d.dot(w.frames[r].tangent));
+        if (t < along && d.lengthSq() < (wall + 0.5) ** 2) { along = t; row = r; }
+      }
+      if (row < 0) continue;
+      const f = w.frames[row];
+      d.subVectors(point, f.pos);
+      const x = d.dot(f.right), y = -d.dot(f.up);
+      // Between this row and the next one along, as the surface is drawn
+      const other = THREE.MathUtils.clamp(row + Math.sign(d.dot(f.tangent)), 0, w.rows - 1), k = Math.min(1, along / FLOW.rowEvery);
+      const radOf = (r: number) => (Number.isNaN(w.laid[r * 3]) ? waterRadius(w.pipe) + FLOW.sheetDrop : w.laid[r * 3]);
+      const rad = THREE.MathUtils.lerp(radOf(row), radOf(other), k), bank = THREE.MathUtils.lerp(f.bank, w.frames[other].bank, k);
+      best = Math.max(best, underWater(Math.hypot(x, y), Math.atan2(x, y) - bank, rad, wall));
+    }
+    return best;
+  }
+
+  /**
+   * Where on pipe `index`'s drawn water a floating thing sits, `s` along and `angle` degrees round the wall (Blender
+   * xyz), and the water's up there: its surface as drawn (lifted by surges, banked, up the lips), so the duck sits in
+   * it rather than on the gameplay's simpler water line. Undefined if the pipe has no water drawn.
+   */
+  surfaceAt(index: number, s: number, angle: number) {
+    const w = this.sheets[index];
+    if (!w) return undefined;
+    const p = w.pipe.at(s), wall = radiusOf(w.pipe.spec);
+    const k = THREE.MathUtils.clamp(s / FLOW.rowEvery, 0, w.rows - 1), r0 = Math.floor(k), r1 = Math.min(w.rows - 1, r0 + 1);
+    const bank = THREE.MathUtils.lerp(w.frames[r0].bank, w.frames[r1].bank, k - r0);
+    // (between rows as drawn, not the exact water line: at a surge's sharp crest they differ)
+    const radOf = (r: number) => (Number.isNaN(w.laid[r * 3]) ? waterRadius(w.pipe) - this.level.levelAt(index, w.frames[r].s) + FLOW.sheetDrop : w.laid[r * 3]);
+    const rad = THREE.MathUtils.lerp(radOf(r0), radOf(r1), k - r0);
+    const a = THREE.MathUtils.degToRad(angle);
+    // Up a wall past the water's edge there's no water: it rests where the water would be, at its edge's height
+    const d = Math.min(surfaceRadius(a - bank, rad, wall), wall);
+    const out = p.up.clone().multiplyScalar(-Math.cos(a)).addScaledVector(p.right, Math.sin(a));
+    return { pos: p.pos.clone().addScaledVector(out, d), up: out.negate() };
+  }
+
+  /** How far surfaceAt strays from pipe `index`'s drawn water, at worst (units), checked at the middle of each row. */
+  surfaceError(index: number) {
+    const w = this.sheets[index];
+    if (!w) return NaN;
+    const pos = w.mesh.geometry.getAttribute("position") as THREE.BufferAttribute, mid = (SHEET_COLUMNS - 1) / 2;
+    let worst = 0;
+    for (let r = 0; r < w.rows; r++) {
+      const at = this.surfaceAt(index, w.frames[r].s, THREE.MathUtils.radToDeg(w.frames[r].bank))!.pos;
+      const i = r * SHEET_COLUMNS + mid;
+      worst = Math.max(worst, at.distanceTo(new THREE.Vector3(pos.getX(i), -pos.getZ(i), pos.getY(i))));
+    }
+    return worst;
+  }
+
+  /** How far the water's edges in pipe `index` stop short of its wall, at worst (units; negative = tucked into the wall). */
+  edgeGap(index: number) {
+    const w = this.sheets[index];
+    if (!w) return NaN;
+    const pos = w.mesh.geometry.getAttribute("position") as THREE.BufferAttribute, n = SHEET_COLUMNS, wall = radiusOf(w.pipe.spec);
+    let worst = -Infinity;
+    const p = new THREE.Vector3();
+    for (let r = 0; r < w.rows; r++) for (const c of [0, n - 1]) {
+      // (three.js xyz back to Blender's)
+      p.set(pos.getX(r * n + c), -pos.getZ(r * n + c), pos.getY(r * n + c)).sub(w.frames[r].pos);
+      p.addScaledVector(w.frames[r].tangent, -p.dot(w.frames[r].tangent));
+      worst = Math.max(worst, wall - p.length());
+    }
+    return worst;
   }
 
   /** Where the falls land now, and whether each is pouring (a fall under the flood is drowned). */
@@ -854,27 +1075,28 @@ export class PipesWater {
   /** Lay each pipe's water sheet: lifted where surges are, banked round bends, foamy on surge fronts, still where flooded.
    *  Only rows whose water changed since last frame are rewritten and sent to the GPU (most of the level is calm). */
   private laySheets() {
-    const level = this.level, n = FLOW.across, spread = THREE.MathUtils.degToRad(FLOW.sheet);
+    const level = this.level, n = SHEET_COLUMNS;
     for (const w of this.sheets) {
       if (!w) continue;
+      const wall = radiusOf(w.pipe.spec), half = sheetHalf(w.pipe);
       const pos = w.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
       const row = w.mesh.geometry.getAttribute("aRow") as THREE.BufferAttribute;
       let first = -1, last = -1;
       for (let r = 0; r < w.rows; r++) {
         const f = w.frames[r];
-        const rad = waterRadius(w.pipe) - level.levelAt(w.index, f.s) + 0.05;
-        const foam = surgeFoam(level.surges, w.index, f.s), still = level.flooded(w.index, f.s) ? 0 : 1;
+        const rad = waterRadius(w.pipe) - level.levelAt(w.index, f.s) + FLOW.sheetDrop;
+        const foam = surgeFoam(level.surges, w.index, f.s, (g) => level.behindFront(g, w.index, f.s)), still = level.flooded(w.index, f.s) ? 0 : 1;
         const k = r * 3;
         if (Math.abs(w.laid[k] - rad) < 1e-4 && Math.abs(w.laid[k + 1] - foam) < 1e-3 && w.laid[k + 2] === still) continue;
         w.laid[k] = rad; w.laid[k + 1] = foam; w.laid[k + 2] = still;
         if (first < 0) first = r;
         last = r;
         for (let c = 0; c < n; c++) {
-          const a = f.bank - spread + (2 * spread * c) / (n - 1);
+          const col = sheetColumn(c, rad, wall, half), a = f.bank + col.angle, d = col.radius;
           const ca = Math.cos(a), sa = Math.sin(a);
-          const x = f.pos.x + rad * (-ca * f.up.x + sa * f.right.x);
-          const y = f.pos.y + rad * (-ca * f.up.y + sa * f.right.y);
-          const z = f.pos.z + rad * (-ca * f.up.z + sa * f.right.z);
+          const x = f.pos.x + d * (-ca * f.up.x + sa * f.right.x);
+          const y = f.pos.y + d * (-ca * f.up.y + sa * f.right.y);
+          const z = f.pos.z + d * (-ca * f.up.z + sa * f.right.z);
           pos.setXYZ(r * n + c, x, z, -y);
           row.setX(r * n + c, foam); row.setZ(r * n + c, still);
         }

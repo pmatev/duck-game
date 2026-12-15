@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { CHAMBER, OUTFALL, PIPES, PipesLevel, type Surge } from "../../src/pipes";
-import { FLOW, bankAngle, fallPath, flowPhase, poolFlow, rapids, surgeFoam } from "../../src/pipesWater";
+import { FLOW, SHEET_COLUMNS, bankAngle, joinBanks, fallPath, flowPhase, poolFlow, rapids, sheetColumn, surgeFoam, underWater } from "../../src/pipesWater";
 
 const FORWARD = new THREE.Vector2(-7.2, 8.7);
 
@@ -22,6 +22,18 @@ describe("pipes water: flow", () => {
     const bend = 0.1, v = 3;
     expect(THREE.MathUtils.degToRad(-bankAngle(bend, v))).toBeCloseTo(Math.atan(v * v * bend / PIPES.wallGravity));
     expect(Math.abs(bankAngle(1, 7))).toBeLessThanOrEqual(FLOW.bankMax);
+  });
+
+  it("where two pipes join, both bank to the same angle and ease into it, so the water doesn't step", () => {
+    const flat = new Array(20).fill(0), banked = new Array(20).fill(0.4);
+    const a = joinBanks(flat, undefined, 0.2), b = joinBanks(banked, 0.2, undefined);
+    expect(a[19]).toBeCloseTo(0.2);
+    expect(b[0]).toBeCloseTo(0.2);
+    // Eased: no row turns much more than its neighbours
+    for (const banks of [a, b]) for (let r = 1; r < 20; r++) expect(Math.abs(banks[r] - banks[r - 1])).toBeLessThan(0.06);
+    // Away from the joint each keeps its own banking
+    expect(a[0]).toBeCloseTo(0);
+    expect(b[19]).toBeCloseTo(0.4);
   });
 
   it("the big drop banks and froths more than the flat waste pipe", () => {
@@ -71,5 +83,47 @@ describe("pipes water: falls and the pool", () => {
     expect(mouth.length()).toBeGreaterThan(mid.length()); // quicker as it nears the mouth
     expect(poolFlow(35, -2, [], false).length()).toBe(0);
     expect(poolFlow(29, 0, [{ ...fall, on: false }], false).length()).toBe(0); // a drowned fall stirs nothing
+  });
+});
+
+describe("pipes water: joined to the pipe", () => {
+  const wall = PIPES.radius, calm = PIPES.radius - PIPES.depth + 0.05, half = 2;
+  const deg = THREE.MathUtils.radToDeg;
+  // The tallest the water gets: a pipe's water never rises above its crown, less the duck's headroom
+  const highest = 0.1 + 0.05;
+
+  it("both edges of the water curl out and tuck into the wall, calm or in a surge, so there's never a gap under it", () => {
+    for (const rad of [calm, 0.9, highest]) {
+      const first = sheetColumn(0, rad, wall, half), last = sheetColumn(SHEET_COLUMNS - 1, rad, wall, half);
+      for (const edge of [first, last]) expect(edge.radius, `edge at depth ${rad}`).toBeGreaterThan(wall);
+      expect(first.angle).toBeCloseTo(-last.angle);
+      // Out from the middle the lip only ever climbs further round and further out: no folds
+      for (let c = SHEET_COLUMNS / 2 + 1; c < SHEET_COLUMNS; c++) {
+        const a = sheetColumn(c - 1, rad, wall, half), b = sheetColumn(c, rad, wall, half);
+        expect(b.angle).toBeGreaterThan(a.angle);
+        expect(b.radius).toBeGreaterThanOrEqual(a.radius);
+      }
+    }
+  });
+
+  it("the middle of the water is where the duck floats, and a surge wraps further up the walls than calm water", () => {
+    const mid = sheetColumn((SHEET_COLUMNS - 1) / 2, calm, wall, half);
+    expect(mid.angle).toBeCloseTo(0);
+    expect(mid.radius).toBeCloseTo(calm);
+    const reach = (rad: number) => deg(sheetColumn(SHEET_COLUMNS - 1, rad, wall, half).angle);
+    expect(reach(calm)).toBeGreaterThan(FLOW.sheet);
+    expect(reach(highest)).toBeGreaterThan(reach(calm) + 15);
+    expect(reach(highest)).toBeLessThanOrEqual(FLOW.lipMax + 1e-6);
+  });
+
+  it("the chase camera, up by the pipe's crown, is always in the air, even with the tallest surge banked round a bend", () => {
+    for (const rad of [calm, highest]) for (const bank of [-FLOW.bankMax, 0, FLOW.bankMax]) {
+      // The camera rides 0.35 above the centre line (PIPE_CAM.above), 180 degrees round from the pipe's bottom
+      const camera = underWater(0.35, Math.PI - THREE.MathUtils.degToRad(bank), rad, wall);
+      expect(camera, `depth ${rad}, bank ${bank}`).toBeLessThan(0);
+    }
+    // Under the water is under it: just below the surface, and in the lip next to the wall
+    expect(underWater(calm + 0.1, 0, calm, wall)).toBeCloseTo(0.1);
+    expect(underWater(wall - 0.02, THREE.MathUtils.degToRad(FLOW.sheet + 2), calm, wall)).toBeGreaterThan(0);
   });
 });
