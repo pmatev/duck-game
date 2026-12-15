@@ -4,6 +4,7 @@
  * towards the far end, and little bubbles drift along it so a child can see where it flows.
  * Plain logic in Blender's ground plane, so tests can inspect it; src/tapView.ts draws it.
  */
+import { drift, easeLevel, onlyFlow, seededRandom, type FlowAt } from "./floaters";
 import type { Bounds } from "./sim";
 
 export const TAP = {
@@ -46,7 +47,8 @@ export class Tap {
   readonly spoutY = 0;
   private wait = 0;
   private spawn = 0;
-  private seed = 1;
+  // A small fixed-seed generator, so play tests see the same bubbles every run
+  private readonly random = seededRandom(1);
 
   constructor(readonly bounds: Bounds) {
     this.spoutX = bounds.minX + TAP.spoutIn;
@@ -85,21 +87,12 @@ export class Tap {
   }
 
   /** Advance `dt` seconds: ease the stream, and move the bubbles along with `flowAt` (the whole water's flow). */
-  step(dt: number, flowAt: (x: number, y: number) => { flowX: number; flowY: number } = (x, y) => {
-    const f = this.flowAt(x, y);
-    return { flowX: f.x, flowY: f.y };
-  }) {
+  step(dt: number, flowAt: FlowAt = onlyFlow((x, y) => this.flowAt(x, y))) {
     if (!(dt > 0)) return;
     this.wait = Math.max(0, this.wait - dt);
     const target = this.on ? 1 : 0;
-    this.level += Math.sign(target - this.level) * Math.min(Math.abs(target - this.level), dt / TAP.ramp);
-    const b = this.bounds;
-    for (const p of this.bubbles) {
-      const f = flowAt(p.x, p.y);
-      p.x = Math.min(b.maxX - p.r, Math.max(b.minX + p.r, p.x + f.flowX * dt));
-      p.y = Math.min(b.maxY - p.r, Math.max(b.minY + p.r, p.y + f.flowY * dt));
-      p.age += dt;
-    }
+    this.level = easeLevel(this.level, target, dt, TAP.ramp);
+    drift(this.bubbles, this.bounds, flowAt, dt);
     for (let i = this.bubbles.length - 1; i >= 0; i--) if (this.bubbles[i].age > TAP.bubbleLife) this.bubbles.splice(i, 1);
     this.spawn += dt * TAP.bubbleRate * this.level;
     while (this.spawn >= 1) {
@@ -117,11 +110,5 @@ export class Tap {
     this.on = false;
     this.level = this.wait = this.spawn = 0;
     this.bubbles.length = 0;
-  }
-
-  private random() {
-    // A small fixed-seed generator, so play tests see the same bubbles every run
-    this.seed = (this.seed * 16807) % 2147483647;
-    return (this.seed - 1) / 2147483646;
   }
 }
