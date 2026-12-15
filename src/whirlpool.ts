@@ -6,6 +6,7 @@
  * and then heads off straight shoots out (see TUNING.coastDrag in sim.ts).
  * Plain logic in Blender's ground plane, so tests can inspect it; src/whirlView.ts draws it.
  */
+import { drift, easeLevel, onlyFlow, seededRandom, type Floater, type FlowAt } from "./floaters";
 import type { Bounds } from "./sim";
 
 export const WHIRL = {
@@ -43,7 +44,7 @@ export const WHIRL = {
   gulpTime: 0.9,
 };
 
-export interface Mote { x: number; y: number; r: number; age: number }
+export type Mote = Floater;
 
 export class Whirlpool {
   /** Seconds left with the plug out (0 = plug in). */
@@ -54,7 +55,7 @@ export class Whirlpool {
   readonly y = 0;
   readonly motes: Mote[] = [];
   private spawn = 0;
-  private seed = 3;
+  private readonly random = seededRandom(3);
 
   constructor(readonly bounds: Bounds) {
     this.x = bounds.maxX - WHIRL.plugIn;
@@ -114,21 +115,13 @@ export class Whirlpool {
   }
 
   /** Advance `dt` seconds; motes drift on `flowAt` (the whole water's flow). */
-  step(dt: number, flowAt: (x: number, y: number) => { flowX: number; flowY: number } = (x, y) => {
-    const f = this.flowAt(x, y);
-    return { flowX: f.x, flowY: f.y };
-  }) {
+  step(dt: number, flowAt: FlowAt = onlyFlow((x, y) => this.flowAt(x, y))) {
     if (!(dt > 0)) return;
     this.out = Math.max(0, this.out - dt);
     const target = this.out > 0 ? 1 : 0;
-    this.level += Math.sign(target - this.level) * Math.min(Math.abs(target - this.level), dt / WHIRL.ramp);
+    this.level = easeLevel(this.level, target, dt, WHIRL.ramp);
     const b = this.bounds;
-    for (const m of this.motes) {
-      const f = flowAt(m.x, m.y);
-      m.x = Math.min(b.maxX - m.r, Math.max(b.minX + m.r, m.x + f.flowX * dt));
-      m.y = Math.min(b.maxY - m.r, Math.max(b.minY + m.r, m.y + f.flowY * dt));
-      m.age += dt;
-    }
+    drift(this.motes, b, flowAt, dt);
     for (let i = this.motes.length - 1; i >= 0; i--) {
       const m = this.motes[i];
       // Swallowed by the plug hole, or faded away
@@ -149,10 +142,5 @@ export class Whirlpool {
     this.out = this.level = this.spawn = this.eyeFor = 0;
     this.gulped = -1;
     this.motes.length = 0;
-  }
-
-  private random() {
-    this.seed = (this.seed * 16807) % 2147483647;
-    return (this.seed - 1) / 2147483646;
   }
 }
