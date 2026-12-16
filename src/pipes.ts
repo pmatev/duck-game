@@ -21,6 +21,7 @@ import { DuckSim, EDGE_PAD, type Bounds } from "./sim";
 import { Waves } from "./waves";
 import { WIND, WindRoute, buttonSpot, chutePoints, windStart } from "./pipesWind";
 import { seeded } from "./pipesLight";
+import { LooseSock } from "./pipesSock";
 
 export const PIPES = {
   /** Pipe radius (units): storybook pipes 35 cm across (Peter's pick). */
@@ -412,7 +413,7 @@ export class PipesLevel {
   facing = 1;
   /** Rising water: how far the chamber has filled above normal, and the loose sock that plugs the outfall. */
   flood = 0;
-  readonly sock = { pos: new THREE.Vector2(SOCK_START.x, SOCK_START.y), vel: new THREE.Vector2(), plugged: false, held: 0, /** seconds before the outflow can draw it back in after it pops out */ cool: 0 };
+  readonly sock = new LooseSock();
   washerReached = false;
   /** The washing machine: seconds to its next cycle, surges still to send in this set and when, and the set's catches. */
   washerIn: number = PIPES.setFirst;
@@ -1000,7 +1001,7 @@ export class PipesLevel {
       }
     }
     this.stepChamberWater(dt);
-    this.pushSock(dt);
+    if (this.sock.push(this.chamberSim.pos, this.chamberSim.vel, dt)) this.squeakNow();
     // Bumping the plug out of the outfall's mouth
     // (a hard bump, a while after it went in, so the shove that plugged it doesn't knock it straight out again)
     if (this.sock.plugged && this.sock.held > PIPES.unplugAfter && hit?.axis === "x" && hit.away === -1 && hit.strength >= PIPES.unplugHit
@@ -1193,72 +1194,13 @@ export class PipesLevel {
       if ((sock.held += dt) >= PIPES.plugHold) this.unplug();
     } else {
       this.flood = Math.max(0, this.flood - PIPES.drainRate * dt);
-      if (this.mode !== "chamber") this.driftSock(dt);
-    }
-  }
-
-  /** The duck shoves the loose sock along; it drifts to a stop, and plugs the outfall if it reaches its mouth. */
-  private pushSock(dt: number) {
-    const sock = this.sock, sim = this.chamberSim;
-    if (sock.plugged) return;
-    const gap = sock.pos.clone().sub(sim.pos);
-    const d = gap.length();
-    if (d < PIPES.sockReach && d > 1e-6) {
-      const n = gap.divideScalar(d);
-      sock.pos.copy(sim.pos).addScaledVector(n, PIPES.sockReach);
-      const shove = sim.vel.dot(n) * PIPES.sockPush;
-      const now = sock.vel.dot(n);
-      if (shove > now) sock.vel.addScaledVector(n, shove - now);
-    }
-    this.driftSock(dt);
-  }
-
-  private driftSock(dt: number) {
-    const sock = this.sock, c = CHAMBER, pad = 0.55;
-    // The water running out of the chamber draws a nearby sock into the outfall's mouth
-    const toMouth = new THREE.Vector2(c.maxX - 0.3, OUTFALL.y).sub(sock.pos);
-    const d = toMouth.length();
-    sock.cool = Math.max(0, sock.cool - dt);
-    if (sock.cool === 0 && d < PIPES.sockPullReach && d > 1e-6) sock.vel.addScaledVector(toMouth, (PIPES.sockPull * dt) / d);
-    else {
-      // Off the walls, except the east wall either side of the outfall's mouth, where a sock is slid along into it
-      const e = PIPES.sockEddy, push = PIPES.sockEddyPush * dt;
-      const off = (gap: number) => Math.max(0, 1 - gap / e) * push;
-      const byMouth = Math.abs(sock.pos.y - OUTFALL.y) < OUTFALL.halfWidth + PIPES.sockPullReach;
-      sock.vel.x += off(sock.pos.x - c.minX) - (byMouth ? 0 : off(c.maxX - sock.pos.x));
-      sock.vel.y += off(sock.pos.y - c.minY) - off(c.maxY - sock.pos.y);
-    }
-    sock.vel.multiplyScalar(Math.exp(-PIPES.sockDrag * dt));
-    sock.pos.addScaledVector(sock.vel, dt);
-    if (sock.cool === 0 && sock.pos.x >= c.maxX - pad && Math.abs(sock.pos.y - OUTFALL.y) <= OUTFALL.halfWidth) {
-      sock.plugged = true;
-      sock.held = 0;
-      sock.pos.set(c.maxX - 0.3, OUTFALL.y);
-      sock.vel.set(0, 0);
-      this.squeakNow();
-      return;
-    }
-    for (const [axis, lo, hi] of [["x", c.minX + pad, c.maxX - pad], ["y", c.minY + pad, c.maxY - pad]] as const) {
-      if (sock.pos[axis] < lo) { sock.pos[axis] = lo; sock.vel[axis] *= -0.3; }
-      if (sock.pos[axis] > hi) { sock.pos[axis] = hi; sock.vel[axis] *= -0.3; }
+      if (this.mode !== "chamber" && sock.drift(dt)) this.squeakNow();
     }
   }
 
   /** Push the sock into the outfall's mouth (for tests), or let it go: it pops back out and the chamber drains. */
-  plugOutfall() {
-    this.sock.pos.set(CHAMBER.maxX - 0.4, OUTFALL.y);
-    this.sock.vel.set(0, 0);
-    this.sock.cool = 0;
-    this.driftSock(0);
-  }
-  unplug() {
-    const sock = this.sock;
-    if (!sock.plugged) return;
-    sock.plugged = false;
-    sock.pos.set(CHAMBER.maxX - 1.2, OUTFALL.y);
-    sock.vel.set(-2.5, 0);
-    sock.cool = 4;
-  }
+  plugOutfall() { if (this.sock.plugOutfall()) this.squeakNow(); }
+  unplug() { this.sock.unplug(); }
 
   /** Back to the top, under the plughole. */
   restart() {
@@ -1282,10 +1224,7 @@ export class PipesLevel {
     this.sinceSurf = Infinity;
     // A fresh chamber: drained, the sock back where it lay (goals like washerReached stay done)
     this.flood = 0;
-    this.sock.plugged = false;
-    this.sock.cool = 0;
-    this.sock.pos.set(SOCK_START.x, SOCK_START.y);
-    this.sock.vel.set(0, 0);
+    this.sock.reset();
     // A new long pipe, with new buttons to catch (or, in the hub, back in through the spout)
     if (this.part === "hub") this.flyIn();
     else this.startWind();
