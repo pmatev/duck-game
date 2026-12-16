@@ -41,7 +41,7 @@ A flat, cel-shaded look. Rounded objects (the duck, the tub) get two shading ban
 | File | Contents | File size | Last changed |
 | --- | --- | --- | --- |
 | `public/models/duck.glb` | 1 meshes, 5058 vertices, 10096 triangles; 10 bones (root, body, tail, wing_L, wing_R, neck, beak_U, beak_L, eye_L, eye_R); materials: duck, beak, eye; 0 animations | 282 KB | 2026-12-12 |
-| `public/models/pipes.glb` | 28 meshes, 86588 vertices, 53340 triangles; no skeleton; materials: paint; 0 animations | 266 KB | 2026-12-14 |
+| `public/models/pipes.glb` | 28 meshes, 86603 vertices, 53368 triangles; no skeleton; materials: paint; 0 animations | 266 KB | 2026-12-15 |
 <!-- /sync:inventory -->
 
 ## Where the game and the art differ
