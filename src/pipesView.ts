@@ -532,12 +532,12 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
       drawn.delete(i);
     }
     for (const [btn, mesh] of buttonMeshes) if (level.retired.has(btn.pipe)) { scene.remove(mesh); buttonMeshes.delete(btn); }
-    level.windPieces.forEach((i, k) => {
+    level.wind.pieces.forEach((i, k) => {
       if (drawn.has(i) || level.retired.has(i)) return;
       const pipe = level.pipes[i];
       const next = level.pipeIndex(pipe.spec.next);
       if (next < 0) return; // (not until the piece after it is made)
-      const prev = k > 0 ? level.pipes[level.windPieces[k - 1]] : level.pipes[0];
+      const prev = k > 0 ? level.pipes[level.wind.pieces[k - 1]] : level.pipes[0];
       const lit: BakedLight[] = [];
       const speckPts: THREE.Vector3[] = [];
       glowAlong(prev, lit);
@@ -549,7 +549,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
       objs.push(cloud);
       water.addPipe(i, lit);
       drawn.set(i, objs);
-      for (const btn of level.buttons) {
+      for (const btn of level.wind.buttons) {
         if (btn.pipe !== i) continue;
         const mesh = buttonLook.make(btn.colour);
         const p = pipe.at(btn.s), a = THREE.MathUtils.degToRad(btn.angle);
@@ -579,13 +579,13 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   document.body.appendChild(counter);
   let counterText = "", homeFor = Infinity, popFor = Infinity;
   const showCounter = (dt: number) => {
-    const onLong = level.need > 0 && level.mode === "pipe" && (level.windPiece() >= 0 || (level.current.spec.name === "bath" && level.passedUBend) || level.current.spec.name === "chute");
+    const onLong = level.wind.need > 0 && level.mode === "pipe" && (level.windPiece() >= 0 || (level.current.spec.name === "bath" && level.passedUBend) || level.current.spec.name === "chute");
     if (level.picked === "button") popFor = 0;
     popFor += dt;
-    homeFor = level.caught >= level.need ? homeFor + dt : 0;
-    const done = level.caught >= level.need;
+    homeFor = level.wind.caught >= level.wind.need ? homeFor + dt : 0;
+    const done = level.wind.caught >= level.wind.need;
     counter.style.display = onLong && (!done || homeFor < BUTTONS_LOOK.homeShow) ? "block" : "none";
-    const text = done ? `All ${level.need} buttons! Off to the big drop` : `Buttons ${level.caught} / ${level.need}`;
+    const text = done ? `All ${level.wind.need} buttons! Off to the big drop` : `Buttons ${level.wind.caught} / ${level.wind.need}`;
     if (text !== counterText) counter.textContent = counterText = text;
     counter.style.transform = `translateX(-50%) scale(${popFor < 0.25 ? 1.25 : 1})`;
   };
@@ -789,7 +789,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     syncWind();
     showCounter(dt);
     for (const [btn, mesh] of buttonMeshes) {
-      mesh.visible = !btn.taken && level.caught < level.need;
+      mesh.visible = !btn.taken && level.wind.caught < level.wind.need;
       // A slow wobble, so it catches the light and the eye
       mesh.quaternion.copy(mesh.userData.base).multiply(wobble.setFromAxisAngle(Z_AXIS, 0.5 * Math.sin(level.t * 2 + btn.colour)));
     }
@@ -880,7 +880,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     }, cutWalls: () => walls.filter((w) => w.low.visible).map((w) => w.side), water: () => ({ time: water.time, edgeGap: level.mode === "pipe" ? water.edgeGap(level.pipe) : NaN, falls: water.fallSpots(), ripples: water.ripples, foam: { chamber: water.chamberFoam.puffs.length, pipe: water.pipeFoam.puffs.length, popped: water.chamberFoam.popped + water.pipeFoam.popped, pipeAtEnd: water.pipeFoamAtEnd() } }), ripplePeak: () => water.ripplePeak(),
     wind: () => ({
       drawn: [...drawn.keys()].map((i) => level.pipes[i].spec.name),
-      buttons: level.buttons.map((btn) => ({ pipe: level.pipes[btn.pipe].spec.name, s: btn.s, angle: btn.angle, taken: btn.taken, shown: !!buttonMeshes.get(btn)?.visible })),
+      buttons: level.wind.buttons.map((btn) => ({ pipe: level.pipes[btn.pipe].spec.name, s: btn.s, angle: btn.angle, taken: btn.taken, shown: !!buttonMeshes.get(btn)?.visible })),
     }) } };
 }
 

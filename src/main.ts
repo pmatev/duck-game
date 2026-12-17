@@ -591,7 +591,7 @@ if (params.has("test")) {
       /** The long pipe: pieces drawn, and its lost buttons. */
       wind() { return pipes?.wind() ?? null; },
       /** Count `n` of the long pipe's buttons as caught already (to film the last one). */
-      caught(n: number) { if (pipes) pipes.level.caught = n; },
+      caught(n: number) { if (pipes) pipes.level.wind.caught = n; },
     },
     bounds: TUB_WATER,
     /** Screen-up direction in Blender xy, and the gap kept from the tub sides. */
