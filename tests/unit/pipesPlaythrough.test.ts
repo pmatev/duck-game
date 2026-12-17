@@ -58,7 +58,7 @@ describe("pipes play-through: every goal is reachable with the controls alone", 
     for (let i = 0; i < 60 * 300 && !l.rideOver; i++) {
       const m = l.mode;
       // Paddle all the way, steering up the wall for the next button ahead, and carving up the big drop's outside wall for the teaspoon
-      const next = l.buttons.find((b) => !b.taken && b.pipe === l.pipe && b.s > l.s - 0.3 && b.s - l.s < 8);
+      const next = l.wind.buttons.find((b) => !b.taken && b.pipe === l.pipe && b.s > l.s - 0.3 && b.s - l.s < 8);
       const want = m === "pipe" && next ? next.angle : 0;
       const steer = m === "pipe" && l.current.spec.name === "drop" ? ["ArrowRight"] : want > l.angle + 4 ? ["ArrowRight"] : want < l.angle - 4 ? ["ArrowLeft"] : [];
       hold(l, "ArrowUp", ...steer);

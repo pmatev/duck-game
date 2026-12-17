@@ -11,6 +11,9 @@
  * Plain code (no drawing), so unit tests can inspect it. Positions are Blender axes (x, y ground, z up), in units of 10 cm.
  */
 
+import { seeded } from "./pipesLight";
+import type { Button, Pipe, PipeSpec } from "./pipes";
+
 export { seeded as seededRand } from "./pipesLight";
 
 type V3 = [number, number, number];
@@ -244,4 +247,95 @@ export function buttonSpot(rand: () => number, length: number, bendAt: (s: numbe
   // Bending right throws the duck up the left wall (negative angles), and the other way round
   const side = Math.abs(bend) > 0.05 ? -Math.sign(bend) : rand() < 0.5 ? -1 : 1;
   return { s, angle: Math.round(side * up) };
+}
+
+/**
+ * The long pipe on one level: its pieces on this ride (indices into the level's `pipes`, oldest first), the lost buttons
+ * lying in it, and how many have been caught this ride. It adds its pieces to `pipes` as the duck rides, and puts pieces
+ * no longer drawn in `retired` (the view drops their meshes).
+ */
+export class LongPipe {
+  pieces: number[] = [];
+  buttons: Button[] = [];
+  caught = 0;
+  private ride = 0;
+  private route?: WindRoute;
+  private rand!: () => number;
+  /** Each piece's first route step (for giving its cells back). */
+  private firsts: number[] = [];
+  /** Which piece has the duck reached (index into pieces; -1 before it). */
+  private reached = -1;
+  private done = false;
+
+  /** `need`: buttons to catch before it turns for home (0: straight home); `seed`: its twists and turns. */
+  constructor(private readonly pipes: Pipe[], private readonly retired: Set<number>, private readonly make: (spec: PipeSpec) => Pipe,
+    readonly need: number, private readonly seed: number) {}
+
+  /** A fresh long pipe for a new ride (the duck in pipe `pipe`): new twists and turns, no buttons caught yet. */
+  start(pipe: number) {
+    for (const i of this.pieces) this.retired.add(i);
+    this.rand = seeded(this.seed * 7919 + this.ride++ * 104729);
+    this.route = new WindRoute(this.rand);
+    this.pieces = [];
+    this.firsts = [];
+    this.buttons = [];
+    this.caught = 0;
+    this.reached = -1;
+    this.done = false;
+    this.addPiece();
+    this.pipes[0].spec.next = this.pipes[this.pieces[0]].spec.name;
+    this.ahead(pipe);
+  }
+
+  /** Make the long pipe's next piece (the last one leads into the chute), maybe with a button in it. */
+  private addPiece() {
+    const home = this.caught >= this.need;
+    const piece = this.route!.piece(home);
+    const name = `wind${this.ride}.${this.pieces.length}`;
+    const pipe = this.make({ name, kind: "plastic", flow: home ? WIND.homeFlow : WIND.flow, next: piece.final ? "chute" : `wind${this.ride}.${this.pieces.length + 1}`, points: piece.points });
+    this.pipes.push(pipe);
+    this.pieces.push(this.pipes.length - 1);
+    this.firsts.push(piece.first);
+    if (piece.final) this.done = true;
+    // A button in some pieces, and always after two without (none once enough are caught)
+    const recent = this.pieces.slice(-3, -1);
+    const due = recent.length === 2 && !this.buttons.some((b) => recent.includes(b.pipe));
+    if (!home && !piece.final && (this.rand() < WIND.buttonChance || due)) {
+      const { s, angle } = buttonSpot(this.rand, pipe.length, (at) => pipe.at(at).bend);
+      this.buttons.push({ pipe: this.pipes.length - 1, s, angle, colour: Math.floor(this.rand() * 1000), taken: false });
+    }
+  }
+
+  /** All the buttons caught (the duck in pipe `pipe`): the piece made but not yet drawn is made again, heading home. */
+  turnForHome(pipe: number) {
+    const last = this.pieces.length - 1;
+    if (this.done || last <= this.reached + 1) return;
+    this.retired.add(this.pieces[last]);
+    this.route!.unmake(this.firsts[last]);
+    this.pieces.pop();
+    this.firsts.pop();
+    this.buttons = this.buttons.filter((b) => !this.retired.has(b.pipe));
+    this.ahead(pipe); // (made again under the same name, so the piece before leads into it)
+  }
+
+  /**
+   * The duck is in pipe `pipe`: keep two pieces made ahead of the one it's in (the view draws a piece once the one after
+   * it is made, so the next is always drawn, lit to match where they join), and forget old ones.
+   */
+  ahead(pipe: number) {
+    if (!this.route) return; // (the hub has no long pipe)
+    const k = this.pieces.indexOf(pipe);
+    if (k > this.reached) this.reached = k;
+    while (!this.done && this.pieces.length < this.reached + 3) this.addPiece();
+    // Pieces two behind the duck are out of sight: drop them, and let the pipe use their cells again
+    for (let i = 0; i < this.reached - 1; i++) {
+      const p = this.pieces[i];
+      if (this.retired.has(p)) continue;
+      this.retired.add(p);
+      this.route.forget(this.firsts[i + 1]);
+    }
+  }
+
+  /** The piece pipe `index` is, counted from the long pipe's start (-1: not in it). */
+  piece(index: number) { return this.pieces.indexOf(index); }
 }
