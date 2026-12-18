@@ -48,7 +48,8 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/foam.ts`, `src/foamView.ts` | The soap foam's drift, clumping and merging, and its looks (`?foam=`) |
 | `src/tap.ts`, `src/tapView.ts` | The tap: bump a handle to run a current down the tub |
 | `src/whirlpool.ts`, `src/whirlView.ts` | The plug: tug the chain for a whirlpool that can gulp the duck down to the pipes |
-| `src/pipes.ts`, `src/pipesView.ts`, `src/pipesLight.ts` | Level 2, the pipes: its rules, its drawing and its baked glowing-water lighting |
+| `src/pipes.ts`, `src/pipesView.ts`, `src/pipesLight.ts` | Level 2, the pipes: its behaviour, its drawing and its baked glowing-water lighting |
+| `src/pipesMap.ts` | The pipes level's map and tuning: the numbers that set how the pipes feel, where every pipe runs and where things sit in the chamber |
 | `src/pipesWind.ts` | The long winding pipe, made up as the duck rides it |
 | `src/pipesSock.ts` | The loose sock in the chamber: the duck shoves it, eddies turn it out of corners, and it can plug the outfall |
 | `src/pipesWater.ts` | The pipes' flowing water, falls and the chamber's pool |
