@@ -13,6 +13,7 @@ import { CHAMBER, DAMS, GRATE, LEDGE, LOST, PIPES, PIPE_SPECS, PLUGHOLE, Pipe, P
 import { GARDEN, makeGarden } from "./pipesGarden";
 import { GamepadInput, TouchStick } from "./input";
 import { glowingPaint, piece, placedPiece } from "./pipesArt";
+import { PipesHud } from "./pipesHud";
 import { PipesWater, type FallSpot } from "./pipesWater";
 import type { Button } from "./pipes";
 import { bake, factor, GLOW, lightAt, makeSpecks, ROUTE_LIGHT, seeded, type BakedLight } from "./pipesLight";
@@ -397,20 +398,6 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     return { name: l.name, mesh };
   });
 
-  // The to-do list: a little note in the corner, ticked as goals are done
-  const note = document.createElement("div");
-  note.id = "todo";
-  Object.assign(note.style, {
-    position: "fixed", top: "12px", left: "12px", padding: "8px 12px", borderRadius: "8px", background: "rgba(255,248,236,0.88)",
-    font: "600 13px/1.45 system-ui, sans-serif", color: "#6b5546", pointerEvents: "none", userSelect: "none", whiteSpace: "pre",
-  });
-  document.body.appendChild(note);
-  let noteText = "";
-  const writeNote = () => {
-    const text = "Things to do\n" + level.goals().map((g) => `${g.done ? "☑" : "☐"} ${g.label}${g.count ? ` (${g.count})` : ""}`).join("\n");
-    if (text !== noteText) note.textContent = noteText = text;
-  };
-
   // The loose sock: floats on the chamber water until it's pushed into the outfall's mouth
   const looseSock = new THREE.Mesh(piece("sock"), sockMaterial);
   looseSock.scale.setScalar(0.78); // a smaller sock than the ones wedged in the pipes
@@ -469,41 +456,8 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   scene.add(splashRing);
   let splashAge = Infinity;
 
-  // The finale: once the duck is floating down the garden stream, the to-do list comes up with "Ride again"
-  const finale = document.createElement("div");
-  finale.id = "finale";
-  Object.assign(finale.style, {
-    position: "fixed", right: "24px", top: "50%", transform: "translateY(-50%)", padding: "16px 22px 18px", borderRadius: "14px",
-    background: "rgba(255,248,236,0.94)", font: "600 15px/1.6 system-ui, sans-serif", color: "#6b5546", textAlign: "left",
-    boxShadow: "0 6px 24px rgba(60,40,20,0.18)", display: "none", minWidth: "260px",
-  });
-  const finaleTitle = document.createElement("div");
-  Object.assign(finaleTitle.style, { font: "700 22px/1.3 system-ui, sans-serif", marginBottom: "8px", textAlign: "center" });
-  finaleTitle.textContent = "Out in the garden!";
-  const finaleList = document.createElement("div");
-  finaleList.style.whiteSpace = "pre";
-  const again = document.createElement("button");
-  again.id = "ride-again";
-  again.textContent = "Ride again";
-  Object.assign(again.style, {
-    display: "block", margin: "14px auto 0", padding: "8px 22px", border: "none", borderRadius: "20px", background: "#F2C94C",
-    color: "#5a4636", font: "700 16px system-ui, sans-serif", cursor: "pointer",
-  });
-  // (pointerdown, so the click doesn't also squeak)
-  again.addEventListener("pointerdown", (e) => { e.stopPropagation(); rideAgain(); });
-  again.addEventListener("click", () => { if (level.finished) rideAgain(); });
-  finale.append(finaleTitle, finaleList, again);
-  document.body.appendChild(finale);
-  addEventListener("keydown", (e) => { if ((e.code === "Enter" || e.code === "NumpadEnter") && level.finished) rideAgain(); });
-  let finaleText = "";
-  const showFinale = () => {
-    const on = level.finished;
-    finale.style.display = on ? "block" : "none";
-    note.style.display = on ? "none" : "block";
-    if (!on) return;
-    const text = level.goals().map((g) => `${g.done ? "☑" : "☐"} ${g.label}${g.count ? ` (${g.count})` : ""}`).join("\n");
-    if (text !== finaleText) finaleList.textContent = finaleText = text;
-  };
+  // The to-do list, the long pipe's button count and the finale's "Ride again" (src/pipesHud.ts)
+  const hud = new PipesHud(level, rideAgain, BUTTONS_LOOK.homeShow);
 
   // The water: sheets down the pipes, falls into the chamber and its pool (src/pipesWater.ts)
   // Live ripples as in the bath (off with ?water=flat, as most play tests run), read back at once in test mode
@@ -567,28 +521,6 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     });
   };
   syncWind();
-
-  // The button count, top middle, while the long pipe is on
-  const counter = document.createElement("div");
-  counter.id = "buttons";
-  Object.assign(counter.style, {
-    position: "fixed", top: "12px", left: "50%", transform: "translateX(-50%)", padding: "6px 16px", borderRadius: "18px",
-    background: "rgba(255,248,236,0.9)", font: "700 17px/1.4 system-ui, sans-serif", color: "#6b5546", pointerEvents: "none",
-    userSelect: "none", display: "none", transition: "transform 0.15s",
-  });
-  document.body.appendChild(counter);
-  let counterText = "", homeFor = Infinity, popFor = Infinity;
-  const showCounter = (dt: number) => {
-    const onLong = level.wind.need > 0 && level.mode === "pipe" && (level.windPiece() >= 0 || (level.current.spec.name === "bath" && level.passedUBend) || level.current.spec.name === "chute");
-    if (level.picked === "button") popFor = 0;
-    popFor += dt;
-    homeFor = level.wind.caught >= level.wind.need ? homeFor + dt : 0;
-    const done = level.wind.caught >= level.wind.need;
-    counter.style.display = onLong && (!done || homeFor < BUTTONS_LOOK.homeShow) ? "block" : "none";
-    const text = done ? `All ${level.wind.need} buttons! Off to the big drop` : `Buttons ${level.wind.caught} / ${level.wind.need}`;
-    if (text !== counterText) counter.textContent = counterText = text;
-    counter.style.transform = `translateX(-50%) scale(${popFor < 0.25 ? 1.25 : 1})`;
-  };
 
   // --- The duck ---
   const duck = new Duck(0.5);
@@ -787,7 +719,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     // The ride ends as the duck shoots out of the spout: the hub level takes over, with the duck flying in
     if (level.rideOver && !leaving && dt > 0) { leaving = true; goTo("hub"); }
     syncWind();
-    showCounter(dt);
+    hud.update(dt);
     for (const [btn, mesh] of buttonMeshes) {
       mesh.visible = !btn.taken && level.wind.caught < level.wind.need;
       // A slow wobble, so it catches the light and the eye
@@ -806,8 +738,6 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
       mesh.visible = !level.found.has(name);
       mesh.rotation.y += dt * 1.5; // a slow turn, so they catch the eye
     }
-    writeNote();
-    showFinale();
     // The splash where the duck lands in the stream
     if (level.mode === "daylight" && level.splashed > 0) { splashAge = 0; splashRing.position.copy(b(level.garden.pos.x, level.garden.pos.y, STREAM.water + 0.03)); }
     splashAge += dt;
