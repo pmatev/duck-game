@@ -15,7 +15,7 @@ import { GamepadInput, TouchStick } from "./input";
 import { glowingPaint, piece, placedPiece } from "./pipesArt";
 import { PipesHud } from "./pipesHud";
 import { PipesWater, type FallSpot } from "./pipesWater";
-import type { Button } from "./pipes";
+import { BUTTONS_LOOK, PipeButtons } from "./pipesButtons";
 import { bake, factor, GLOW, lightAt, makeSpecks, ROUTE_LIGHT, seeded, type BakedLight } from "./pipesLight";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
@@ -70,50 +70,6 @@ export const PIPE_CAM = {
   chaseFov: 60,
   fixedFov: 30,
 };
-
-/** Lost buttons in the long pipe: their colours, size (units: big storybook buttons), and how long "All buttons!" shows. */
-export const BUTTONS_LOOK = { colours: ["#E8574A", "#F2C94C", "#4FA3E0", "#F28DB2", "#6CC06A", "#B07FE0"], radius: 0.55, glow: 0.7, halo: 2.2, homeShow: 3 };
-const wobble = new THREE.Quaternion(), Z_AXIS = new THREE.Vector3(0, 0, 1);
-
-/** A sewing button: a fat disc with a raised rim and four thread holes, glowing its own colour a little so it reads in the blue. */
-function makeButtonLook() {
-  const r = BUTTONS_LOOK.radius;
-  const disc = new THREE.CylinderGeometry(r, r, 0.12, 28).rotateX(Math.PI / 2);
-  const rim = new THREE.TorusGeometry(r * 0.82, r * 0.12, 8, 28);
-  rim.translate(0, 0, 0.06);
-  const holes = new THREE.CircleGeometry(r * 0.11, 12);
-  const holeMat = new THREE.MeshBasicMaterial({ color: "#2A2238" });
-  const cv = document.createElement("canvas");
-  cv.width = cv.height = 64;
-  const x = cv.getContext("2d")!;
-  const grad = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grad.addColorStop(0, "rgba(255,240,200,0.9)"); grad.addColorStop(0.4, "rgba(255,226,160,0.35)"); grad.addColorStop(1, "rgba(255,220,150,0)");
-  x.fillStyle = grad; x.fillRect(0, 0, 64, 64);
-  const haloMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
-  const mats = new Map<number, THREE.MeshLambertMaterial>();
-  return {
-    make(pick: number) {
-      const colour = BUTTONS_LOOK.colours[pick % BUTTONS_LOOK.colours.length];
-      let mat = mats.get(pick % BUTTONS_LOOK.colours.length);
-      if (!mat) {
-        mat = new THREE.MeshLambertMaterial({ color: colour, emissive: new THREE.Color(colour).multiplyScalar(BUTTONS_LOOK.glow) });
-        mats.set(pick % BUTTONS_LOOK.colours.length, mat);
-      }
-      const g = new THREE.Group();
-      // A warm halo behind it, so it shows from far down the pipe
-      const halo = new THREE.Sprite(haloMat);
-      halo.scale.setScalar(BUTTONS_LOOK.halo);
-      halo.position.z = -0.1;
-      g.add(halo, new THREE.Mesh(disc, mat), new THREE.Mesh(rim, mat));
-      for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-        const h = new THREE.Mesh(holes, holeMat);
-        h.position.set(x * r * 0.26, y * r * 0.26, 0.065);
-        g.add(h);
-      }
-      return g;
-    },
-  };
-}
 
 /** The pipes' inside colours, and the daylight (everything else is painted in art/scenes/pipes_art.py). */
 const COLOURS = { plastic: "#E4DED2", iron: "#8A8C93", clay: "#D08A66", daylight: "#FFF6D8" };
@@ -465,9 +421,8 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
 
   // --- The long pipe: each piece is drawn (tube, joints, glow, specks, water, its button) once the piece after it
   // has been made, lit by its own glow and its neighbours' so the joins match; dropped once it's behind the duck ---
-  const buttonLook = makeButtonLook();
+  const buttons = new PipeButtons(level, scene, b);
   const drawn = new Map<number, THREE.Object3D[]>();
-  const buttonMeshes = new Map<Button, THREE.Object3D>();
   const syncWind = () => {
     for (const [i, objs] of drawn) {
       if (!level.retired.has(i)) continue;
@@ -485,7 +440,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
       water.removePipe(i);
       drawn.delete(i);
     }
-    for (const [btn, mesh] of buttonMeshes) if (level.retired.has(btn.pipe)) { scene.remove(mesh); buttonMeshes.delete(btn); }
+    buttons.dropRetired();
     level.wind.pieces.forEach((i, k) => {
       if (drawn.has(i) || level.retired.has(i)) return;
       const pipe = level.pipes[i];
@@ -503,21 +458,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
       objs.push(cloud);
       water.addPipe(i, lit);
       drawn.set(i, objs);
-      for (const btn of level.wind.buttons) {
-        if (btn.pipe !== i) continue;
-        const mesh = buttonLook.make(btn.colour);
-        const p = pipe.at(btn.s), a = THREE.MathUtils.degToRad(btn.angle);
-        const out = p.up.clone().multiplyScalar(-Math.cos(a)).addScaledVector(p.right, Math.sin(a));
-        // Bobbing on the water, where the duck rides, its face to the oncoming duck, standing up off the wall
-        const at = p.pos.clone().addScaledVector(out, radiusOf(pipe.spec) - PIPES.depth - BUTTONS_LOOK.radius * 0.8);
-        mesh.position.copy(b(at.x, at.y, at.z));
-        const face = dir(p.tangent).negate(), upright = dir(out).negate();
-        upright.addScaledVector(face, -upright.dot(face)).normalize();
-        mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(upright, face), upright, face));
-        mesh.userData.base = mesh.quaternion.clone();
-        scene.add(mesh);
-        buttonMeshes.set(btn, mesh);
-      }
+      buttons.addPipe(i, pipe);
     });
   };
   syncWind();
@@ -720,11 +661,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     if (level.rideOver && !leaving && dt > 0) { leaving = true; goTo("hub"); }
     syncWind();
     hud.update(dt);
-    for (const [btn, mesh] of buttonMeshes) {
-      mesh.visible = !btn.taken && level.wind.caught < level.wind.need;
-      // A slow wobble, so it catches the light and the eye
-      mesh.quaternion.copy(mesh.userData.base).multiply(wobble.setFromAxisAngle(Z_AXIS, 0.5 * Math.sin(level.t * 2 + btn.colour)));
-    }
+    buttons.update();
     speckCloud.position.y = 0.12 * Math.sin(level.t * 0.8); // the specks hover gently
     water.update(dt);
     whirl.rotation.y -= 2.5 * dt; // the whirlpool keeps turning overhead
@@ -810,7 +747,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     }, cutWalls: () => walls.filter((w) => w.low.visible).map((w) => w.side), water: () => ({ time: water.time, edgeGap: level.mode === "pipe" ? water.edgeGap(level.pipe) : NaN, falls: water.fallSpots(), ripples: water.ripples, foam: { chamber: water.chamberFoam.puffs.length, pipe: water.pipeFoam.puffs.length, popped: water.chamberFoam.popped + water.pipeFoam.popped, pipeAtEnd: water.pipeFoamAtEnd() } }), ripplePeak: () => water.ripplePeak(),
     wind: () => ({
       drawn: [...drawn.keys()].map((i) => level.pipes[i].spec.name),
-      buttons: level.wind.buttons.map((btn) => ({ pipe: level.pipes[btn.pipe].spec.name, s: btn.s, angle: btn.angle, taken: btn.taken, shown: !!buttonMeshes.get(btn)?.visible })),
+      buttons: level.wind.buttons.map((btn) => ({ pipe: level.pipes[btn.pipe].spec.name, s: btn.s, angle: btn.angle, taken: btn.taken, shown: buttons.shown(btn) })),
     }) } };
 }
 
