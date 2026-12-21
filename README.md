@@ -52,7 +52,8 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/pipesMap.ts` | The pipes level's map and tuning: the numbers that set how the pipes feel, where every pipe runs and where things sit in the chamber |
 | `src/pipesWind.ts` | The long winding pipe, made up as the duck rides it |
 | `src/pipesSock.ts` | The loose sock in the chamber: the duck shoves it, eddies turn it out of corners, and it can plug the outfall |
-| `src/pipesWater.ts` | The pipes' flowing water, falls and the chamber's pool |
+| `src/pipesWater.ts` | The pipes' flowing water, falls and the chamber's pool, as drawn |
+| `src/pipesFlow.ts` | The pipes water's flow maths and tuning: how it runs, banks round bends, surges, foams and spills over falls |
 | `src/pipesHud.ts` | The pipes levels' on-screen notes: the to-do list, the long pipe's button count and the finale panel with "Ride again" |
 | `src/pipesButtons.ts` | The long pipe's lost buttons as drawn: their look, where each sits on the water and their slow wobble |
 | `src/pipesArt.ts`, `src/pipesLayout.ts`, `src/pipesGarden.ts` | Loads the modelled pipes art, the chamber layout the Blender script reads, and the rainy garden seen from the drain grate |
