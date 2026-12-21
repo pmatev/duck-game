@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { CHAMBER, OUTFALL, PIPES, PipesLevel, type Surge } from "../../src/pipes";
-import { FLOW, SHEET_COLUMNS, bankAngle, joinBanks, fallPath, flowPhase, poolFlow, rapids, sheetColumn, surgeFoam, underWater } from "../../src/pipesWater";
+import { FLOW, SHEET_COLUMNS, bankAngle, joinBanks, fallPath, flowPhase, poolFlow, rapids, sheetColumn, surgeFoam, underWater } from "../../src/pipesFlow";
 
 const FORWARD = new THREE.Vector2(-7.2, 8.7);
 

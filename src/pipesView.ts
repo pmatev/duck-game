@@ -14,7 +14,8 @@ import { GARDEN, makeGarden } from "./pipesGarden";
 import { GamepadInput, TouchStick } from "./input";
 import { glowingPaint, piece, placedPiece } from "./pipesArt";
 import { PipesHud } from "./pipesHud";
-import { PipesWater, type FallSpot } from "./pipesWater";
+import type { FallSpot } from "./pipesFlow";
+import { PipesWater } from "./pipesWater";
 import { BUTTONS_LOOK, PipeButtons } from "./pipesButtons";
 import { bake, factor, GLOW, lightAt, makeSpecks, ROUTE_LIGHT, seeded, type BakedLight } from "./pipesLight";
 
