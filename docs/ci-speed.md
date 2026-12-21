@@ -6,6 +6,8 @@ The play tests run as 4 groups of spec files side by side (`play (1/4)` .. `play
 
 Baseline when this started (`main`, 12 December 2026): gate median **2m 16s**. `checks` 12 s, `play` 2m 16s, of which the play tests themselves take 1m 43s (36 tests, 4 workers) and installing the browser takes 19 s.
 
+Latest change (21 December 2026, PR 51): the gate median had grown to 4m 32s with 146 play tests, so the play tests moved from 3 runners to 4. Measured on the PR: median **3m 35s** over 3 runs.
+
 ## Each run
 
 1. `node scripts/ci-speed.mjs 7` for this week's gate times on `main`, and `node scripts/ci-speed.mjs 28` for the trend. Compare them with the baseline above.
