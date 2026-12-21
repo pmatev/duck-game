@@ -14,16 +14,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Every PR and push: all play tests, no video, split across 3 runners that run side by side.
+  # Every PR and push: all play tests, no video, split across 4 runners that run side by side.
   play-shard:
     if: github.event_name != 'schedule' && github.event.action != 'labeled'
-    name: play (${{ matrix.shard }}/3)
+    name: play (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

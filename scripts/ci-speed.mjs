@@ -9,7 +9,7 @@ const branch = process.argv[3] ?? "main";
 const repo = "pmatev/duck-game";
 const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 
-const api = (path) => JSON.parse(execFileSync("gh", ["api", path], { encoding: "utf8" }));
+const api = (path) => JSON.parse(execFileSync("gh", ["api", path], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }));
 const secs = (a, b) => (new Date(b) - new Date(a)) / 1000;
 const median = (xs) => {
   if (!xs.length) return NaN;
@@ -30,7 +30,7 @@ const byCommit = new Map(); // head_sha -> { checks, play, steps }
 for (const run of runs) {
   if (run.name !== "Checks" && run.name !== "Play test") continue;
   for (const job of api(`repos/${repo}/actions/runs/${run.id}/jobs`).jobs) {
-    // The play tests run as shards ("play (1/3)" ...) and then the required "play" job, which only
+    // The play tests run as shards ("play (1/4)" ...) and then the required "play" job, which only
     // waits for them: the play time is from the first shard's start to the end of "play".
     const name = job.name.startsWith("play") ? "play" : job.name;
     if (name !== "checks" && name !== "play") continue;
