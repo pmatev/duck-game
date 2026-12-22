@@ -1,16 +1,16 @@
 /**
  * Drawing the pipes grey-box (?level=pipes): placeholder tubes, flowing water sheets, the brick
- * chamber with its wave pool, and the mixed camera (Peter's pick): a chase camera behind the duck in
- * the pipes and the bath's fixed-angle follow camera in the chamber, blended when it changes.
+ * chamber with its wave pool, seen by the mixed camera (src/pipesCamera.ts).
  *
  * The rules live in src/pipes.ts; this file only draws them and wires up the controls.
  */
 import * as THREE from "three";
 import { Duck } from "./duck";
-import { CAMERA_DISTANCE, FollowCam } from "./camera";
+import { CAMERA_DISTANCE } from "./camera";
 import { STUB_Z } from "./pipesLayout";
 import { CHAMBER, DAMS, GRATE, LEDGE, LOST, PIPES, PIPE_SPECS, PLUGHOLE, Pipe, PipesLevel, STREAM, radiusOf } from "./pipes";
 import { GARDEN, makeGarden } from "./pipesGarden";
+import { PIPE_CAM, PipesCamera, type CamKind } from "./pipesCamera";
 import { GamepadInput, TouchStick } from "./input";
 import { glowingPaint, piece, placedPiece } from "./pipesArt";
 import { PipesHud } from "./pipesHud";
@@ -24,58 +24,8 @@ type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 /** How deep the duck sits in the pipes' water (units): deeper than the bath's 0.06, so from the chase camera behind and above it reads as sat in the water. */
 const DUCK_SINK = 0.22;
 
-/** Camera feel. Distances in units (10 cm). */
-export const PIPE_CAM = {
-  /**
-   * Chase: a loose follow. The camera rides the pipe's centre line `behind` units back (plus `stretch`
-   * per unit/s of speed, so it falls back when the duck races), catching up over `ease` seconds and
-   * never more than `maxLag` behind. It looks at a point eased over `lookEase` seconds, mostly down the
-   * pipe and only `watch` of the way towards the duck, and its up turns with the pipe over `upEase`
-   * seconds, so the duck's wobbles and wall climbs don't shake the picture.
-   */
-  behind: 3,
-  stretch: 0.15,
-  maxLag: 6,
-  above: 0.35,
-  ahead: 3,
-  watch: 0.35,
-  ease: 0.5,
-  lookEase: 0.35,
-  upEase: 0.5,
-  /** The flush: the camera hangs this far above the falling duck, looking straight down the shaft, easing after it over dropEase s. */
-  dropAbove: 3.5,
-  dropEase: 0.3,
-  /**
-   * Peeking out of the garden's drain grate: the camera cuts to just behind and above the duck's head
-   * (peekBack units back from it, peekUp above the lawn), looking past the duck out across the lawn and down
-   * the slope to the stream (peekLook: how far east and south of the grate, and how far below the lawn).
-   */
-  peekBack: 2.2,
-  peekUp: 1.4,
-  peekLook: [14, -7, -6] as const,
-  /**
-   * The finale: the camera cuts outside as the duck shoots out of the outfall, starting on the far bank (liftFrom:
-   * Blender x, y from the duck, z above the stream) looking back at the pipe's mouth, and rising over liftTime
-   * seconds to liftTo, high up the far bank looking down the stream as the duck floats away.
-   */
-  liftFrom: [8, -2.5, 2.4] as const,
-  liftTo: [3.5, 6.5, 5.5] as const,
-  liftTime: 5,
-  /** How much of the outfall (units back from its mouth) shows as a solid pipe from the garden. */
-  outfallShows: 4,
-  /** Seconds to blend between the chase and fixed cameras. */
-  blend: 0.6,
-  /** The chamber's fixed camera: the bath's angle, pulled back this much further. */
-  chamberZoom: 1.1,
-  /** Lens (vertical field of view, degrees): wide in the pipes for speed, the bath's narrower one over the chamber. */
-  chaseFov: 60,
-  fixedFov: 30,
-};
-
 /** The pipes' inside colours, and the daylight (everything else is painted in art/scenes/pipes_art.py). */
 const COLOURS = { plastic: "#E4DED2", iron: "#8A8C93", clay: "#D08A66", daylight: "#FFF6D8" };
-
-type CamKind = "drop" | "chase" | "fixed" | "peek" | "garden";
 
 export interface PipesHooks {
   level: PipesLevel;
@@ -481,35 +431,9 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   if (hint) hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to paddle and climb the walls · Tap to squeak"
     : "Up to paddle · Left/Right to climb the walls · Space to squeak · R to start again";
 
-  // --- The mixed camera ---
-  const cam = new THREE.PerspectiveCamera(PIPE_CAM.chaseFov, innerWidth / innerHeight, 0.05, 200);
-  const follow = new FollowCam(new THREE.Vector2(c.minX + 2, 0));
-  let kind: CamKind = level.mode === "fall" ? "drop" : "fixed", blend = 1;
-  const from = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: PIPE_CAM.chaseFov };
-  const aim = new THREE.PerspectiveCamera(); // a camera, so lookAt points its -z (the view direction) at the target
-  const ease = (dt: number, secs: number) => (dt <= 0 ? 1 : 1 - Math.exp(-dt / secs));
-
-  // The chase camera's own state (Blender axes): how far back along the pipes it is, what it looks at, its up
-  const chase = { ready: false, lag: PIPE_CAM.behind, look: new THREE.Vector3(), up: new THREE.Vector3(0, 0, 1) };
-  /** A point on the pipes' centre line `back` units behind distance `s` along pipe `index`, walking back into feeder pipes (or straight out of the first). */
-  const behindOnLine = (index: number, s: number, back: number) => {
-    let pipe = level.pipes[index], at = s - back;
-    while (at < 0) {
-      // (the newest pipe that runs into this one: a long pipe's piece made again keeps its name)
-      let feeder: Pipe | undefined;
-      for (let i = level.pipes.length - 1; i >= 0 && !feeder; i--) if (level.pipes[i].spec.next === pipe.spec.name && !level.retired.has(i)) feeder = level.pipes[i];
-      if (!feeder) return pipe.samples[0]; // a capped top end: the camera stops at the cap
-      pipe = feeder;
-      at += feeder.length;
-    }
-    return pipe.at(at);
-  };
-  /** A point on a pipe's centre line `ahead` units downstream of `s`, carrying straight on out of its end. */
-  const aheadOnLine = (index: number, s: number, ahead: number) => {
-    const pipe = level.pipes[index];
-    return pipe.at(Math.min(pipe.length - 0.2, s + ahead)); // never out of the mouth, where it would see the pipe from outside
-  };
-  const dropCam = { z: 0 };
+  // --- The mixed camera (src/pipesCamera.ts) ---
+  const mixed = new PipesCamera(level, b, { offset, shaft: { top: whirlZ, water: landWater, downstream: landing.tangent }, aspect: innerWidth / innerHeight });
+  const cam = mixed.cam;
 
   /**
    * Out in the garden only the garden, the duck and the lights show: everything else is pipes and chamber, under
@@ -529,127 +453,19 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     }
   };
 
-  /** The finale's camera: seconds since the duck came out, and where it's looking (Blender axes). */
-  let gardenFor = 0;
-  const gardenLook = new THREE.Vector3();
-
-  /** Peeking out of the garden's drain grate. */
-  const peekingOut = () => level.mode === "pipe" && level.peek > 0 && level.current.spec.name === "gutter";
-
-  /** Where the camera wants to be this frame for the current mode. */
-  const goal = (dt: number): { pos: THREE.Vector3; quat: THREE.Quaternion } => {
-    if (level.mode === "fall") {
-      // Above the falling duck, looking straight down the shaft, downstream at the top of the screen
-      const duckAt = level.pose().pos;
-      const want = Math.min(whirlZ + 2.5, duckAt.z + PIPE_CAM.dropAbove);
-      dropCam.z = kind !== "drop" || dt === 0 ? want : THREE.MathUtils.lerp(dropCam.z, want, ease(dt, PIPE_CAM.dropEase));
-      aim.position.copy(b(PLUGHOLE.x, PLUGHOLE.y, dropCam.z));
-      aim.up.copy(dir(landing.tangent.clone().setZ(0).normalize()));
-      aim.lookAt(b(PLUGHOLE.x, PLUGHOLE.y, landWater));
-      chase.ready = false;
-      return { pos: aim.position.clone(), quat: aim.quaternion.clone() };
-    }
-    if (peekingOut()) {
-      // Up through the grate with the duck: just behind its head, looking out over the rainy lawn to the stream
-      const [lx, ly, lz] = PIPE_CAM.peekLook;
-      const back = PIPE_CAM.peekBack / Math.hypot(lx, ly);
-      aim.position.copy(b(GRATE.x - lx * back, GRATE.y - ly * back, GRATE.z + PIPE_CAM.peekUp));
-      aim.up.set(0, 1, 0);
-      aim.lookAt(b(GRATE.x + lx, GRATE.y + ly, GRATE.z + lz));
-      chase.ready = false;
-      return { pos: aim.position.clone(), quat: aim.quaternion.clone() };
-    }
-    if (level.mode === "daylight") {
-      // The finale: from the far bank, looking back at the pipe's mouth as the duck shoots out, then lifting slowly
-      // up the far bank to look down the stream
-      const g = level.garden.pos;
-      const e = THREE.MathUtils.smootherstep(gardenFor, 0, PIPE_CAM.liftTime);
-      const [x0, y0, z0] = PIPE_CAM.liftFrom, [x1, y1, z1] = PIPE_CAM.liftTo;
-      const at = new THREE.Vector3(x0 + (x1 - x0) * e, y0 + (y1 - y0) * e, z0 + (z1 - z0) * e);
-      gardenLook.lerp(g, kind === "garden" && dt > 0 ? ease(dt, 0.3) : 1);
-      aim.position.copy(b(gardenLook.x + at.x, gardenLook.y + at.y, STREAM.water + at.z));
-      aim.up.set(0, 1, 0);
-      // (at first a little above the duck, to take in the pipe's mouth it came out of)
-      aim.lookAt(b(gardenLook.x - 1.5 * (1 - e), gardenLook.y - 1.5 * e, STREAM.water + 0.3 + 1.2 * (1 - e)));
-      chase.ready = false;
-      // Left/right steer across the stream as the screen shows it
-      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(aim.quaternion), ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(aim.quaternion); // three axes
-      level.garden.right.set(right.x, -right.z).normalize();
-      level.garden.ahead.set(ahead.x, -ahead.z).normalize();
-      return { pos: aim.position.clone(), quat: aim.quaternion.clone() };
-    }
-    if (level.mode === "pipe") {
-      // Loose: lag behind along the pipe, a little more at speed, catching up slowly
-      const wantLag = PIPE_CAM.behind + PIPE_CAM.stretch * Math.abs(level.state().speed);
-      chase.lag = chase.ready ? THREE.MathUtils.lerp(chase.lag, wantLag, ease(dt, PIPE_CAM.ease)) : wantLag;
-      chase.lag = Math.min(PIPE_CAM.maxLag, chase.lag);
-      // Facing upstream (up the washing machine pipe), the camera hangs back downstream of the duck instead
-      const back = level.facing > 0 ? behindOnLine(level.pipe, level.s, chase.lag) : aheadOnLine(level.pipe, level.s, chase.lag);
-      const pipe = level.current;
-      const ahead = pipe.at(clamp(level.s + PIPE_CAM.ahead * level.facing, 0, pipe.length));
-      const lookWant = ahead.pos.clone().addScaledVector(ahead.up, -0.6).lerp(level.pose().pos, PIPE_CAM.watch);
-      if (chase.ready) {
-        chase.look.lerp(lookWant, ease(dt, PIPE_CAM.lookEase));
-        chase.up.lerp(back.up, ease(dt, PIPE_CAM.upEase)).normalize();
-      } else {
-        chase.look.copy(lookWant);
-        chase.up.copy(back.up);
-      }
-      chase.ready = true;
-      const pos = back.pos.clone().addScaledVector(chase.up, PIPE_CAM.above);
-      aim.position.copy(b(pos.x, pos.y, pos.z));
-      aim.up.copy(dir(chase.up));
-      aim.lookAt(b(chase.look.x, chase.look.y, chase.look.z));
-      return { pos: aim.position.clone(), quat: aim.quaternion.clone() };
-    }
-    chase.ready = false;
-    const s = level.chamberSim;
-    if (level.mode === "chamber") follow.update(dt, s.pos, s.vel);
-    else follow.snap(new THREE.Vector2(level.air.pos.x, level.air.pos.y).add(new THREE.Vector2(level.air.vel.x, level.air.vel.y).multiplyScalar(0.3)));
-    const target = b(follow.focus.x, follow.focus.y, c.z + level.flood);
-    aim.position.copy(target).add(offset);
-    aim.up.set(0, 1, 0);
-    aim.lookAt(target);
-    return { pos: aim.position.clone(), quat: aim.quaternion.clone() };
-  };
-
+  /** Move the camera, and show the scenery that goes with it. */
   const placeCamera = (dt: number) => {
-    gardenFor = level.mode === "daylight" ? gardenFor + dt : 0;
-    const want: CamKind = level.mode === "fall" ? "drop" : peekingOut() ? "peek" : level.mode === "daylight" ? "garden" : level.mode === "pipe" ? "chase" : "fixed";
-    const g = goal(dt);
-    if (want !== kind) {
-      // Start a blend from wherever the camera is now (a restart jumps straight to the drop)
-      // (popping up through the grate, and dropping back down it, are cuts)
-      // (and so is shooting out into the garden)
-      blend = want === "drop" || want === "peek" || kind === "peek" || want === "garden" ? 1 : 0;
-      kind = want;
-      from.pos.copy(cam.position);
-      from.quat.copy(cam.quaternion);
-      from.fov = cam.fov;
-    }
-    const fov = kind === "fixed" ? PIPE_CAM.fixedFov : PIPE_CAM.chaseFov;
+    mixed.update(dt);
     // The garden shows while the camera is out in it (the cameras there cut in and out), with its sky and fog:
     // a passing shower when peeking out of the gutter, sunshine for the finale
-    const outside = kind === "peek" || kind === "garden";
-    const rainy = kind === "peek";
+    const rainy = mixed.kind === "peek";
+    const outside = rainy || mixed.kind === "garden";
     garden.group.visible = outside;
     garden.setRain(rainy);
     outShell.visible = outside;
     scene.background = !outside ? pipeAir : rainy ? rainySky : sunnySky;
     gardenFog.color.copy(rainy ? rainySky : sunnySky);
     scene.fog = outside ? gardenFog : pipeFog;
-    if (blend < 1) {
-      blend = Math.min(1, blend + dt / PIPE_CAM.blend);
-      const e = THREE.MathUtils.smootherstep(blend, 0, 1);
-      cam.position.lerpVectors(from.pos, g.pos, e);
-      cam.quaternion.slerpQuaternions(from.quat, g.quat, e);
-      cam.fov = THREE.MathUtils.lerp(from.fov, fov, e);
-    } else {
-      cam.position.copy(g.pos);
-      cam.quaternion.copy(g.quat);
-      cam.fov = fov;
-    }
-    cam.updateProjectionMatrix();
     lamp.position.copy(cam.position);
   };
 
@@ -732,13 +548,13 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     else duck.object.position.copy(b(pos.x + up.x * bob, pos.y + up.y * bob, pos.z - DUCK_SINK + up.z * bob));
     placeCamera(dt);
     cutWalls();
-    for (const j of joints) j.visible = kind !== "fixed" || blend < 1; // hidden once the camera has settled over the chamber
-    showOnlyGarden(kind === "garden"); // (last, after everything that shows and hides its own pieces)
+    for (const j of joints) j.visible = mixed.kind !== "fixed" || mixed.blend < 1; // hidden once the camera has settled over the chamber
+    showOnlyGarden(mixed.kind === "garden"); // (last, after everything that shows and hides its own pieces)
   };
 
   placeCamera(0);
   cutWalls();
-  return { camera: cam, update, hooks: { level, camera: () => ({ kind, blend }), cameraUnderWater: () => water.depthAt(new THREE.Vector3(cam.position.x, -cam.position.z, cam.position.y)),
+  return { camera: cam, update, hooks: { level, camera: () => ({ kind: mixed.kind, blend: mixed.blend }), cameraUnderWater: () => water.depthAt(new THREE.Vector3(cam.position.x, -cam.position.z, cam.position.y)),
     duckUnderWater: () => {
       // (against the drawn water under it; surfaceError checks that is where the water is drawn)
       const at = level.mode === "pipe" ? water.surfaceAt(level.pipe, level.s, level.angle) : undefined;
@@ -751,8 +567,6 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
       buttons: level.wind.buttons.map((btn) => ({ pipe: level.pipes[btn.pipe].spec.name, s: btn.s, angle: btn.angle, taken: btn.taken, shown: buttons.shown(btn) })),
     }) } };
 }
-
-function clamp(x: number, lo: number, hi: number) { return Math.min(Math.max(x, lo), hi); }
 
 /** A spiral of pale streaks for the whirlpool's water. */
 function makeSwirlTexture(): THREE.CanvasTexture {
