@@ -14,6 +14,40 @@ function hop(l: PipesLevel, pieces: number) {
   }
 }
 
+/** `points` cut into short runs, each with the box around it. */
+function runs(points: THREE.Vector3[], size = 10) {
+  const out: { from: number; points: THREE.Vector3[]; box: THREE.Box3 }[] = [];
+  for (let from = 0; from < points.length; from += size) {
+    const run = points.slice(from, from + size);
+    out.push({ from, points: run, box: new THREE.Box3().setFromPoints(run) });
+  }
+  return out;
+}
+
+/** Squared distance between two boxes (0 if they touch). */
+function boxGapSq(a: THREE.Box3, b: THREE.Box3) {
+  const x = Math.max(0, a.min.x - b.max.x, b.min.x - a.max.x);
+  const y = Math.max(0, a.min.y - b.max.y, b.min.y - a.max.y);
+  const z = Math.max(0, a.min.z - b.max.z, b.min.z - a.max.z);
+  return x * x + y * y + z * z;
+}
+
+/**
+ * The exact smallest distance from any of `as` to any of `bs`, only counting pairs where b's index is at least
+ * `apart` past a's. Runs whose boxes are further apart than the best pair so far can't beat it, so they are skipped.
+ */
+function closestPair(as: THREE.Vector3[], bs: THREE.Vector3[], apart = -Infinity) {
+  const others = runs(bs);
+  let best = Infinity;
+  for (const a of runs(as)) for (const b of others) {
+    if (b.from + b.points.length - 1 < a.from + apart || boxGapSq(a.box, b.box) >= best) continue;
+    for (let i = 0; i < a.points.length; i++) for (let j = Math.max(0, a.from + i + apart - b.from); j < b.points.length; j++) {
+      best = Math.min(best, a.points[i].distanceToSquared(b.points[j]));
+    }
+  }
+  return Math.sqrt(best);
+}
+
 /** A player who holds paddle and steers up the wall towards the next button ahead in the pipe. */
 function chase(l: PipesLevel) {
   l.keyDown("ArrowUp");
@@ -38,14 +72,13 @@ describe("the long pipe", () => {
         // Points a whole cell or more apart along the pipe must be a pipe's width apart
         const pts = live.flatMap((i) => l.pipes[i].samples.filter((_, j) => j % 5 === 0).map((s) => s.pos));
         const step = 0.5;
-        let closest = Infinity;
-        for (let a = 0; a < pts.length; a++) for (let b = a + Math.ceil((WIND.cell * 1.6) / step); b < pts.length; b++) closest = Math.min(closest, pts[a].distanceTo(pts[b]));
+        const closest = closestPair(pts, pts, Math.ceil((WIND.cell * 1.6) / step));
         expect(closest, `seed ${seed}`).toBeGreaterThan(2 * PIPES.radius + 0.2);
-        let nearFixed = Infinity;
-        for (const name of ["drop", "spout", "kitchen", "washer"]) {
+        const livePoints = live.flatMap((i) => l.pipes[i].samples.map((s) => s.pos));
+        const nearFixed = Math.min(...["drop", "spout", "kitchen", "washer"].map((name) => {
           const fixed = l.pipes[l.pipeIndex(name)];
-          for (const i of live) for (const s of l.pipes[i].samples) for (const q of fixed.samples) nearFixed = Math.min(nearFixed, s.pos.distanceTo(q.pos) - radiusOf(fixed.spec));
-        }
+          return closestPair(livePoints, fixed.samples.map((q) => q.pos)) - radiusOf(fixed.spec);
+        }));
         expect(nearFixed).toBeGreaterThan(PIPES.radius);
       }
     }
