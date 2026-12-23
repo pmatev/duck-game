@@ -43,7 +43,8 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `art/renders/` | Reference renders and `.blend` files (stored with Git LFS) |
 | `scripts/screenshot.mjs` | Takes a headless screenshot of the game |
 | `src/sim.ts` | The duck's floating and paddling, separate from rendering so tests can inspect it |
-| `src/water.ts` | The bath water: a live ripple simulation on the GPU, with the duck's wake and foam |
+| `src/ripples.ts` | Live water ripples, shared by the bath and the pipes: the duck's pushes on the water, the simulation on the GPU, the ripples under its hull and their tuning |
+| `src/water.ts` | The bath water as drawn: its cel colours, the duck's wake and foam |
 | `src/waves.ts` | Big waves: a coarse shallow-water grid the duck and foam float and drift on |
 | `src/foam.ts`, `src/foamView.ts` | The soap foam's drift, clumping and merging, and its looks (`?foam=`) |
 | `src/tap.ts`, `src/tapView.ts` | The tap: bump a handle to run a current down the tub |
