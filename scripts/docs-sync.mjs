@@ -26,10 +26,10 @@ const server = await createServer({ server: { port: 5198, strictPort: false }, l
 await server.listen();
 try {
   const load = (path) => server.ssrLoadModule(path);
-  const [sim, float, water, camera, input, bathroom] = await Promise.all(
-    ["/src/sim.ts", "/src/float.ts", "/src/water.ts", "/src/camera.ts", "/src/input.ts", "/src/bathroom.ts"].map(load),
+  const [sim, float, ripples, camera, input, bathroom] = await Promise.all(
+    ["/src/sim.ts", "/src/float.ts", "/src/ripples.ts", "/src/camera.ts", "/src/input.ts", "/src/bathroom.ts"].map(load),
   );
-  syncBlocks("docs/gameplay.md", { tuning: tuningTables({ sim, float, water, camera, input, bathroom }) });
+  syncBlocks("docs/gameplay.md", { tuning: tuningTables({ sim, float, ripples, camera, input, bathroom }) });
   syncBlocks("art/README.md", { inventory: inventory() });
   await syncShots(server.resolvedUrls.local[0]);
 } finally {
@@ -64,12 +64,12 @@ function table(head, rows) {
 function num(v) { return typeof v === "number" ? +v.toFixed(4) : v; }
 
 /** One table per tuning object, read straight from src/. */
-function tuningTables({ sim, float, water, camera, input, bathroom }) {
+function tuningTables({ sim, float, ripples, camera, input, bathroom }) {
   const groups = [
     ["Paddling (`TUNING`, src/sim.ts)", sim.TUNING],
     ["Paddling limits (src/sim.ts)", { MAX_DT: sim.MAX_DT, STICK_DEAD_ZONE: sim.STICK_DEAD_ZONE, STOP_SPEED: sim.STOP_SPEED, EDGE_PAD: sim.EDGE_PAD }],
     ["Bob and pitch (`FLOAT`, src/float.ts)", float.FLOAT],
-    ["Water, wake and foam (`WATER`, src/water.ts)", water.WATER],
+    ["Water, wake and foam (`WATER`, src/ripples.ts)", ripples.WATER],
     ["Follow camera (`FOLLOW`, src/camera.ts)", { ...camera.FOLLOW, CAMERA_DISTANCE: camera.CAMERA_DISTANCE }],
     ["Touch (`TOUCH`, src/input.ts)", input.TOUCH],
     ["Scale (src/bathroom.ts, 1 unit = 1/M metres)", { M: bathroom.M, ...bathroom.TUB }],

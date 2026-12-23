@@ -9,7 +9,7 @@
  *   - Falls pour out of pipe mouths into the chamber and churn the pool where they land; the pool drifts
  *     from the falls towards the outfall (and stops drifting while the sock plugs it).
  *
- *   - Like the bath (src/water.ts, src/foam.ts): live ripples on the GPU (the duck's V wake, its foam trail,
+ *   - Like the bath (src/ripples.ts, src/foam.ts): live ripples on the GPU (the duck's V wake, its foam trail,
  *     rings from squeaks and landings that bounce off the walls), which the duck bobs and tips on, and soap
  *     foam and bubbles that drift with the water and get pushed aside (bubbles pop). In a pipe the ripples
  *     and foam are carried downstream (at FLOW.trailDrift of the water's speed, so a drifting duck leaves a wake).
@@ -24,7 +24,7 @@ import { CHAMBER, PIPES, PIPE_SPECS, radiusOf, type Pipe, type PipesLevel } from
 import { Float } from "./float";
 import { Foam } from "./foam";
 import { foamOptions, makeFoamView, type FoamView } from "./foamView";
-import { canRenderHalfFloat, hullFit, HULL_CALM, HULL_PATCH, KINDS, RippleSim, WATER, waterDrops, type Drop, type DropKind, type HullWater, type WaterInput } from "./water";
+import { canRenderHalfFloat, HULL_CALM, HULL_PATCH, RippleLayer, WATER, type RippleGrid, type WaterInput } from "./ripples";
 import { bake, GLOW, lightAt, litWater, type BakedLight } from "./pipesLight";
 import { bankAngle, fallPath, FLOW, flowPhase, joinBanks, poolFlow, rapids, SHEET_COLUMNS, sheetColumn, sheetHalf, surfaceRadius, surgeFoam, underWater, waterRadius, type FallSpot } from "./pipesFlow";
 
@@ -36,7 +36,7 @@ const COMMON = /* glsl */ `
   #define UNDER_ALPHA ${FLOW.underAlpha.toFixed(3)}
   uniform float uTime;
   uniform vec3 uFoam;
-  // Live ripples (src/water.ts's simulation): heights in r, the duck's foam trail in b
+  // Live ripples (src/ripples.ts's simulation): heights in r, the duck's foam trail in b
   uniform sampler2D uRip;
   uniform vec4 uRipBox;    // the simulation's min corner and size, in its own coordinates
   uniform vec2 uRipTexel;
@@ -299,79 +299,23 @@ function ratio(a: THREE.Color, b: THREE.Color) { return new THREE.Color(a.r / b.
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
-/**
- * A live ripple simulation (src/water.ts's) over a rectangle: the chamber's pool, or one pipe's water laid flat
- * (across, along). Gathers the duck's pushes between steps, runs at the bath's steps per second, and reads the
- * ripples under the duck back so it can bob on them.
- */
-class RippleLayer {
-  readonly sim: RippleSim;
-  private time = 0;
-  private readonly pending = new Map<DropKind, Drop>();
-  hull: HullWater = { ...HULL_CALM };
-  private hullRead = false;
-  private readonly hullBuf = new Uint16Array(4 * HULL_PATCH * HULL_PATCH);
-  readonly cell: { x: number; y: number };
+/** The ripple grid over a rectangle of the pipes' water. */
+function rippleGrid(box: RippleGrid["box"]): RippleGrid {
+  const hx = (box.maxX - box.minX) / 2, hy = (box.maxY - box.minY) / 2;
+  // At least as many cells as the patch read back under the duck, each way (a narrow pipe gets finer cells across)
+  const res = { x: Math.max(HULL_PATCH, Math.ceil((2 * hx) / FLOW.rippleCell)), y: Math.max(HULL_PATCH, Math.ceil((2 * hy) / FLOW.rippleCell)) };
+  // The opening stops a cell short of the edges: those cells stay still, so ripples bounce off the walls
+  return { box, res, opening: new THREE.Vector3(hx - (2 * hx) / res.x, hy - (2 * hy) / res.y, 0.1) };
+}
 
-  constructor(renderer: THREE.WebGLRenderer, readonly box: { minX: number; minY: number; maxX: number; maxY: number }, private readonly sync: boolean, advect?: THREE.Texture) {
-    const hx = (box.maxX - box.minX) / 2, hy = (box.maxY - box.minY) / 2;
-    // At least as many cells as the patch read back under the duck, each way (a narrow pipe gets finer cells across)
-    const res = { x: Math.max(HULL_PATCH, Math.ceil((2 * hx) / FLOW.rippleCell)), y: Math.max(HULL_PATCH, Math.ceil((2 * hy) / FLOW.rippleCell)) };
-    this.cell = { x: (2 * hx) / res.x, y: (2 * hy) / res.y };
-    const shared = {
-      uBox: { value: new THREE.Vector4(box.minX + hx, box.minY + hy, hx, hy) },
-      // The opening stops a cell short of the edges: those cells stay still, so ripples bounce off the walls
-      uOpening: { value: new THREE.Vector3(hx - this.cell.x, hy - this.cell.y, 0.1) },
-      uTexel: { value: new THREE.Vector2(1 / res.x, 1 / res.y) },
-    };
-    this.sim = new RippleSim(renderer, shared, res, advect);
-  }
-
-  /** Point a water material at this simulation. */
-  attach(m: THREE.ShaderMaterial, light?: THREE.Vector2) {
-    m.uniforms.uRip.value = this.sim.texture;
-    m.uniforms.uRipBox.value.set(this.box.minX, this.box.minY, this.box.maxX - this.box.minX, this.box.maxY - this.box.minY);
-    m.uniforms.uRipTexel.value.set(1 / this.sim.res.x, 1 / this.sim.res.y);
-    m.uniforms.uRipOn.value = 1;
-    if (light) m.uniforms.uRipLight.value.copy(light);
-  }
-
-  /** Advance by dt: the duck's pushes (null: it isn't on this water) and any extra ones. Returns true if it stepped. */
-  step(dt: number, duck: WaterInput | null) {
-    if (!(dt > 0)) return false;
-    for (const d of duck ? waterDrops(duck, dt) : []) {
-      const p = this.pending.get(d.kind);
-      if (p) { p.x = d.x; p.y = d.y; p.radius = d.radius; p.amount += d.amount; } else this.pending.set(d.kind, d);
-    }
-    const before = Math.floor(this.time * WATER.stepsPerSecond);
-    this.time += dt;
-    const steps = Math.min(WATER.maxStepsPerFrame, Math.floor(this.time * WATER.stepsPerSecond) - before);
-    if (steps <= 0) return false;
-    this.sim.step(KINDS.flatMap((k) => this.pending.get(k) ?? []), steps);
-    this.pending.clear();
-    if (duck) this.readHull(duck.pos.x, duck.pos.y, duck.heading); else this.hull = { ...HULL_CALM };
-    return true;
-  }
-
-  /** Fetch the patch of ripples around the duck and fit its hull to them (as the bath does). */
-  private readHull(x: number, y: number, heading: number) {
-    if (this.hullRead) return;
-    const { x: cw, y: ch } = this.cell, res = this.sim.res;
-    const i0 = THREE.MathUtils.clamp(Math.round((x - this.box.minX) / cw - HULL_PATCH / 2), 0, res.x - HULL_PATCH);
-    const j0 = THREE.MathUtils.clamp(Math.round((y - this.box.minY) / ch - HULL_PATCH / 2), 0, res.y - HULL_PATCH);
-    const fit = () => {
-      const heights = new Float32Array(HULL_PATCH * HULL_PATCH);
-      for (let k = 0; k < heights.length; k++) heights[k] = THREE.DataUtils.fromHalfFloat(this.hullBuf[k * 4]) * WATER.heightScale;
-      this.hull = hullFit(heights, HULL_PATCH, HULL_PATCH, this.box.minX + (i0 + 0.5) * cw, this.box.minY + (j0 + 0.5) * ch, cw, ch, x, y, heading);
-    };
-    const done = this.sim.read(i0, j0, HULL_PATCH, HULL_PATCH, this.hullBuf, this.sync);
-    if (!done) { fit(); return; }
-    this.hullRead = true;
-    done.then(fit, () => {}).finally(() => { this.hullRead = false; });
-  }
-
-  clear() { this.sim.clear(); this.pending.clear(); this.hull = { ...HULL_CALM }; }
-  peak() { return this.sim.peak(); }
+/** Point a water material at a ripple layer. */
+function showRipples(m: THREE.ShaderMaterial, layer: RippleLayer, light: THREE.Vector2) {
+  const { box, res } = layer;
+  m.uniforms.uRip.value = layer.texture;
+  m.uniforms.uRipBox.value.set(box.minX, box.minY, box.maxX - box.minX, box.maxY - box.minY);
+  m.uniforms.uRipTexel.value.set(1 / res.x, 1 / res.y);
+  m.uniforms.uRipOn.value = 1;
+  m.uniforms.uRipLight.value.copy(light);
 }
 
 interface Sheet { pipe: Pipe; index: number; mesh: THREE.Mesh; rows: number; laid: Float32Array; frames: { pos: THREE.Vector3; up: THREE.Vector3; right: THREE.Vector3; tangent: THREE.Vector3; s: number; bank: number }[]; phase: [number, number] }
@@ -499,8 +443,8 @@ export class PipesWater {
 
     // --- Live ripples, as in the bath ---
     if (opts.ripples && canRenderHalfFloat(renderer)) {
-      this.chamberRipples = new RippleLayer(renderer, CHAMBER, opts.sync);
-      this.chamberRipples.attach(this.poolMat, new THREE.Vector2(0.45, 0.9).normalize()); // lit from the far wall, towards the camera
+      this.chamberRipples = new RippleLayer(renderer, rippleGrid(CHAMBER), opts.sync);
+      showRipples(this.poolMat, this.chamberRipples, new THREE.Vector2(0.45, 0.9).normalize()); // lit from the far wall, towards the camera
       // One simulation sized for the longest pipe; a shorter one uses its start (the rest is never drawn)
       // (and for the longest piece the long pipe might make)
       const longest = Math.max(40, ...level.pipes.map((p) => p.length));
@@ -511,7 +455,7 @@ export class PipesWater {
       this.advect = { tex, data };
       // Wide enough for the widest pipe's water; a narrower pipe uses the middle of it
       const widest = Math.max(...level.pipes.map(sheetHalf));
-      this.pipeRipples = new RippleLayer(renderer, { minX: -widest, maxX: widest, minY: 0, maxY: longest }, opts.sync, tex);
+      this.pipeRipples = new RippleLayer(renderer, rippleGrid({ minX: -widest, maxX: widest, minY: 0, maxY: longest }), opts.sync, tex);
     } else if (opts.ripples) console.warn("Pipes ripples are off: this browser can't render to half-float textures.");
 
     // --- Soap foam and bubbles, as in the bath (?foam=mix) ---
@@ -819,12 +763,12 @@ export class PipesWater {
         this.advect.data[r * 4] = THREE.DataUtils.toHalfFloat(v / WATER.stepsPerSecond / len);
       }
       this.advect.tex.needsUpdate = true;
-      this.sheets.forEach((w, i) => { if (!w) return; if (i === level.pipe) this.pipeRipples!.attach(w.mesh.material as THREE.ShaderMaterial, new THREE.Vector2(0.3, -1).normalize()); else (w.mesh.material as THREE.ShaderMaterial).uniforms.uRipOn.value = 0; });
+      this.sheets.forEach((w, i) => { if (!w) return; if (i === level.pipe) showRipples(w.mesh.material as THREE.ShaderMaterial, this.pipeRipples!, new THREE.Vector2(0.3, -1).normalize()); else (w.mesh.material as THREE.ShaderMaterial).uniforms.uRipOn.value = 0; });
     }
     if (this.pipeRipples && this.ripplePipe >= 0) this.pipeRipples.step(dt, pipeDuck);
     // Keep the drawn textures current (the simulation ping-pongs between two)
-    if (this.chamberRipples) this.poolMat.uniforms.uRip.value = this.chamberRipples.sim.texture;
-    if (this.pipeRipples && this.ripplePipe >= 0) (this.sheets[this.ripplePipe]!.mesh.material as THREE.ShaderMaterial).uniforms.uRip.value = this.pipeRipples.sim.texture;
+    if (this.chamberRipples) this.poolMat.uniforms.uRip.value = this.chamberRipples.texture;
+    if (this.pipeRipples && this.ripplePipe >= 0) (this.sheets[this.ripplePipe]!.mesh.material as THREE.ShaderMaterial).uniforms.uRip.value = this.pipeRipples.texture;
 
     // Soap foam: the chamber's drifts with the pool, the pipe's with its water; the duck shoves it aside
     const drain = !level.sock.plugged, spots = this.fallSpots(), out = new THREE.Vector2();
