@@ -156,7 +156,7 @@ Distances are in game units (1 unit = 10 cm), times in seconds, and turns in deg
 | `rippleTilt` | 1.5 |
 | `rippleFollow` | 0.08 |
 
-**Water, wake and foam (`WATER`, src/water.ts)**
+**Water, wake and foam (`WATER`, src/ripples.ts)**
 
 | Name | Value |
 | --- | --- |

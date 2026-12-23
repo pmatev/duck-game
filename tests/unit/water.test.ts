@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { hullFit, MAX_DROPS, WATER, waterDrops, type WaterInput } from "../../src/water";
+import { hullFit, MAX_DROPS, WATER, waterDrops, type WaterInput } from "../../src/ripples";
 
 const DT = 1 / 60;
 
