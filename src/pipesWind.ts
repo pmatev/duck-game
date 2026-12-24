@@ -39,6 +39,14 @@ export const WIND = {
   nearTries: 12,
   /** Cells in a piece (one more, sometimes). Short, as the piece ahead is always ridden before the pipe can turn for home. */
   pieceCells: 2,
+  /**
+   * The piece after the next isn't drawn yet, so the next one's end is open: it must be hidden round a bend. A piece
+   * whose end could be seen gets more cells, up to maxCells. Seen from up to sightBack units before the piece, by any
+   * straight line that keeps within sightRadius of the pipe's centre line (the pipe's own radius).
+   */
+  maxCells: 5,
+  sightBack: 16,
+  sightRadius: 1.75,
   /** Chance of going straight on at a cell (never twice running: it keeps turning). */
   straight: 0.3,
   /** A turn needs at least this many open cells reachable beyond it, so the pipe never boxes itself in. */
@@ -200,7 +208,7 @@ export class WindRoute {
   /**
    * Wander on until cell `end` is decided. Of a few tries, take the first that leaves a short way out from there
    * (else the one that leaves the shortest), once the pieces older than the last are gone. So the ride home is short
-   * whenever the last button is caught.
+   * whenever the last button is caught. Ways that hide the piece's open end come first (see openEnded).
    */
   private wanderTo(end: number) {
     const from = this.cells.length, straights = this.straights;
@@ -209,7 +217,9 @@ export class WindRoute {
       this.cells.length = from;
       this.straights = straights;
       while (this.cells.length <= end) this.cells.push(this.wander());
-      const last = this.cells[end], out = this.pathHome(last.i, last.j, this.before)?.length ?? Infinity;
+      const last = this.cells[end], home = this.pathHome(last.i, last.j, this.before)?.length ?? 100;
+      if (best && home >= best.out) continue;
+      const out = home + (this.openEnded(end) ? 1000 : 0);
       if (!best || out < best.out) best = { cells: this.cells.slice(from), straights: this.straights, out };
     }
     if (!best) return;
@@ -217,17 +227,30 @@ export class WindRoute {
     this.straights = best.straights;
   }
 
+  /** Whether the open end of the piece being made, if it ran up to (not including) cell `end`, could be seen by a duck in the piece before. */
+  private openEnded(end: number) {
+    const from = Math.max(0, this.at - 4);
+    const run = [from > 0 ? this.cells[from - 1] : { i: 0, j: -1, z: WIND.z + 0.2 }, ...this.cells.slice(from, end + 1)];
+    return seesEnd(trace(run), trace(run.slice(this.at - from)));
+  }
+
   private isGate(c: Cell) { return c.i === GATE.i && c.j === GATE.j; }
+
+  /** Decide the cells up to `end`: along the way home if it's planned (no further than the gate), wandering otherwise. */
+  private decide(end: number) {
+    if (this.planned.length) while (this.planned.length && this.cells.length <= end) this.cells.push(this.planned.shift()!);
+    else if (!this.isGate(this.cells[this.cells.length - 1])) this.wanderTo(end);
+  }
 
   /** Make the next piece. `home`: the buttons are all caught, so head for the gate. */
   piece(home: boolean): WindPiece {
     const a = this.next;
     if (a !== this.at) { this.before = Math.max(0, this.at - 1); this.at = a; }
     if (home && !this.planned.length && !this.cells.slice(a).some((c) => this.isGate(c))) this.plan();
-    const n = WIND.pieceCells + (this.rand() < 0.5 ? 1 : 0);
+    let n = WIND.pieceCells + (this.rand() < 0.5 ? 1 : 0);
     // Cells a .. a+n-1 make the piece; cell a+n is decided too, so the piece knows which way it leaves
-    if (this.planned.length) while (this.planned.length && this.cells.length <= a + n) this.cells.push(this.planned.shift()!);
-    else if (!this.isGate(this.cells[this.cells.length - 1])) this.wanderTo(a + n);
+    this.decide(a + n);
+    while (n < WIND.maxCells && this.cells.length > a + n && !this.isGate(this.cells[a + n - 1]) && this.openEnded(a + n)) this.decide(a + ++n);
     let b = a + n - 1;
     for (let k = a; k <= Math.min(b, this.cells.length - 1); k++) if (this.isGate(this.cells[k])) { b = k; break; }
     const final = this.isGate(this.cells[b]);
@@ -271,6 +294,49 @@ export function trace(run: Cell[]): V3[] {
     add([x + d2[0] * h, y + d2[1] * h, zOut]);
   }
   return points;
+}
+
+/**
+ * Whether the end of `line` (a centre line) can be seen from inside the pipe: a straight line to the middle of the
+ * opening, or near its rim, from a point WIND.sightBack or less before the last piece (`piece`) that never leaves the pipe.
+ */
+export function seesEnd(line: V3[], piece: V3[]): boolean {
+  const gap = (p: V3, q: V3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  const between = (p: V3, q: V3, f: number): V3 => [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, p[2] + (q[2] - p[2]) * f];
+  // The centre line filled in, about every half unit
+  const pts: V3[] = [line[0]];
+  for (let k = 1; k < line.length; k++) {
+    const steps = Math.ceil(gap(line[k - 1], line[k]) / 0.5);
+    for (let u = 1; u <= steps; u++) pts.push(between(line[k - 1], line[k], u / steps));
+  }
+  // (starting from the centre line point that was near enough last time, as the next step along a line is close by)
+  let near = 0;
+  const inside = (p: V3) => {
+    for (let k = 0; k < pts.length; k++) {
+      const n = near + (k % 2 ? (k + 1) >> 1 : -(k >> 1));
+      const q = pts[((n % pts.length) + pts.length) % pts.length];
+      const x = p[0] - q[0], y = p[1] - q[1], z = p[2] - q[2];
+      if (x * x + y * y + z * z < WIND.sightRadius ** 2) { near = n; return true; }
+    }
+    return false;
+  };
+  const end = pts[pts.length - 1], last = pts[pts.length - 2], d = gap(last, end);
+  const side: V3 = [(end[1] - last[1]) / d, (last[0] - end[0]) / d, 0];
+  const targets = [0, 1.2, -1.2].map((x): V3 => [end[0] + side[0] * x, end[1] + side[1] * x, end[2]]);
+  let ahead = 0;
+  for (let k = 1; k < piece.length; k++) ahead += gap(piece[k - 1], piece[k]);
+  let back = 0;
+  for (let k = pts.length - 2; k >= 0 && back < ahead + WIND.sightBack; k--) {
+    back += gap(pts[k], pts[k + 1]);
+    if (back < ahead) continue;
+    for (const t of targets) {
+      const steps = Math.ceil(gap(pts[k], t) / 0.5);
+      let clear = true;
+      for (let u = 1; u < steps && clear; u++) clear = inside(between(pts[k], t, u / steps));
+      if (clear) return true;
+    }
+  }
+  return false;
 }
 
 /** Where a piece's button lies: distance along it and degrees up the wall (the outside of a bend there, if it bends). */

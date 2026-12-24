@@ -195,6 +195,40 @@ describe("the long pipe", () => {
     }
   }, 30_000);
 
+  it("the open end of the next piece is never in sight (the piece after it isn't drawn yet)", () => {
+    let views = 0, seen = 0;
+    for (let seed = 1; seed <= 12; seed++) for (const turnAt of [6, 99]) {
+      const l = new PipesLevel(FORWARD, { seed });
+      for (let k = 0; k < 14 && k + 1 < l.wind.pieces.length; k++) {
+        if (k === turnAt) { l.wind.caught = l.wind.need; l.wind.turnForHome(l.pipe); }
+        l.place(l.pipes[l.wind.pieces[k]].spec.name, 0.5);
+        l.step(DT);
+        const [here, next] = [l.pipes[l.wind.pieces[k]], l.pipes[l.wind.pieces[k + 1]]];
+        if (next.spec.next === "chute" || k === 0) continue; // (the chute is always drawn)
+        const behind = l.pipes[l.wind.pieces[k - 1]], end = next.samples.at(-1)!;
+        const line = [behind, here, next].flatMap((p) => p.samples.filter((_, j) => j % 3 === 0).map((q) => q.pos));
+        // From where the chase camera hangs, a little behind the duck, to the middle of the opening and near its rim
+        for (let s = 0; s < here.length; s += 1.5) {
+          const back = s - 3.5, c = back < 0 ? behind.at(behind.length + back) : here.at(back);
+          const eye = c.pos.clone().addScaledVector(c.up, 0.35);
+          views++;
+          if ([0, 1.2, -1.2].some((x) => {
+            const to = end.pos.clone().addScaledVector(end.right, x), steps = Math.ceil(eye.distanceTo(to) / 0.4);
+            for (let u = 0; u < steps; u++) {
+              const p = eye.clone().lerp(to, u / steps);
+              if (!line.some((q) => q.distanceToSquared(p) < PIPES.radius ** 2)) return false;
+            }
+            return true;
+          })) seen++;
+        }
+      }
+    }
+    expect(views).toBeGreaterThan(500);
+    expect(seen).toBe(0);
+  }, 30_000);
+
+  it("the open end check uses the pipe's own radius", () => expect(WIND.sightRadius).toBe(PIPES.radius));
+
   it("can turn for home from anywhere, even with the pipe's end already just above the gate", () => {
     let above = 0;
     for (let seed = 1; seed <= 60; seed++) for (let turnAt = 1; turnAt < 8; turnAt++) {
