@@ -20,7 +20,7 @@ import * as THREE from "three";
 import { CHAMBER, DAMS, GUTTER, KITCHEN, LEDGE, OUTFALL, PIPES, PIPE_SPECS, PLUGHOLE, Pipe, STREAM, WASHER, radiusOf } from "./pipesMap";
 import { DuckSim, EDGE_PAD } from "./sim";
 import { Waves } from "./waves";
-import { LongPipe, WIND } from "./pipesWind";
+import { LongPipe, WIND, touchesButton } from "./pipesWind";
 import { LooseSock } from "./pipesSock";
 
 // The level's map and tuning live in src/pipesMap.ts; re-exported so everything else keeps importing the level from here.
@@ -716,8 +716,10 @@ export class PipesLevel {
     // Lost buttons in the long pipe (only until enough are caught)
     const wind = this.wind;
     if (this.mode === "pipe" && wind.caught < wind.need) {
+      const water = radiusOf(this.current.spec) - PIPES.depth;
       for (const b of wind.buttons) {
-        if (b.taken || b.pipe !== this.pipe || Math.abs(this.s - b.s) > LOST_REACH || Math.abs(this.angle - b.angle) > 20) continue;
+        if (b.taken || b.pipe !== this.pipe || Math.abs(this.s - b.s) > WIND.catchAlong) continue;
+        if (!touchesButton(this.angle, b.angle, water, this.levelAt(this.pipe, this.s))) continue;
         b.taken = true;
         wind.caught++;
         this.picked = "button";
