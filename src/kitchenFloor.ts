@@ -63,7 +63,7 @@ export const LAKE = {
   washerSlosh: 0.5,
   washerPush: 1.6,
   /** The dog flap opens to a surfing duck; a wave that slipped by just before it still counts, this long (s). */
-  flapGrace: 0.6,
+  flapGrace: 1.5,
 };
 
 export const FLOOR_BOUNDS: Bounds = { minX: FLOOR.minX, maxX: FLOOR.maxX, minY: FLOOR.minY, maxY: FLOOR.maxY };

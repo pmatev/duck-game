@@ -26,13 +26,14 @@ test("kitchen: the pipe bursts the duck up into the sink", async ({ game }) => {
   expect(await todo(game)).toContain("☐ Make the sink overflow");
 });
 
-/** Fill the counter and get the falls running, with the duck held at (x, y) meanwhile (nothing is drawn). */
+/** Fill the counter and get the falls running, with the duck kept near (x, y) meanwhile. (Putting it back draws a frame, which is slow, so that is only twice a second.) */
 const flood = (game: Game, x: number, y: number, seconds: number) => game.page.evaluate(([x, y, n]) => {
   const g = (window as any).__game;
   g.kitchen.placeToy("sponge", -3, -0.5);
   g.kitchen.setLevel(0.25);
   g.kitchen.turnTap();
-  for (let i = 0; i < n; i++) { g.step(1, undefined, false); g.kitchen.place(x, y, 0); }
+  for (let i = 0; i < n; i += 30) { g.kitchen.place(x, y, 0); g.step(30, undefined, false); }
+  g.kitchen.place(x, y, 0);
 }, [x, y, Math.round(seconds * 60)] as const);
 
 /** Paddle towards a point, choosing keys again every so often, until `done` (or time runs out). */
@@ -141,7 +142,7 @@ test.describe("kitchen showcase", () => {
 
   test("surf across the floor and out through the dog flap", async ({ game }) => {
     test.skip(!game.recording, "only for the clips");
-    await flood(game, 35.5, -3, 15);
+    await flood(game, 35.5, -3, 13.5);
     expect((await paddleTo(game, 60, -3, 16, (s) => s.mode === "out", true)).mode).toBe("out");
     await game.seconds(3);
   });
