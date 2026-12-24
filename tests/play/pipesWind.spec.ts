@@ -109,6 +109,6 @@ test.describe("pipes showcase", () => {
     // (further along than the clip above, so it shows a different stretch)
     for (const k of [1, 2, 3]) await place(game, `wind1.${k}`, 1);
     await game.page.evaluate(() => (window as any).__game.pipes.caught(4));
-    await chaseButtons(game, 20);
+    await chaseButtons(game, 45); // (until it shoots out of the spout, the end of the level)
   });
 });
