@@ -417,7 +417,7 @@ export class KitchenLevel {
   private pushFlap(surfing: boolean) {
     const s = this.sim, f = this.floor;
     if (!f.atFlap(s.pos.y) || s.pos.x < FLOOR.maxX - EDGE_PAD - (surfing ? 0.3 : 0.01)) return false;
-    if (!surfing) {
+    if (!surfing || Math.cos(s.heading) < 0.3) { // (waves roll back off the door too: riding one of those is no way out)
       if (s.hit && s.hit.axis === "x") f.knockFlap(s.hit.strength);
       return false;
     }
@@ -613,9 +613,9 @@ export class KitchenLevel {
       const into = a.vel.dot(d) - c.vel.dot(d);
       if (into > 0) { a.vel.addScaledVector(d, -into / 2); c.vel.addScaledVector(d, into / 2); }
     }));
-    for (const { pos, vel, r } of live) {
+    for (const { pos, vel, r, z } of live) {
       pushOut(pos, vel, r, -Infinity);
-      if (pos.x >= ROOM.edgeX) { keepIn(pos, vel, r, FLOOR_BOUNDS); continue; }
+      if (pos.x >= ROOM.edgeX || z < -ROOM.sinkDepth) { keepIn(pos, vel, r, FLOOR_TOYS); continue; } // (down there, it stays down)
       const far = pos.x <= ROOM.sinkMaxX && this.level < k.floatDepth ? ROOM.sinkMaxX - r : Infinity;
       if (pos.x < ROOM.sinkMinX + r) { pos.x = ROOM.sinkMinX + r; vel.x = Math.abs(vel.x) * 0.3; }
       if (pos.x > far) { pos.x = Math.max(far, pos.x - 3 * dt); vel.x = -Math.abs(vel.x) * 0.3; }
@@ -655,6 +655,9 @@ const BOARD_EASE = 0.06;
 /** Round things and low islands in the way: the counter's, then the floor's. */
 const POSTS = [...ROOM.jars, ...LEGS];
 const ISLANDS = [ROOM.board, { ...FLOOR.bed, top: FLOOR.z + FLOOR.bed.top }];
+
+/** Where toys float on the floor: clear of the counter's end, since anything short of ROOM.edgeX counts as up on it. */
+const FLOOR_TOYS: Bounds = { ...FLOOR_BOUNDS, minX: ROOM.edgeX };
 
 /** Bounce something of radius `r` off the sides of a box. */
 function keepIn(pos: THREE.Vector2, vel: THREE.Vector2, r: number, b: Bounds) {

@@ -36,6 +36,8 @@ export const FLOOR = {
 };
 
 export const LAKE = {
+  /** The big waves' grid (units), coarser than the bath's: it's four times as big. */
+  waveCell: 0.3,
   /** How deep the water has to be to count, how deep the falls and the washing machine fill it, and how fast (units/s). */
   shallow: 0.12,
   deep: 0.5,
@@ -70,7 +72,7 @@ export const FLOOR_BOUNDS: Bounds = { minX: FLOOR.minX, maxX: FLOOR.maxX, minY: 
 export const LEGS = FLOOR.stools.flatMap((s) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => ({ x: s.x + i * FLOOR.stoolLeg, y: s.y + j * FLOOR.stoolLeg, r: FLOOR.legR })));
 
 export class KitchenFloor {
-  readonly waves = new Waves(FLOOR_BOUNDS);
+  readonly waves = new Waves(FLOOR_BOUNDS, LAKE.waveCell);
   /** How deep the water is (0 = dry), where it came from and how far it has run from there. */
   depth = 0;
   readonly from = new THREE.Vector2();

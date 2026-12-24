@@ -24,6 +24,8 @@ const CAMERA = {
   offset: [-3.6, -10.6, 9.6] as const, zEase: 0.35,
   /** Down on the floor it swings round to look towards the back door, higher and further off, easing over about this long (s). */
   floor: [-9.8, -12, 15.6] as const, swing: 0.5,
+  /** ...but never further left than this (x), so the counter's end can't hide a duck beside it. */
+  floorMinX: 29.8,
   /** Falling, it lets the duck drop this far below the middle before following. */
   fallLag: 1.2,
   /** The finale: from the garden, looking back at the flap, this long (s) after the duck goes through. */
@@ -94,6 +96,7 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
     const goal = flying ? Math.min(focusZ, level.z + CAMERA.fallLag) : level.z;
     focusZ += (goal - focusZ) * (1 - Math.exp(-dt / CAMERA.zEase));
     down += ((level.onFloor ? 1 : 0) - down) * (1 - Math.exp(-dt / CAMERA.swing));
+    floorOffset.x = -THREE.MathUtils.clamp(follow.focus.x - CAMERA.floorMinX, 1, -CAMERA.floor[0]) * zoom;
     offset.lerpVectors(above, floorOffset, down);
     s.face(new THREE.Vector2(-offset.x, offset.z)); // (so up on the stick stays up on screen)
     const target = b(follow.focus.x, follow.focus.y, ROOM.counterZ + focusZ);

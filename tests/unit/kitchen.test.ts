@@ -231,6 +231,21 @@ describe("kitchen: the floor", () => {
     expect(k.sim.pos.x).toBeGreaterThan(FLOOR.maxX + 4);
   });
 
+  it("keeps what's floating on the floor down there, even shoved at the counter", () => {
+    const k = lake();
+    k.turnTap();
+    run(k, 20);
+    for (const t of k.toys.filter((t) => t.kind !== "sponge")) { t.pos.set(30.9, -9); t.z = k.floor.level; }
+    run(k, 5, () => { for (const t of k.toys) if (t.kind !== "sponge") { t.vel.x = -1.5; expect(t.z).toBeLessThan(-8); } });
+  });
+
+  it("doesn't throw the duck out backwards on a wave rolling away from the flap", () => {
+    const k = lake();
+    k.place(56.1, FLOOR.flap.y, 180);
+    run(k, 25, () => { if (k.sim.pos.x < 55.5) k.place(56.1, FLOOR.flap.y, 180); steer(k, 30, FLOOR.flap.y); });
+    expect(k.done.has("flap")).toBe(false);
+  });
+
   it("only rattles the flap when the duck leans on it", () => {
     const k = lake();
     k.turnTap();
