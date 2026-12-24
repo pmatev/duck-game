@@ -28,6 +28,11 @@ function makeButtonLook() {
   grad.addColorStop(0, "rgba(255,240,200,0.9)"); grad.addColorStop(0.4, "rgba(255,226,160,0.35)"); grad.addColorStop(1, "rgba(255,220,150,0)");
   x.fillStyle = grad; x.fillRect(0, 0, 64, 64);
   const haloMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  // Always behind the button, however it's turned: the halo faces the camera, so without this it cuts through a button seen side-on
+  haloMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace("gl_Position = projectionMatrix * mvPosition;",
+      `mvPosition.z -= ${(r * 1.1).toFixed(3)};\n\tgl_Position = projectionMatrix * mvPosition;`);
+  };
   const mats = new Map<number, THREE.MeshLambertMaterial>();
   return {
     make(pick: number) {
