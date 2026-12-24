@@ -109,16 +109,17 @@ const TOYS: [ToyKind, number, number, number][] = [
   ["ball", 0.65, 47.5, -3], ["dogBowl", 0.95, 41, -9.5],
 ];
 
+/** The to-do list. The note shows the goals of the part of the kitchen the duck is in. */
 export const GOALS = [
-  { name: "plug", label: "Push the sponge over the plughole" },
-  { name: "tap", label: "Bump the tap on" },
-  { name: "overflow", label: "Make the sink overflow" },
-  { name: "surf", label: "Surf along the counter" },
-  { name: "magnet", label: "Hop up for the fridge magnet" },
-  { name: "edge", label: "Ride the waterfall down" },
-  { name: "washer", label: "Set off the washing machine" },
-  { name: "bounce", label: "Bounce up for the magnet over Biscuit's bed" },
-  { name: "flap", label: "Surf out through the dog flap" },
+  { name: "plug", part: "counter", label: "Push the sponge over the plughole" },
+  { name: "tap", part: "counter", label: "Bump the tap on" },
+  { name: "overflow", part: "counter", label: "Make the sink overflow" },
+  { name: "surf", part: "counter", label: "Surf along the counter" },
+  { name: "magnet", part: "counter", label: "Hop up for the fridge magnet" },
+  { name: "edge", part: "counter", label: "Ride the waterfall down" },
+  { name: "washer", part: "floor", label: "Set off the washing machine" },
+  { name: "bounce", part: "floor", label: "Bounce up for the magnet over Biscuit's bed" },
+  { name: "flap", part: "floor", label: "Surf out through the dog flap" },
 ] as const;
 export type GoalName = (typeof GOALS)[number]["name"];
 
@@ -624,7 +625,7 @@ export class KitchenLevel {
     }
   }
 
-  goals() { return GOALS.map((g) => ({ label: g.label, done: this.done.has(g.name) })); }
+  goals() { return GOALS.filter((g) => g.part === (this.onFloor ? "floor" : "counter")).map((g) => ({ label: g.label, done: this.done.has(g.name) })); }
 
   /** Put the duck somewhere, sat on whatever is there (for tests and clips). */
   place(x: number, y: number, headingDeg?: number) {

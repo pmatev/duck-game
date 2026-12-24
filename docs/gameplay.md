@@ -74,6 +74,7 @@ The hub starts with the duck flying out of the spout into the chamber, where the
 - **The waterfall.** Past the counter's far edge the flood falls to the floor, and the duck goes with it. Whatever was floating comes down too. The camera swings round to look towards the back door. There is no way back up; R starts again any time.
 - **The floor.** A dip by the back door fills with a wide, shallow lake that stays once it's there. While the falls run, a big wave rolls across it every 7 s, past the stools, to the back door.
 - **The washing machine.** Bump or lean on it and it shakes, then gushes three sets of waves. It can flood a dry floor by itself, so a duck that hopped down without the water isn't stranded.
+- **The to-do note.** It lists the goals of the part you're in: the sink and counter, or the floor.
 - **Biscuit's bed.** Hop on and it's springy: hops from it go more than twice as high, enough to reach the second magnet.
 - **The dog flap.** Surf a wave into it and it bangs open: the duck flies out into the garden, and the finale card offers "Play again". Paddling into it only rattles it.
 

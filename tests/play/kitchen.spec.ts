@@ -52,12 +52,16 @@ test("kitchen: plug it, turn the tap on, and the flood carries the duck down the
   await game.play([{ hold: ["ArrowUp"], seconds: 1.5 }], { draw: false });
   expect((await state(game)).tapOn).toBe(true);
   await game.play([{ hold: ["ArrowRight"], seconds: 12 }], { draw: false });
-  expect(await todo(game)).toContain("☑ Make the sink overflow");
+  expect((await state(game)).goalsDone).toContain("overflow");
   for (let i = 0; i < 60 && !((await state(game)).onFloor && (await state(game)).mode === "water"); i++) await game.seconds(1, false);
   const s = await state(game);
   expect(s.onFloor).toBe(true);
   expect(s.lake).toBeGreaterThan(0.1);
-  expect(await todo(game)).toContain("☑ Ride the waterfall down");
+  expect(s.goalsDone).toContain("edge");
+  await game.step(1);
+  // The note now lists what there is to do down here
+  expect(await todo(game)).toContain("☐ Set off the washing machine");
+  expect(await todo(game)).not.toContain("sink");
 });
 
 test("kitchen: surfing into the dog flap ends in the garden, with Play again", async ({ game }) => {
