@@ -18,7 +18,7 @@ const brightness = (game: Game) => game.page.evaluate(() => {
   return { mean: lum.reduce((a, b) => a + b, 0) / lum.length, darkest: lum.slice(0, lum.length / 10).reduce((a, b) => a + b, 0) / (lum.length / 10) };
 });
 
-const SPOTS: [string, string, number, number][] = [["the plughole", "bath", 0.6, 0], ["the big drop", "drop", 14, 0], ["the spout", "spout", 4, 0], ["the chamber", "chamber", 31, 1], ["the outfall", "outfall", 9, 0]];
+const SPOTS: [string, string, number, number][] = [["the plughole", "bath", 0.6, 0], ["the chute", "chute", 12, 0], ["the spiral", "spiral", 14, 0], ["near the top", "spiral", 42, 0]];
 
 test.use({ query: "level=pipes&shot" });
 

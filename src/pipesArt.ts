@@ -1,7 +1,6 @@
 /**
- * The pipes level's modelled art (public/models/pipes.glb, made by art/scenes/pipes_art.py): the brick
- * chamber's walls (full and cut-away), pipe-mouth collars, the high ledge, pipe joints, socks, caps,
- * the vent, the garden round the outfall and the lost things. Colours are in vertex colours; the
+ * The pipes level's modelled art (public/models/pipes.glb, made by art/scenes/pipes_art.py): pipe joints, the caps
+ * on the pipes' ends, the plughole's flange and the lost things. Colours are in vertex colours; the
  * game lights them (src/pipesLight.ts bakes the glowing water's light into them, or scene lights for
  * the moving pieces). Load it once, before the level is built.
  */
@@ -10,8 +9,6 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 
 const pieces = new Map<string, THREE.BufferGeometry>();
-/** Where a piece stands, for the ones modelled in place (the chamber's walls, ledge and collars). */
-const placed = new Map<string, THREE.Matrix4>();
 
 export async function loadPipesArt(url = "models/pipes.glb", dracoPath = "draco/"): Promise<void> {
   if (pieces.size) return;
@@ -31,7 +28,6 @@ export async function loadPipesArt(url = "models/pipes.glb", dracoPath = "draco/
     }
     const name = mesh.name || mesh.parent?.name || "";
     pieces.set(name, geo);
-    placed.set(name, mesh.matrixWorld.clone());
   });
 }
 
@@ -44,16 +40,8 @@ export function piece(name: string): THREE.BufferGeometry {
   return g;
 }
 
-/** A piece modelled where it stands in the level, as a mesh already in place. */
-export function placedPiece(name: string, material: THREE.Material): THREE.Mesh {
-  const mesh = new THREE.Mesh(piece(name).clone(), material);
-  placed.get(name)!.decompose(mesh.position, mesh.quaternion, mesh.scale);
-  return mesh;
-}
-
 /**
- * A lit material whose glow follows its vertex colours: the socks and lost things keep their stripes
- * and spots in the dusk-blue air, glowing `glow` (0..1) of their own paint.
+ * A lit material whose glow follows its vertex colours: the lost things keep their own colours in the dusk-blue air, glowing `glow` (0..1) of their own paint.
  */
 export function glowingPaint(glow: number): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: new THREE.Color(glow, glow, glow) });

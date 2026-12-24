@@ -3,11 +3,11 @@
  *
  * The water itself glows a soft aqua and lights the walls from below; the air between is dusk blue,
  * and glowing specks drift over the water. The bathroom's light falls down the plughole at the start,
- * and daylight grows down the outfall at the end.
+ * and the kitchen's down the top of the spiral at the end.
  *
- * The pipe walls, the chamber's bricks and the water are lit once, when the level is built: every light
+ * The pipe walls and the water are lit once, when the level is built: every light
  * adds a soft pool of colour to the vertices it can see. That keeps the flat, painted look of the
- * bathroom and costs nothing per frame, so it runs on a phone. Only the socks and caps use scene lights.
+ * bathroom and costs nothing per frame, so it runs on a phone. Only the lost things and buttons use scene lights.
  */
 import * as THREE from "three";
 
@@ -35,21 +35,15 @@ export const GLOW = {
   glow: "#7FF0E0",
   bounce: 0.8,
   glowStrength: 0.5,
-  /** Glow lights along each pipe and across the chamber (units apart), and how far each reaches. */
+  /** Glow lights along each pipe (units apart), and how far each reaches. */
   glowEvery: 2.5,
   glowReach: 3.2,
-  chamberEvery: 3,
-  chamberReach: 4.5,
   /** The darkest the water ever gets (share of its own colour), so the route always reads. */
   waterFloor: 0.7,
   /** Drifting specks over the water: colour and size (units). */
   speck: "#9FFFF0",
   speckSize: 0.14,
-  /** How much the socks glow on their own (0..1 of their colour), so they stay warm and easy to spot. */
-  sockGlow: 0.5,
-  /** An open pipe mouth in the chamber walls. */
-  mouth: "#1A2038",
-  /** Scene lights for the socks and caps (the only lit things left): hemisphere sky/ground and a key. */
+  /** Scene lights for the lost things and buttons (the only lit things left): hemisphere sky/ground and a key. */
   sky: "#8FA4E0",
   ground: "#3A8F94",
   hemi: 0.9,
@@ -57,10 +51,10 @@ export const GLOW = {
   keyStrength: 0.7,
 };
 
-/** Lights along the route: the bathroom above the plughole, and the day at the end of the outfall. */
+/** Lights along the route: the bathroom above the plughole, and the kitchen above the sink's plughole at the end. */
 export const ROUTE_LIGHT = {
   plughole: { color: "#FFF4E2", strength: 0.9, reach: 10 },
-  daylight: { color: "#FFF6D8", strength: 1.6, reach: 14 },
+  kitchen: { color: "#FFF6D8", strength: 1.6, reach: 11 },
 };
 
 /** The most light anything gets (1 = its own colour), so pale pipes don't wash out to white. */

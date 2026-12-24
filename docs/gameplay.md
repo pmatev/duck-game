@@ -35,37 +35,21 @@ Directions are screen directions: up paddles away from the camera, whatever way 
 
 ## Level 2: the pipes
 
-Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squashed and gulped down the plughole, and the pipes load. Level 2 comes in two parts that load one after the other: the ride (`?level=pipes`), from the plughole down to the spout, and the hub (`?level=hub`), the brick chamber the spout pours into. Pipes are storybook-sized, about 35 cm across. Water only flows one way, so the fun is riding it and finding tricks to go up. Nothing watches the duck down here.
-
-### The ride
+Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squashed and gulped down the plughole, and the pipes load. The ride (`?level=pipes`) runs from the plughole to the kitchen sink. Pipes are storybook-sized, about 35 cm across. The water does the work, and the fun is riding it. Nothing watches the duck down here.
 
 - **Down the plughole.** The duck drops down the plughole's shaft, still spinning, into the waste pipe. It waits at the U-bend until the bath's next glug sweeps it through. In pipes, up paddles on and left/right climb the walls. Bends throw the duck up their outside wall, and steering against a bend cancels the throw. The camera follows loosely behind.
-- **The long pipe.** After the U-bend the pipe turns into a long, winding pipe that is made up as the duck rides it: it keeps turning left and right and rolling gently up and down, and never runs into itself. It is different every ride. Lost sewing buttons lie along it; touching one with any part of the duck catches it. Every other one floats up the wall the water carries the duck away from, so it has to be steered for, and a counter at the top shows "Buttons n / 5". Once all 5 are caught ("All 5 buttons! Off to the big drop") the water rushes and the pipe takes a short way home into a chute: from the last button to the end of the level is about 15 to 25 seconds.
-- **The big drop.** The chute pours into the big drop, a spiral flume, and the duck flies out of its spout. Leaving the spout ends the ride and loads the hub.
+- **The long pipe.** After the U-bend the pipe turns into a long, winding pipe that is made up as the duck rides it: it keeps turning left and right and rolling gently up and down, and never runs into itself. It is different every ride. Lost sewing buttons lie along it; touching one with any part of the duck catches it. Every other one floats up the wall the water carries the duck away from, so it has to be steered for, and a counter at the top shows "Buttons n / 5". Once all 5 are caught ("All 5 buttons! Up to the kitchen") the water rushes and the pipe takes a short way home to the chute: from the last button to the end of the level is about 15 to 25 seconds.
+- **The spiral up to the kitchen.** The chute dives under the bath's pipe, then the water rushes round and up an iron pipe that climbs one and a half turns and ends straight up under the kitchen sink. Warm light grows ahead, fills the screen at the plughole, and the kitchen loads with the duck bursting up into the sink. The chute and the spiral take about 10 s together.
 - **Surges.** Glugs and bursts from upstairs come down the pipes as surges. Paddle on a surge's front to catch it and ride at its speed. A surge lifts the water as it passes, and its tail stays in a pipe while its front runs on into the next, so the water doesn't jump at joints. The duck sits a little down in the drawn water rather than on top of it.
 
-### The hub (the chamber)
+- **Lost things and the to-do note.** A note in the corner ticks the goals: get past the U-bend, catch the lost buttons, ride the spiral up to the kitchen, and find the lost things: Dad's razor cap (at the U-bend), a teaspoon (high on the spiral's outside wall) and Grandma's hair clip (up its inside wall, near the top). R starts the ride again any time.
+- **Water.** The pipes' water is glassy and flowing, and shallow, so the pipes feel roomy. Its edges curl up into the walls, so there is no gap under it, and from underneath it looks like deep water. Streaks ride it at its own speed and carry on across pipe joints, it banks up the outside of bends (easing to meet the next pipe at a joint), and foam hugs the walls and caps every surge. Like the bath, it has live ripples (the duck's wake, squeak rings), soap foam and bubbles, carried downstream.
+- **Lighting.** The pipes are lit by glowing water: soft aqua light from the water on the walls, dusk-blue air and fog, and glowing specks over the water. The bathroom's light falls down the plughole shaft, and the kitchen's warm light grows down the top of the spiral.
+- **Art.** The pipe joints, the caps at both ends and the lost things are modelled, from `public/models/pipes.glb`. The pipes themselves are simple shapes built in code.
 
-The hub starts with the duck flying out of the spout into the chamber, where the camera looks down from the bath's angle. R flies the duck in through the spout again.
+## The kitchen (rough version)
 
-- **Socks.** Bump a sock out of a side pipe and the water behind it bursts into the chamber as a wave to surf. Surf a wave into another sock and the two meet head-on: the stacked peak throws the duck up onto the high ledge.
-- **Rising water.** Push the loose sock into the outfall and it plugs it. The chamber fills, lifting the duck to the washing machine pipe high on the north wall. The plug gives way after 40 s, or when you ram it.
-- **Washing machine.** Reaching the machine makes it empty, and it also runs on its own every 45 s: three surges down its pipe, each rolling out into the chamber as a wave.
-- **Kitchen pipe.** Behind the kitchen sock. An air vent burps every 3.5 s, and a duck sitting over it is bounced up to peek out of the kitchen sink.
-- **Gutter pipe.** Behind the gutter sock, under the high ledge: a snug downpipe that climbs gently to a drain grate in the garden. Its trickle is slow enough to paddle up. At the top the duck pokes its head through the grate for 3 s and looks out over the rainy lawn to the stream, then a rain shower comes down the gutter and sweeps it back down, surfing, into the chamber.
-- **Echo squeak.** Squeak in the chamber, and the mouths of pipes leading somewhere you haven't been yet glow.
-- **The garden stream (the finale).** Riding out of the outfall shoots the duck over the bank into the sunny garden stream. It floats gently downstream (left/right steer across) as the camera lifts away, and after 2.5 s the to-do list comes up with "Ride again" (click it, press Enter, or the pad's squeak button), which goes back up to the plughole and starts the ride level again.
-
-### Both parts
-
-- **Lost things and the to-do note.** A note in the corner ticks the goals of the part you're in. The ride's: get past the U-bend, catch the lost buttons, ride the big drop, and find Dad's razor cap (at the U-bend) and a teaspoon (high on the big drop's wall). The hub's: stack a monster wave, surf the washing machine set, float up the washing machine pipe, peek into the kitchen, peek out into the garden, ride out to the garden stream, and find Grandma's hair clip (under the kitchen sink) and Pip's marble (the high ledge). Ticks don't carry over from one part to the other. R restarts the part any time.
-- **Water.** The pipes' water is glassy and flowing, and shallow, so the pipes feel roomy. Its edges curl up into the walls, so there is no gap under it, and from underneath it looks like deep water. Streaks ride it at its own speed and carry on across pipe joints, it banks up the outside of bends (easing to meet the next pipe at a joint), foam hugs the walls and caps every surge, and falls pour out of pipe mouths into the chamber's pool, which drifts towards the outfall. Like the bath, it has live ripples (the duck's wake, squeak rings), soap foam and bubbles, carried downstream in the pipes.
-- **Lighting.** The pipes are lit by glowing water: soft aqua light from the water on the walls, dusk-blue air and fog, and glowing specks over the water. The bathroom's light falls down the plughole shaft, and daylight grows down the outfall. Socks glow a little so they are easy to spot.
-- **Art.** The chamber is modelled brick with pipe-mouth collars, the high ledge, pipe joints, stripy socks, caps, the vent, the garden round the outfall and the lost things, from `public/models/pipes.glb`. The pipes themselves and the garden seen from the drain grate are still simple shapes built in code.
-
-## The kitchen (rough version, not joined to the rest yet)
-
-`?level=kitchen` is a rough, plain-shapes try at the level that may replace the hub after the pipe ride. It covers the sink and the counter.
+`?level=kitchen` is level 3, where the pipe ride ends. It is a rough, plain-shapes version for now, and covers the sink and the counter.
 
 - **The burst.** Water shoots up through the plughole and throws the duck into a sink of floating washing-up.
 - **Filling the sink.** Push the sponge over the plughole (the drain draws it in slowly by itself), then bump the back of the sink by the tap, or lean on it. The sink fills in about 10 s and spills over.
@@ -81,8 +65,7 @@ The hub starts with the duck flying out of the spout into the chamber, where the
 | `?view=poses` | The duck's model sheet, for comparing with `art/renders/duck_pose_sheet.png` |
 | `?zoom=3` | The camera pulled back three times as far, to see the whole room |
 | `?water=flat` | Flat water without the ripple simulation, for slow GPUs and long play tests |
-| `?level=pipes` | Level 2's ride: from the plughole down the long pipe and the big drop |
-| `?level=hub` | Level 2's hub: the brick chamber, starting with the duck flying out of the spout |
+| `?level=pipes` | Level 2's ride: from the plughole through the long pipe and up the spiral to the kitchen |
 | `?level=kitchen` | The kitchen's rough version: the sink and the counter |
 | `&seed=N` | With `?level=pipes`: the long pipe's twists and turns (fixed in test mode, new each visit otherwise) |
 | `&buttons=N` | With `?level=pipes`: how many lost buttons to catch before the pipe heads home (`0` goes straight home) |

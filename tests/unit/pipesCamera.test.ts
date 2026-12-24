@@ -1,25 +1,24 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { CHAMBER, PIPES, PipesLevel, type Part } from "../../src/pipes";
+import { PIPES, PipesLevel } from "../../src/pipes";
 import { PIPE_CAM, PipesCamera } from "../../src/pipesCamera";
 
 const DT = 1 / 60;
 const b = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
-const offset = new THREE.Vector3(7, 7, 9);
 
-function setup(part: Part) {
-  const level = new PipesLevel(new THREE.Vector2(-1, 1).normalize(), { part });
+function setup() {
+  const level = new PipesLevel();
   const landing = level.pipes[0].at(level.landAt);
   const water = landing.pos.z - (PIPES.radius - PIPES.depth);
-  const camera = new PipesCamera(level, b, { offset, shaft: { top: water + PIPES.fallFrom, water, downstream: landing.tangent }, aspect: 16 / 9 });
+  const camera = new PipesCamera(level, b, { shaft: { top: water + PIPES.fallFrom, water, downstream: landing.tangent }, aspect: 16 / 9 });
   camera.update(0);
   const run = (seconds: number) => { for (let i = 0; i < seconds * 60; i++) { level.step(DT); camera.update(DT); } };
   return { level, camera, run };
 }
 
-describe("the pipes' mixed camera", () => {
+describe("the pipe ride's camera", () => {
   it("looks down the shaft on the falling duck, then blends to the chase behind it", () => {
-    const { level, camera } = setup("ride");
+    const { level, camera } = setup();
     expect(camera.kind).toBe("drop");
     expect(camera.cam.getWorldDirection(new THREE.Vector3()).y).toBeCloseTo(-1, 5);
     while (level.mode === "fall") { level.step(DT); camera.update(DT); }
@@ -30,24 +29,19 @@ describe("the pipes' mixed camera", () => {
     expect(camera.blend).toBe(1);
   });
 
-  it("holds the bath's fixed angle over the chamber, through its own lens", () => {
-    const { level, camera, run } = setup("hub");
-    level.place("chamber", 33, 0);
-    run(2);
-    expect(camera.kind).toBe("fixed");
-    expect(camera.cam.fov).toBe(PIPE_CAM.fixedFov);
-    const target = camera.cam.position.clone().sub(offset);
-    expect(target.y).toBeCloseTo(CHAMBER.z + level.flood, 5);
-    expect(Math.hypot(target.x - level.chamberSim.pos.x, -target.z - level.chamberSim.pos.y)).toBeLessThan(1.5);
-  });
-
-  it("cuts, rather than blends, out of the drain grate and into the garden", () => {
-    const { level, camera, run } = setup("hub");
-    level.place("gutter", 0.01, 0, -3);
-    run(DT);
-    expect([camera.kind, camera.blend]).toEqual(["peek", 1]);
-    level.place("outfall", level.pipes[level.pipeIndex("outfall")].length - 0.05, 0, 3);
-    while (level.mode !== "daylight") run(DT);
-    expect([camera.kind, camera.blend]).toEqual(["garden", 1]);
+  it("stays inside the pipe behind the duck all the way up the spiral, with the picture never flipping over", () => {
+    const { level, camera, run } = setup();
+    level.place("spiral", 6);
+    level.keyDown("ArrowUp");
+    run(0.5);
+    const spiral = level.current, up = new THREE.Vector3(), was = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.cam.quaternion);
+    while (!level.rideOver) {
+      run(DT);
+      const at = camera.cam.position, here = new THREE.Vector3(at.x, -at.z, at.y);
+      expect(Math.min(...spiral.samples.map((q) => q.pos.distanceTo(here)))).toBeLessThan(PIPES.radius);
+      up.set(0, 1, 0).applyQuaternion(camera.cam.quaternion);
+      expect(up.dot(was), "turns smoothly").toBeGreaterThan(0.98);
+      was.copy(up);
+    }
   });
 });
