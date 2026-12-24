@@ -347,6 +347,8 @@ export class PipesWater {
   private readonly pipeRipples?: RippleLayer;
   private readonly advect?: { tex: THREE.DataTexture; data: Uint16Array };
   private ripplePipe = -1;
+  /** The rush home (units/s) that pipe's ripples were last set drifting at. */
+  private driftRush = 0;
   /** Soap foam: the chamber's, and the current pipe's (laid out flat: x across, y along). */
   readonly chamberFoam: Foam;
   pipeFoam: Foam;
@@ -712,6 +714,20 @@ export class PipesWater {
     this.stepDuckWater(dt);
   }
 
+  /** Set the ripples drifting down the pipe they are in (ripplePipe) with its current. */
+  private driftRipples() {
+    if (!this.pipeRipples || !this.advect) return;
+    const { level, ripplePipe } = this;
+    const pipe = level.pipes[ripplePipe], rows = this.advect.data.length / 4, len = this.pipeRipples.box.maxY;
+    this.driftRush = level.wind.rush(ripplePipe);
+    for (let r = 0; r < rows; r++) {
+      const s = ((r + 0.5) / rows) * len;
+      const v = s <= pipe.length ? FLOW.trailDrift * level.currentAt(ripplePipe, s) : 0;
+      this.advect.data[r * 4] = THREE.DataUtils.toHalfFloat(v / WATER.stepsPerSecond / len);
+    }
+    this.advect.tex.needsUpdate = true;
+  }
+
   /** The duck on the water: its pushes on the ripples, the foam it shoves aside, and its bob on the ripples. */
   private stepDuckWater(dt: number) {
     const level = this.level;
@@ -753,16 +769,12 @@ export class PipesWater {
     this.chamberRipples?.step(dt, chamberDuck ? { ...chamberDuck, tap } : tap ? { pos: new THREE.Vector2(-99, -99), vel: new THREE.Vector2(), heading: 0, heaveVel: 0, bump: 0, squeak: false, tap } : null);
 
     // The pipes' ripples follow the duck from pipe to pipe, carried downstream with the water
+    // (once the last button is caught the current rushes, part way along a pipe)
+    if (inPipe && level.pipe === this.ripplePipe && level.wind.rush(level.pipe) !== this.driftRush) this.driftRipples();
     if (this.pipeRipples && this.advect && inPipe && level.pipe !== this.ripplePipe) {
       this.ripplePipe = level.pipe;
       this.pipeRipples.clear();
-      const pipe = level.pipes[level.pipe], rows = this.advect.data.length / 4, len = this.pipeRipples.box.maxY;
-      for (let r = 0; r < rows; r++) {
-        const s = ((r + 0.5) / rows) * len;
-        const v = s <= pipe.length ? FLOW.trailDrift * pipe.at(s).water : 0;
-        this.advect.data[r * 4] = THREE.DataUtils.toHalfFloat(v / WATER.stepsPerSecond / len);
-      }
-      this.advect.tex.needsUpdate = true;
+      this.driftRipples();
       this.sheets.forEach((w, i) => { if (!w) return; if (i === level.pipe) showRipples(w.mesh.material as THREE.ShaderMaterial, this.pipeRipples!, new THREE.Vector2(0.3, -1).normalize()); else (w.mesh.material as THREE.ShaderMaterial).uniforms.uRipOn.value = 0; });
     }
     if (this.pipeRipples && this.ripplePipe >= 0) this.pipeRipples.step(dt, pipeDuck);

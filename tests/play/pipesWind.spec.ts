@@ -130,8 +130,9 @@ test.describe("pipes showcase", () => {
   });
 
   test("brushing a button with the duck's side catches it", async ({ game }) => {
-    for (const k of [1, 2]) await place(game, `wind1.${k}`, 1);
-    const btn = (await wind(game)).buttons.find((b) => b.shown)!;
+    // (on through the pipe until a button shows ahead)
+    let btn: Wind["buttons"][number] | undefined;
+    for (let k = 0; !btn; k++) { await place(game, `wind1.${k}`, 1); btn = (await wind(game)).buttons.find((b) => b.shown && b.s > 7); }
     // A player who steers short of it: 40 degrees nearer the bottom, so only the duck's side touches it
     const aim = btn.angle - Math.sign(btn.angle) * 40;
     await place(game, btn.pipe, btn.s - 7, aim);
@@ -157,6 +158,6 @@ test.describe("pipes showcase", () => {
     // (further along than the clip above, so it shows a different stretch)
     for (const k of [1, 2, 3]) await place(game, `wind1.${k}`, 1);
     await game.page.evaluate(() => (window as any).__game.pipes.caught(4));
-    await chaseButtons(game, 20);
+    await chaseButtons(game, 45); // (until it shoots out of the spout, the end of the level)
   });
 });

@@ -277,10 +277,13 @@ export class PipesLevel {
     return spec.radius === undefined ? h : Math.min(h, spec.radius - PIPES.depth - 0.1);
   }
 
-  /** Water speed at `s` along pipe `p` (units/s): the pipe's own flow plus the surges' push. */
+  /** The current at `s` along pipe `p` (units/s): the pipe's own flow, and the rush home once the last button is caught. Surges ride on this. */
+  currentAt(p: number, s: number) { return this.pipes[p].at(s).water + this.wind.rush(p); }
+
+  /** Water speed at `s` along pipe `p` (units/s): the current plus the surges' push. */
   waterAt(p: number, s: number) {
     if (this.flooded(p, s)) return 0;
-    let w = this.pipes[p].at(s).water;
+    let w = this.currentAt(p, s);
     for (const g of this.surges) w += 0.6 * g.speed * g.height * surgeShape(this.behindFront(g, p, s), g.length);
     return w;
   }
@@ -310,7 +313,7 @@ export class PipesLevel {
   /** Start a surge at the top of a pipe (as when something upstairs empties). */
   surge(pipeName: string, height: number = PIPES.glugHeight, at = 0) {
     const pipe = this.pipeIndex(pipeName);
-    this.surges.push({ pipe, front: at, height, speed: this.pipes[pipe].at(at).water + PIPES.surgeBoost, length: PIPES.surgeLength });
+    this.surges.push({ pipe, front: at, height, speed: this.currentAt(pipe, at) + PIPES.surgeBoost, length: PIPES.surgeLength });
   }
 
   step(dt: number) {
@@ -424,7 +427,7 @@ export class PipesLevel {
     for (const g of [...this.surges]) {
       const p = this.pipes[g.pipe];
       // Rides on the pipe's own flow, so it is always faster than the water around it
-      g.speed = p.at(g.front).water + PIPES.surgeBoost;
+      g.speed = this.currentAt(g.pipe, g.front) + PIPES.surgeBoost;
       g.front += g.speed * dt;
       if (g.front <= p.length) continue;
       // Poured out of the end: gone once its tail has followed it

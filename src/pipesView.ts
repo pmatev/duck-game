@@ -393,10 +393,10 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     }
     buttons.dropRetired();
     level.wind.pieces.forEach((i, k) => {
-      if (drawn.has(i) || level.retired.has(i)) return;
+      if (drawn.has(i) || !level.wind.showing(k)) return;
       const pipe = level.pipes[i];
       const next = level.pipeIndex(pipe.spec.next);
-      if (next < 0) return; // (not until the piece after it is made)
+      if (next < 0) return;
       const prev = k > 0 ? level.pipes[level.wind.pieces[k - 1]] : level.pipes[0];
       const lit: BakedLight[] = [];
       const speckPts: THREE.Vector3[] = [];
