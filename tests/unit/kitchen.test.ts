@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { FLOOR, LAKE, LEGS } from "../../src/kitchenFloor";
 import { GOALS, KITCHEN, KitchenLevel, ROOM } from "../../src/kitchen";
 
 const DT = 1 / 60;
@@ -38,7 +39,7 @@ describe("kitchen: the burst", () => {
 describe("kitchen: filling the sink", () => {
   it("doesn't fill with the plughole open, however long the tap runs", () => {
     const k = afloat();
-    sponge(k).gone = true;
+    k.toys = k.toys.filter((t) => t.kind !== "sponge");
     k.turnTap();
     run(k, 30);
     expect(k.level).toBe(KITCHEN.lowLevel);
@@ -98,11 +99,11 @@ describe("kitchen: the counter", () => {
     for (const y of [-2.5, 0, 2.5]) {
       const k = flooded();
       k.place(7, y);
-      for (let i = 0; i < 60 * 90 && !k.finished; i++) {
+      for (let i = 0; i < 60 * 90 && !(k.onFloor && k.mode === "water"); i++) {
         k.step(DT);
         for (const j of ROOM.jars) if (k.mode === "water") expect(Math.hypot(k.sim.pos.x - j.x, k.sim.pos.y - j.y)).toBeGreaterThan(j.r + 0.3);
       }
-      expect(k.finished, `from y ${y}`).toBe(true);
+      expect(k.onFloor, `from y ${y}`).toBe(true);
       expect(k.done.has("edge")).toBe(true);
     }
   });
@@ -111,7 +112,9 @@ describe("kitchen: the counter", () => {
     const k = flooded();
     run(k, 120);
     for (const t of k.toys) for (const j of ROOM.jars) expect(Math.hypot(t.pos.x - j.x, t.pos.y - j.y)).toBeGreaterThan(j.r + t.r - 0.2);
-    expect(k.toys.filter((t) => t.gone).length).toBeGreaterThan(0);
+    const down = k.toys.filter((t) => t.pos.x > ROOM.edgeX && !["ball", "dogBowl"].includes(t.kind));
+    expect(down.length).toBeGreaterThan(0);
+    for (const t of down) expect(t.z).toBeCloseTo(k.floor.level);
   });
 
   it("has waves to surf", () => {
@@ -199,10 +202,84 @@ describe("kitchen: the counter", () => {
   });
 });
 
+describe("kitchen: the floor", () => {
+  /** Down on the flooded floor, the falls still running. */
+  const lake = () => { const k = flooded(); k.place(35, -5, 0); run(k, 12, () => k.sim.setStick(0, 0)); return k; };
+
+  it("drops the duck off the counter into the lake below, afloat and clear of the falls", () => {
+    const k = flooded();
+    k.place(28, 0, 0);
+    let biggest = 0, z = k.z;
+    for (let i = 0; i < 600 && !(k.onFloor && k.mode === "water"); i++) { k.step(DT); biggest = Math.max(biggest, Math.abs(k.z - z)); z = k.z; }
+    expect(k.done.has("edge")).toBe(true);
+    expect(k.splashed).toBeGreaterThan(0.8);
+    expect(biggest).toBeLessThan(0.3); // falls, never jumps
+    run(k, 4);
+    expect(k.z).toBeCloseTo(k.floor.level);
+    expect(k.sim.pos.x).toBeGreaterThan(33);
+  });
+
+  it("sends waves from the falls that can be surfed to the dog flap and out", () => {
+    const k = lake();
+    k.place(36, -3, 0);
+    let surfed = 0;
+    for (let i = 0; i < 60 * 40 && k.mode !== "out"; i++) { steer(k, k.sim.pos.x + 6, FLOOR.flap.y + (k.sim.pos.x < 40 ? 0.4 : 0)); k.step(DT); if (k.sim.surfing) surfed++; }
+    expect(k.mode).toBe("out");
+    expect(surfed).toBeGreaterThan(60);
+    run(k, KITCHEN.finaleAfter + 0.1);
+    expect(k.finished).toBe(true);
+    expect(k.sim.pos.x).toBeGreaterThan(FLOOR.maxX + 4);
+  });
+
+  it("only rattles the flap when the duck leans on it", () => {
+    const k = lake();
+    k.turnTap();
+    run(k, 40);
+    k.place(55.5, FLOOR.flap.y, 0);
+    run(k, 3, () => { steer(k, 70, FLOOR.flap.y); });
+    expect(k.mode).toBe("water");
+  });
+
+  it("the washing machine floods a dry floor and sends waves, so no one is stranded there", () => {
+    const k = afloat();
+    k.place(37, 0, 90);
+    expect(k.mode).toBe("land");
+    for (let i = 0; i < 60 * 30 && !k.done.has("washer"); i++) { steer(k, 37, 9); if (i % 30 === 0) k.squeak(); k.step(DT); }
+    expect(k.done.has("washer")).toBe(true);
+    run(k, LAKE.washerShake + 3, () => k.sim.setStick(0, 0));
+    expect(k.mode).toBe("water");
+    expect(k.floor.waves.peak()).toBeGreaterThan(0.2);
+    // ...and with no falls, its waves are enough to surf out on
+    for (let i = 0; i < 60 * 90 && k.mode !== "out"; i++) {
+      if (k.floor.washing === Infinity) steer(k, 37, 9); else steer(k, k.sim.pos.x + 4, FLOOR.flap.y);
+      k.step(DT);
+    }
+    expect(k.mode).toBe("out");
+  });
+
+  it("Biscuit's bed bounces the duck up to a magnet a plain hop can't reach", () => {
+    const k = lake();
+    const b = FLOOR.bed;
+    k.place(44.7, b.maxY + 0.7, -90);
+    steer(k, 44.7, -20);
+    k.squeak();
+    expect(k.done.has("bounce")).toBe(false);
+    for (let i = 0; i < 60 * 10 && !k.done.has("bounce"); i++) { steer(k, FLOOR.magnet.x, FLOOR.magnet.y); if (k.mode === "land" && i % 20 === 0) k.squeak(); k.step(DT); }
+    expect(k.done.has("bounce")).toBe(true);
+  });
+
+  it("a duck left alone never ends up inside a stool leg", () => {
+    const k = lake();
+    for (const x of [36, 42, 48]) {
+      k.place(x, -3);
+      run(k, 20, () => { for (const l of LEGS) expect(Math.hypot(k.sim.pos.x - l.x, k.sim.pos.y - l.y)).toBeGreaterThan(l.r + 0.3); });
+    }
+  });
+});
+
 it("a player can do everything on the list in a couple of minutes, and start again", () => {
   const k = afloat();
-  let onBoard = false;
-  for (let i = 0; i < 60 * 150 && !k.finished; i++) {
+  for (let i = 0; i < 60 * 240 && !k.finished; i++) {
     const p = k.sim.pos, s = sponge(k).pos, h = ROOM.hole;
     if (!k.plugged) {
       // Get behind the sponge, then shove it at the plughole
@@ -214,14 +291,20 @@ it("a player can do everything on the list in a couple of minutes, and start aga
     } else if (!k.tapOn) steer(k, ROOM.tap.x, 9);
     else if (!k.done.has("surf") && p.x < 20) steer(k, p.x + 5, 0);
     else if (!k.done.has("magnet")) {
-      if (k.mode === "land") { steer(k, ROOM.magnet.x, ROOM.magnet.y); onBoard = true; if (i % 30 === 0) k.squeak(); }
+      if (k.mode === "land") { steer(k, ROOM.magnet.x, ROOM.magnet.y); if (i % 30 === 0) k.squeak(); }
       else if (p.x < 21.5) steer(k, 23, 0.6);
       else { steer(k, 24, -2); if (p.y < 1 && i % 30 === 0) k.squeak(); }
-    } else { steer(k, 32, 0); if (k.mode === "land" && i % 30 === 0) k.squeak(); }
+    } else if (!k.onFloor) { steer(k, 32, 0); if (k.mode === "land" && i % 30 === 0) k.squeak(); }
+    else if (!k.done.has("washer")) steer(k, FLOOR.washer.x, p.x < 34 ? 0 : 9);
+    else if (!k.done.has("bounce")) {
+      const m = FLOOR.magnet;
+      if (k.mode === "land" || p.y < -7) { steer(k, m.x, m.y); if (i % 30 === 0) k.squeak(); } else if (p.x < 41) steer(k, 41.2, -3); else steer(k, 41.2, -9);
+      if (k.mode === "water" && p.y < -8 && p.x < 42.5) steer(k, m.x, m.y);
+    } else if (p.x < 47.5 && p.y < -7.3) steer(k, 47.8, p.x > 47 ? -3 : -7.2);
+    else steer(k, p.x + 5, FLOOR.flap.y);
     k.step(DT);
   }
   expect([...k.done].sort()).toEqual(GOALS.map((g) => g.name).sort());
-  expect(onBoard).toBe(true);
   expect(k.finished).toBe(true);
   k.restart();
   expect(k.done.size).toBe(0);
@@ -242,7 +325,10 @@ it("random play never breaks out of the room or leaves the duck with a broken po
     const p = k.sim.pos;
     expect(Number.isFinite(p.x + p.y + k.z)).toBe(true);
     expect(p.x).toBeGreaterThan(ROOM.sinkMinX);
-    expect(Math.abs(p.y)).toBeLessThan(ROOM.maxY);
+    expect(p.y).toBeLessThan(ROOM.maxY);
+    expect(p.y).toBeGreaterThan(k.onFloor ? FLOOR.minY : ROOM.minY);
+    if (k.mode !== "out") expect(p.x).toBeLessThan(FLOOR.maxX);
+    expect(k.z).toBeGreaterThanOrEqual(k.mode === "out" ? FLOOR.gardenZ : k.onFloor ? FLOOR.z : -ROOM.sinkDepth);
     if (k.finished) k.restart();
   }
 }, 30_000);

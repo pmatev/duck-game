@@ -170,8 +170,15 @@ export class DuckSim {
   constructor(readonly bounds: Bounds, forward: THREE.Vector2, start = new THREE.Vector2(0, 0), headingDeg = -40) {
     this.pos = start.clone();
     this.heading = THREE.MathUtils.degToRad(headingDeg);
-    this.forward = forward.clone().normalize();
-    this.right = new THREE.Vector2(this.forward.y, -this.forward.x);
+    this.forward = new THREE.Vector2();
+    this.right = new THREE.Vector2();
+    this.face(forward);
+  }
+
+  /** The camera has turned: "up" on screen now means `forward`. */
+  face(forward: THREE.Vector2) {
+    this.forward.copy(forward).normalize();
+    this.right.set(this.forward.y, -this.forward.x);
   }
 
   keyDown(code: string) {

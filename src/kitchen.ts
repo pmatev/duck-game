@@ -1,15 +1,17 @@
 /**
- * The kitchen (?level=kitchen), rough version: the sink and the counter. The pipe bursts the duck up through
+ * The kitchen (?level=kitchen), rough version: the sink, the counter and the floor. The pipe bursts the duck up through
  * the plughole into a sink full of washing-up. Push the sponge over the plughole, turn the tap on, and the
  * sink fills until it spills: a flood runs along the counter as a river, with waves to surf, to the
- * counter's far edge. When the water goes the counter is left wet (the duck skids) and then dry (it hops:
- * out of the sink, squeaking is a hop).
+ * counter's far edge, over which it falls to the floor (src/kitchenFloor.ts) and floods that too. The way out is
+ * the dog flap. When the water goes the counter is left wet (the duck skids) and then dry (it hops: out of the
+ * sink, squeaking is a hop).
  *
  * Plain logic on a fixed timestep, so tests can inspect it; src/kitchenView.ts draws it.
  * Positions are Blender xy; heights are measured from the counter top (z = 0 there, the sink is below it).
  */
 import * as THREE from "three";
 import { easeLevel } from "./floaters";
+import { FLOOR, FLOOR_BOUNDS, KitchenFloor, LAKE, LEGS } from "./kitchenFloor";
 import { DuckSim, EDGE_PAD, MAX_DT, type Bounds } from "./sim";
 import { Waves } from "./waves";
 
@@ -18,7 +20,7 @@ export const ROOM = {
   /** The sink's ends, the counter's far edge, and the front and back of both. */
   sinkMinX: -6, sinkMaxX: 6, edgeX: 30, minY: -3.5, maxY: 3.5,
   /** Counter top above the floor. */
-  counterZ: 9,
+  counterZ: -FLOOR.z,
   sinkDepth: 3,
   hole: { x: -3, y: -0.5, r: 0.55 },
   /** The tap on the back rim: where it stands, and where its stream lands. */
@@ -82,17 +84,29 @@ export const KITCHEN = {
   boardWet: 0.9,
   /** The duck's radius against jars, the board and floating things. */
   duckR: 0.55,
-  /** Falling off the counter's far edge: seconds until the rough version ends. */
-  fallTime: 1.3,
+  /** Riding over the counter's edge: at least this fast along, and this hop up, so the duck clears the foot of the falls. */
+  edgeSpeed: 2.6,
+  edgeUp: 1.5,
+  /** Biscuit's bed is springy: landing on it throws the duck back up at this share of its speed (above `bedStill`), and hops from it go this high. */
+  bedBounce: 0.6,
+  bedStill: 2.5,
+  bedHop: 7,
+  /** Bursting out of the dog flap: speed out and up, the stream outside's speed, and seconds until the finale. */
+  outAlong: 7,
+  outUp: 3.5,
+  gardenFlow: 1.6,
+  finaleAfter: 3.2,
 };
 
-export type Mode = "burst" | "air" | "water" | "land" | "over";
-export type ToyKind = "sponge" | "bowl" | "cup" | "lemon" | "orange";
-/** Something floating: the duck shoves it, the river carries it. */
-export interface Toy { kind: ToyKind; r: number; pos: THREE.Vector2; vel: THREE.Vector2; gone: boolean }
+/** `out`: through the dog flap, flying and then floating off down the garden. */
+export type Mode = "burst" | "air" | "water" | "land" | "out";
+export type ToyKind = "sponge" | "bowl" | "cup" | "lemon" | "orange" | "ball" | "dogBowl";
+/** Something floating: the duck shoves it, the river carries it. `z` is its height, for when it falls off the counter. */
+export interface Toy { kind: ToyKind; r: number; pos: THREE.Vector2; vel: THREE.Vector2; z: number; vz: number }
 
 const TOYS: [ToyKind, number, number, number][] = [
   ["sponge", 0.7, 3.6, -1.7], ["bowl", 0.9, -0.4, -2.2], ["cup", 0.55, 4.4, 1.5], ["lemon", 0.4, -4.6, 1.9], ["orange", 0.5, -1.2, 2.3],
+  ["ball", 0.65, 47.5, -3], ["dogBowl", 0.95, 41, -9.5],
 ];
 
 export const GOALS = [
@@ -101,7 +115,10 @@ export const GOALS = [
   { name: "overflow", label: "Make the sink overflow" },
   { name: "surf", label: "Surf along the counter" },
   { name: "magnet", label: "Hop up for the fridge magnet" },
-  { name: "edge", label: "Ride over the edge" },
+  { name: "edge", label: "Ride the waterfall down" },
+  { name: "washer", label: "Set off the washing machine" },
+  { name: "bounce", label: "Bounce up for the magnet over Biscuit's bed" },
+  { name: "flap", label: "Surf out through the dog flap" },
 ] as const;
 export type GoalName = (typeof GOALS)[number]["name"];
 
@@ -140,6 +157,7 @@ export class KitchenLevel {
   /** Waves bounce inside the sink until it spills over, then roll the whole length of the counter. */
   readonly sinkWaves = new Waves(SINK);
   readonly allWaves = new Waves(WHOLE);
+  readonly floor = new KitchenFloor();
   /** Seconds since the burst began to rumble (for drawing its jet of water). */
   sinceBurst = 0;
   private tapWait = 0;
@@ -147,6 +165,8 @@ export class KitchenLevel {
   private nextGlug = 0;
   private spinning = 0;
   private fresh = false;
+  /** Seconds since the duck was last surfing on the floor. */
+  private sinceSurf = Infinity;
 
   constructor(forward: THREE.Vector2) {
     this.sim = new DuckSim(this.bounds, forward);
@@ -154,28 +174,34 @@ export class KitchenLevel {
   }
 
   restart() {
-    this.sim.teleport(ROOM.hole.x, ROOM.hole.y, 0);
     Object.assign(this.bounds, SINK);
+    this.sim.teleport(ROOM.hole.x, ROOM.hole.y, 0);
     this.setMode("burst");
     this.z = -ROOM.sinkDepth;
     this.vz = this.sinceBurst = this.tapLevel = this.tapWait = this.leaning = this.wetFor = this.splashed = this.hops = 0;
     this.level = KITCHEN.lowLevel;
     this.front = this.wetTo = ROOM.sinkMaxX;
     this.plugged = this.tapOn = this.finished = this.hopped = this.fresh = false;
+    this.sinceSurf = Infinity;
     this.done.clear();
     this.sinkWaves.reset();
     this.allWaves.reset();
-    this.toys = TOYS.map(([kind, r, x, y]) => ({ kind, r, pos: new THREE.Vector2(x, y), vel: new THREE.Vector2(), gone: false }));
+    this.floor.reset();
+    this.toys = TOYS.map(([kind, r, x, y]) => ({ kind, r, pos: new THREE.Vector2(x, y), vel: new THREE.Vector2(), z: this.waterAt(x, y) ?? this.groundAt(x, y), vz: 0 }));
   }
 
   private setMode(mode: Mode) { this.mode = mode; this.modeFor = 0; }
 
   get flooding() { return this.level > 0; }
-  get waves() { return this.flooding ? this.allWaves : this.sinkWaves; }
+  /** Is the duck down on the floor (or falling to it)? */
+  get onFloor() { return this.sim.pos.x >= ROOM.edgeX; }
+  /** The waves where the duck is. */
+  get waves() { return this.wavesAt(this.sim.pos.x); }
+  wavesAt(x: number) { return x >= ROOM.edgeX ? this.floor.waves : this.flooding ? this.allWaves : this.sinkWaves; }
 
   /** Squeak; out of the sink, that's a hop. */
   squeak() {
-    if (this.mode === "burst" || this.mode === "over") return;
+    if (this.mode === "burst" || this.mode === "out") return;
     this.sim.squeakNow();
     if (this.mode !== "air" && this.sim.pos.x > ROOM.sinkMaxX) this.hop();
   }
@@ -192,15 +218,18 @@ export class KitchenLevel {
     if (wish.lengthSq() > 0) this.sim.heading = Math.atan2(wish.y, wish.x);
     this.sim.surfing = false;
     this.sim.vel.copy(wish).multiplyScalar(KITCHEN.hopAlong * strength).add(carried);
-    this.vz = KITCHEN.hopUp;
+    this.vz = this.onBed() ? KITCHEN.bedHop : KITCHEN.hopUp;
     this.spinning = 0;
     this.hopped = true;
     this.hops++;
     this.setMode("air");
   }
 
+  private onBed() { return this.mode === "land" && this.onFloor && this.floor.onBed(this.sim.pos.x, this.sim.pos.y); }
+
   /** The solid ground's height at (x, y). */
   groundAt(x: number, y: number) {
+    if (x >= ROOM.edgeX) return this.floor.groundAt(x, y);
     if (x < ROOM.sinkMaxX) return -ROOM.sinkDepth;
     const b = ROOM.board;
     return x > b.minX && x < b.maxX && y > b.minY && y < b.maxY ? b.top : 0;
@@ -208,13 +237,14 @@ export class KitchenLevel {
 
   /** The still water's height at (x, y), or null where there is none (or too little to float on). */
   waterAt(x: number, y: number): number | null {
+    if (x >= ROOM.edgeX) return this.floor.waterAt(x, y);
     if (x >= ROOM.sinkMaxX && x > this.front) return null;
     return this.level - this.groundAt(x, y) >= KITCHEN.floatDepth ? this.level : null;
   }
 
   /** Is the ground at (x, y) wet (slippery)? The chopping board only round the edges the river laps at. */
   wetAt(x: number, y: number) {
-    if (this.wetFor <= 0 || x > this.wetTo) return false;
+    if (this.wetFor <= 0 || x > this.wetTo || x >= ROOM.edgeX) return false;
     const b = ROOM.board;
     if (this.groundAt(x, y) < b.top) return true;
     return Math.min(x - b.minX, b.maxX - x, b.maxY - y) < KITCHEN.boardWet;
@@ -243,6 +273,11 @@ export class KitchenLevel {
     return out;
   }
 
+  /** All the currents at (x, y): the river and the tap's stream, or the floor's. */
+  private currentAt(x: number, y: number) {
+    return x >= ROOM.edgeX ? this.floor.currentAt(x, y) : this.riverAt(x, y).add(this.tapFlowAt(x, y));
+  }
+
   /** The tap's stream pushing outwards from where it lands. */
   private tapFlowAt(x: number, y: number) {
     const d = new THREE.Vector2(x - ROOM.tap.x, y - ROOM.tap.y), r = d.length();
@@ -258,15 +293,18 @@ export class KitchenLevel {
     this.splashed = 0;
     this.hopped = false;
     this.runWater(dt);
+    this.floor.step(dt, this.flooding && this.front >= ROOM.edgeX);
     this.moveBounds(dt);
     if (this.mode === "burst") this.rumble();
     else if (this.mode === "water") this.float(dt);
     else if (this.mode === "land") this.slide(dt);
+    else if (this.mode === "out") this.leave(dt);
     else this.fly(dt);
     this.moveToys(dt);
-    this.waves.update(dt);
-    const m = ROOM.magnet;
-    if (this.sim.pos.distanceTo(new THREE.Vector2(m.x, m.y)) < 0.9 && this.z >= ROOM.board.top - 0.01) this.done.add("magnet");
+    (this.flooding ? this.allWaves : this.sinkWaves).update(dt);
+    const near = (m: { x: number; y: number }) => Math.hypot(this.sim.pos.x - m.x, this.sim.pos.y - m.y) < 0.9;
+    if (near(ROOM.magnet) && this.z >= ROOM.board.top - 0.01) this.done.add("magnet");
+    if (near(FLOOR.magnet) && this.z >= FLOOR.z + FLOOR.bed.top + FLOOR.magnet.above - 0.9) this.done.add("bounce");
   }
 
   /** The tap fills the sink if the plughole is blocked; over the top, the flood runs off along the counter. */
@@ -315,6 +353,8 @@ export class KitchenLevel {
 
   /** Keep the duck in the sink until there's water over its rim; the counter's far edge is open. */
   private moveBounds(dt: number) {
+    if (this.onFloor) { Object.assign(this.bounds, FLOOR_BOUNDS); return; }
+    this.bounds.minX = SINK.minX; this.bounds.minY = SINK.minY; this.bounds.maxY = SINK.maxY;
     const inSink = this.sim.pos.x <= ROOM.sinkMaxX;
     // (easing in, so a duck caught over the rim slips into the sink rather than jumping there)
     if (inSink && this.level < KITCHEN.floatDepth) this.bounds.maxX = Math.max(ROOM.sinkMaxX, Math.min(this.bounds.maxX, this.sim.pos.x + EDGE_PAD) - 3 * dt);
@@ -334,16 +374,24 @@ export class KitchenLevel {
   private float(dt: number) {
     const s = this.sim;
     const wave = this.waves.sample(s.pos.x, s.pos.y);
-    const cur = this.riverAt(s.pos.x, s.pos.y).add(this.tapFlowAt(s.pos.x, s.pos.y));
+    const cur = this.currentAt(s.pos.x, s.pos.y);
     s.step(dt, { ...wave, flowX: wave.flowX + cur.x, flowY: wave.flowY + cur.y, waveFlowX: wave.flowX, waveFlowY: wave.flowY });
-    if (s.caught && s.pos.x > ROOM.sinkMaxX - 1) this.done.add("surf");
+    if (s.caught && !this.onFloor && s.pos.x > ROOM.sinkMaxX - 1) this.done.add("surf");
     if (s.release > 0) this.waves.launch(s.pos.x, s.pos.y, s.releaseHeading, s.release);
-    this.feelForTap(dt);
-    this.z = this.level;
-    this.block();
     if (this.overEdge()) return;
+    if (this.onFloor) {
+      this.feelForWasher(dt);
+      this.sinceSurf = s.surfing || s.caught ? 0 : this.sinceSurf + dt;
+      if (this.pushFlap(this.sinceSurf < LAKE.flapGrace)) return;
+      this.z = this.floor.level;
+    } else {
+      this.feelForTap(dt);
+      this.z = this.level;
+    }
+    this.block();
+    if (this.overEdge()) return; // (shoved over it)
     const w = this.waterAt(s.pos.x, s.pos.y);
-    if (w === null) { this.z = Math.max(this.level, this.groundAt(s.pos.x, s.pos.y)); this.setMode(s.pos.x < ROOM.sinkMaxX ? "air" : "land"); this.vz = 0; this.spinning = 0; }
+    if (w === null) { this.z = Math.max(this.z, this.groundAt(s.pos.x, s.pos.y)); this.setMode(s.pos.x < ROOM.sinkMaxX ? "air" : "land"); this.vz = 0; this.spinning = 0; }
   }
 
   /** Bumping the back of the sink by the tap turns it, and so does leaning there; then not again until the duck has let go. */
@@ -355,6 +403,47 @@ export class KitchenLevel {
     const was = this.leaning;
     if (wish.y > 0.5) this.leaning += dt;
     if (bumped || (was < k.tapLean && this.leaning >= k.tapLean)) { this.turnTap(); this.leaning = Infinity; }
+  }
+
+  /** Pushing at the front of the washing machine, afloat or not. */
+  private feelForWasher(dt: number) {
+    const s = this.sim, h = s.hit;
+    const touching = Math.abs(s.pos.x - FLOOR.washer.x) < LAKE.washerReach && s.pos.y > FLOOR.maxY - EDGE_PAD - 0.6;
+    const { wish } = s.wishedDirection();
+    if (this.floor.feelForWasher(dt, touching, wish.y > 0.5, !!h && h.axis === "y" && h.away === -1 && h.strength >= KITCHEN.tapHit)) this.done.add("washer");
+  }
+
+  /** Against the dog flap: surfing a wave bangs it open, and out the duck goes. Anything less just rattles it. */
+  private pushFlap(surfing: boolean) {
+    const s = this.sim, f = this.floor;
+    if (!f.atFlap(s.pos.y) || s.pos.x < FLOOR.maxX - EDGE_PAD - (surfing ? 0.3 : 0.01)) return false;
+    if (!surfing) {
+      if (s.hit && s.hit.axis === "x") f.knockFlap(s.hit.strength);
+      return false;
+    }
+    f.knockFlap(4);
+    this.done.add("flap");
+    s.surfing = false;
+    s.heading = 0;
+    s.vel.set(KITCHEN.outAlong, 0);
+    this.vz = KITCHEN.outUp;
+    s.squeakNow();
+    this.setMode("out");
+    return true;
+  }
+
+  /** Out in the garden: flying, then floating off on the water that burst out too. */
+  private leave(dt: number) {
+    const s = this.sim, k = KITCHEN, flying = this.z > FLOOR.gardenZ;
+    if (flying) {
+      this.vz -= k.gravity * dt;
+      this.z = Math.max(FLOOR.gardenZ, this.z + this.vz * dt);
+      if (this.z === FLOOR.gardenZ) { this.splashed = 0.9; s.bump = Math.max(s.bump, 0.7); }
+    } else s.vel.x += (k.gardenFlow - s.vel.x) * (1 - Math.exp(-2.5 * dt));
+    // (squeezing in from the flap's edges)
+    s.pos.y += (clamp(s.pos.y, FLOOR.flap.y - 0.5, FLOOR.flap.y + 0.5) - s.pos.y) * (1 - Math.exp(-12 * dt));
+    this.coast(dt);
+    if (this.modeFor >= k.finaleAfter) this.finished = true;
   }
 
   turnTap() {
@@ -378,6 +467,7 @@ export class KitchenLevel {
     s.vel.multiplyScalar(Math.exp(-(wet ? k.skidDrag : k.dryDrag) * dt));
     this.coast(dt);
     s.turnRate = (s.heading - before) / dt;
+    if (this.onFloor) this.feelForWasher(dt);
     if (this.overEdge()) return;
     const ground = this.groundAt(s.pos.x, s.pos.y), w = this.waterAt(s.pos.x, s.pos.y);
     if (w !== null && this.z <= w + 0.02) this.splashDown(0.2);
@@ -391,12 +481,6 @@ export class KitchenLevel {
     s.heading += this.spinning * dt;
     s.turnRate = 0;
     s.stillFor = 0;
-    if (this.mode === "over") {
-      this.coast(dt);
-      if (this.z < -ROOM.counterZ) { this.z = -ROOM.counterZ; s.vel.set(0, 0); } // sat on the floor
-      if (this.modeFor >= KITCHEN.fallTime) this.finished = true;
-      return;
-    }
     // (land before moving on: a step's side only stops a duck that is below its top)
     if (this.vz <= 0 && this.touchDown()) return;
     this.coast(dt);
@@ -413,6 +497,11 @@ export class KitchenLevel {
     }
     if (this.z > ground) return false;
     this.z = ground;
+    if (this.onFloor && this.floor.onBed(s.pos.x, s.pos.y) && -this.vz > KITCHEN.bedStill) {
+      this.vz *= -KITCHEN.bedBounce;
+      s.bump = Math.max(s.bump, 0.6);
+      return true;
+    }
     s.vel.multiplyScalar(0.5); // a belly flop takes the speed out of it
     s.bump = Math.max(s.bump, Math.min(0.6, -this.vz / 10));
     this.setMode("land");
@@ -421,7 +510,7 @@ export class KitchenLevel {
 
   private splashDown(strength: number) {
     const s = this.sim;
-    this.z = this.level;
+    this.z = this.waterAt(s.pos.x, s.pos.y) ?? this.z;
     this.splashed = strength;
     s.bump = Math.max(s.bump, strength);
     this.setMode("water");
@@ -441,45 +530,57 @@ export class KitchenLevel {
     s.bump = Math.max(0, s.bump - 3 * dt);
     s.paddle = Math.max(0, s.paddle - 5 * dt);
     s.pos.addScaledVector(s.vel, dt);
+    if (this.mode === "out") return;
     for (const [axis, lo, hi] of [["x", b.minX + EDGE_PAD, b.maxX - EDGE_PAD], ["y", b.minY + EDGE_PAD, b.maxY - EDGE_PAD]] as const) {
       if (s.pos[axis] < lo) { s.pos[axis] = lo; s.vel[axis] = Math.abs(s.vel[axis]) * 0.3; }
       if (s.pos[axis] > hi) { s.pos[axis] = hi; s.vel[axis] = -Math.abs(s.vel[axis]) * 0.3; }
     }
-    if (this.mode !== "over") this.block();
+    this.block();
   }
 
-  /** Keep the duck out of the jars, and off the side of the chopping board unless it's above it. */
+  /** Keep the duck out of the jars and stool legs, and off the sides of the chopping board and the bed unless it's above them. */
   private block() {
     const s = this.sim;
-    const hit = pushOut(s.pos, s.vel, KITCHEN.duckR, this.z < ROOM.board.top - 0.02);
+    // Hopping up beside an island, it is held at the side only until it's high enough, then carries on over
+    const rising = this.mode === "air" && this.vz > 0;
+    const posts = pushOut(s.pos, s.vel, KITCHEN.duckR, Infinity);
+    const hit = Math.max(posts, pushOut(s.pos, rising ? s.vel.clone() : s.vel, KITCHEN.duckR, this.z));
     if (hit > 0.4) s.bump = Math.max(s.bump, Math.min(1, hit / 2));
   }
 
+  /** Past the counter's edge: down with the falls. */
   private overEdge() {
     const s = this.sim;
-    if (s.pos.x < ROOM.edgeX) return false;
+    if (!this.onFloor || this.bounds.minX === FLOOR.minX) return false;
+    Object.assign(this.bounds, FLOOR_BOUNDS);
     this.done.add("edge");
     s.surfing = false;
-    s.vel.set(Math.max(2, s.vel.x), s.vel.y * 0.3);
-    this.vz = Math.max(this.vz, 1.5);
+    s.vel.set(Math.max(KITCHEN.edgeSpeed, s.vel.x), s.vel.y * 0.3);
+    this.vz = Math.max(this.mode === "air" ? this.vz : 0, KITCHEN.edgeUp);
     this.spinning = 0;
     s.squeakNow();
-    this.setMode("over");
+    this.setMode("air");
     return true;
   }
 
   private moveToys(dt: number) {
     const s = this.sim, k = KITCHEN, hole = ROOM.hole;
     for (const toy of this.toys) {
-      if (toy.gone) continue;
       const { pos, vel } = toy;
       if (toy.kind === "sponge" && this.plugged) {
         pos.lerp(new THREE.Vector2(hole.x, hole.y), 1 - Math.exp(-6 * dt)); // held over the plughole
         continue;
       }
-      const wet = this.waterAt(pos.x, pos.y) !== null;
-      if (wet) {
-        const f = this.waves.flowAt(pos.x, pos.y), cur = this.riverAt(pos.x, pos.y).add(this.tapFlowAt(pos.x, pos.y));
+      // (over the counter's edge it drops, and splashes down)
+      const water = this.waterAt(pos.x, pos.y), rest = water ?? this.groundAt(pos.x, pos.y);
+      if (toy.z > rest + 0.5 || toy.vz < 0) {
+        toy.vz -= k.gravity * dt;
+        toy.z += toy.vz * dt;
+        if (toy.z <= rest) { toy.z = rest; toy.vz = 0; if (water !== null) this.wavesAt(pos.x).splash(pos.x, pos.y, 0.25, 0.7, 0.7); }
+      } else toy.z = rest;
+      if (toy.vz < 0) vel.x = Math.max(vel.x, 1.5);
+      else if (water !== null) {
+        const f = this.wavesAt(pos.x).flowAt(pos.x, pos.y), cur = this.currentAt(pos.x, pos.y);
         const flow = cur.add(new THREE.Vector2(f.flowX, f.flowY));
         const away = new THREE.Vector2(hole.x - pos.x, hole.y - pos.y);
         if (toy.kind === "sponge") {
@@ -493,7 +594,7 @@ export class KitchenLevel {
       } else vel.multiplyScalar(Math.exp(-8 * dt)); // stranded on the counter
       // The duck shoves it along
       const d = pos.clone().sub(s.pos), gap = d.length() - toy.r - k.duckR;
-      if (gap < 0 && (this.mode === "water" || this.mode === "land") && d.lengthSq() > 1e-9) {
+      if (gap < 0 && Math.abs(toy.z - this.z) < 1 && (this.mode === "water" || this.mode === "land") && d.lengthSq() > 1e-9) {
         d.normalize();
         pos.addScaledVector(d, -gap);
         const into = s.vel.dot(d) - vel.dot(d);
@@ -502,10 +603,10 @@ export class KitchenLevel {
       pos.addScaledVector(vel, dt);
     }
     // Apart from each other, the jars, the board and the sides
-    const live = this.toys.filter((o) => !o.gone && !(o.kind === "sponge" && this.plugged));
+    const live = this.toys.filter((o) => !(o.kind === "sponge" && this.plugged));
     live.forEach((a, i) => live.slice(i + 1).forEach((c) => {
       const d = c.pos.clone().sub(a.pos), gap = d.length() - a.r - c.r;
-      if (gap >= 0 || d.lengthSq() < 1e-9) return;
+      if (gap >= 0 || d.lengthSq() < 1e-9 || Math.abs(a.z - c.z) > 1) return;
       d.normalize();
       a.pos.addScaledVector(d, gap / 2);
       c.pos.addScaledVector(d, -gap / 2);
@@ -513,21 +614,22 @@ export class KitchenLevel {
       if (into > 0) { a.vel.addScaledVector(d, -into / 2); c.vel.addScaledVector(d, into / 2); }
     }));
     for (const { pos, vel, r } of live) {
-      pushOut(pos, vel, r, true);
+      pushOut(pos, vel, r, -Infinity);
+      if (pos.x >= ROOM.edgeX) { keepIn(pos, vel, r, FLOOR_BOUNDS); continue; }
       const far = pos.x <= ROOM.sinkMaxX && this.level < k.floatDepth ? ROOM.sinkMaxX - r : Infinity;
       if (pos.x < ROOM.sinkMinX + r) { pos.x = ROOM.sinkMinX + r; vel.x = Math.abs(vel.x) * 0.3; }
       if (pos.x > far) { pos.x = Math.max(far, pos.x - 3 * dt); vel.x = -Math.abs(vel.x) * 0.3; }
       if (pos.y < ROOM.minY + r) { pos.y = ROOM.minY + r; vel.y = Math.abs(vel.y) * 0.3; }
       if (pos.y > ROOM.maxY - r) { pos.y = ROOM.maxY - r; vel.y = -Math.abs(vel.y) * 0.3; }
     }
-    for (const o of live) if (o.pos.x > ROOM.edgeX) o.gone = true;
   }
 
   goals() { return GOALS.map((g) => ({ label: g.label, done: this.done.has(g.name) })); }
 
   /** Put the duck somewhere, sat on whatever is there (for tests and clips). */
   place(x: number, y: number, headingDeg?: number) {
-    this.bounds.maxX = x > ROOM.sinkMaxX || this.level >= KITCHEN.floatDepth ? ROOM.edgeX + 5 : ROOM.sinkMaxX;
+    Object.assign(this.bounds, x >= ROOM.edgeX ? FLOOR_BOUNDS : SINK);
+    if (x < ROOM.edgeX && (x > ROOM.sinkMaxX || this.level >= KITCHEN.floatDepth)) this.bounds.maxX = ROOM.edgeX + 5;
     this.sim.teleport(x, y, headingDeg);
     this.sinceBurst = Infinity;
     const w = this.waterAt(x, y);
@@ -539,7 +641,8 @@ export class KitchenLevel {
     return {
       ...this.sim.state(), mode: this.mode, z: this.z, level: this.level, front: this.front, plugged: this.plugged, tapOn: this.tapOn,
       wet: this.wetAt(this.sim.pos.x, this.sim.pos.y), hops: this.hops, finished: this.finished, goalsDone: [...this.done],
-      toys: this.toys.map((o) => ({ kind: o.kind, x: o.pos.x, y: o.pos.y, gone: o.gone })),
+      toys: this.toys.map((o) => ({ kind: o.kind, x: o.pos.x, y: o.pos.y, z: o.z })),
+      lake: this.floor.depth, washing: this.floor.washing, onFloor: this.onFloor,
     };
   }
 }
@@ -549,8 +652,20 @@ export type KitchenState = ReturnType<KitchenLevel["state"]>;
 /** Most the board's side pushes something out in a step (units), so a duck slipping off its edge slides clear instead of jumping. */
 const BOARD_EASE = 0.06;
 
-/** Push something of radius `r` out of the jars (and the chopping board), stopping it going further in. Returns how fast it hit. */
-function pushOut(pos: THREE.Vector2, vel: THREE.Vector2, r: number, board: boolean) {
+/** Round things and low islands in the way: the counter's, then the floor's. */
+const POSTS = [...ROOM.jars, ...LEGS];
+const ISLANDS = [ROOM.board, { ...FLOOR.bed, top: FLOOR.z + FLOOR.bed.top }];
+
+/** Bounce something of radius `r` off the sides of a box. */
+function keepIn(pos: THREE.Vector2, vel: THREE.Vector2, r: number, b: Bounds) {
+  for (const [axis, lo, hi] of [["x", b.minX + r, b.maxX - r], ["y", b.minY + r, b.maxY - r]] as const) {
+    if (pos[axis] < lo) { pos[axis] = lo; vel[axis] = Math.abs(vel[axis]) * 0.3; }
+    if (pos[axis] > hi) { pos[axis] = hi; vel[axis] = -Math.abs(vel[axis]) * 0.3; }
+  }
+}
+
+/** Push something of radius `r` at height `z` out of the posts, and the islands it isn't above, stopping it going further in. Returns how fast it hit. */
+function pushOut(pos: THREE.Vector2, vel: THREE.Vector2, r: number, z: number) {
   let hit = 0;
   const from = (nx: number, ny: number, depth: number, most = Infinity) => {
     pos.x += nx * Math.min(depth, most);
@@ -558,20 +673,20 @@ function pushOut(pos: THREE.Vector2, vel: THREE.Vector2, r: number, board: boole
     const into = -(vel.x * nx + vel.y * ny);
     if (into > 0) { vel.x += nx * into * 1.2; vel.y += ny * into * 1.2; hit = Math.max(hit, into); }
   };
-  for (const j of ROOM.jars) {
+  for (const j of POSTS) {
     const dx = pos.x - j.x, dy = pos.y - j.y, d = Math.hypot(dx, dy) || 1e-6;
     if (d < j.r + r) from(dx / d, dy / d, j.r + r - d);
   }
-  const b = ROOM.board;
-  if (board) {
+  for (const b of ISLANDS) {
+    if (z >= b.top - 0.02) continue;
     const nx = pos.x - clamp(pos.x, b.minX, b.maxX), ny = pos.y - clamp(pos.y, b.minY, b.maxY), d = Math.hypot(nx, ny);
     if (d > 0 && d < r) from(nx / d, ny / d, r - d, BOARD_EASE);
     else if (d === 0) {
-      // Right inside it: out by the nearest open side
-      const [side, x, y] = ([[pos.x - b.minX, -1, 0], [b.maxX - pos.x, 1, 0], [b.maxY - pos.y, 0, 1]] as const).reduce((p, c) => (c[0] < p[0] ? c : p));
+      // Right inside it: out by the nearest side (the board's front is against the counter's lip)
+      const sides = [[pos.x - b.minX, -1, 0], [b.maxX - pos.x, 1, 0], [b.maxY - pos.y, 0, 1]] as const;
+      const [side, x, y] = sides.reduce((p, c) => (c[0] < p[0] ? c : p));
       from(x, y, side + r, BOARD_EASE);
     }
   }
   return hit;
 }
-

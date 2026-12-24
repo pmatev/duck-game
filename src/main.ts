@@ -10,7 +10,7 @@
  *   index.html?water=flat    water without the ripple simulation (slow GPUs, long play tests)
  *   index.html?fps           frame timer in the corner (checking speed on a phone or tablet)
  *   index.html?level=pipes   level 2: ride the pipes from the plughole, down the long pipe and the big drop (src/pipes.ts)
- *   index.html?level=kitchen the kitchen, rough version: burst up into the sink, flood the counter (src/kitchen.ts)
+ *   index.html?level=kitchen the kitchen, rough version: burst up into the sink, flood the counter and the floor (src/kitchen.ts)
  *   index.html?level=hub     after the ride: the brick chamber hub, its socks and side pipes, out to the garden stream
  */
 import * as THREE from "three";

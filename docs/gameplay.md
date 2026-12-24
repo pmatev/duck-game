@@ -65,13 +65,17 @@ The hub starts with the duck flying out of the spout into the chamber, where the
 
 ## The kitchen (rough version, not joined to the rest yet)
 
-`?level=kitchen` is a rough, plain-shapes try at the level that may replace the hub after the pipe ride. It covers the sink and the counter.
+`?level=kitchen` is a rough, plain-shapes try at the level that may replace the hub after the pipe ride. It covers the sink, the counter, and the floor with its way out.
 
 - **The burst.** Water shoots up through the plughole and throws the duck into a sink of floating washing-up.
 - **Filling the sink.** Push the sponge over the plughole (the drain draws it in slowly by itself), then bump the back of the sink by the tap, or lean on it. The sink fills in about 10 s and spills over.
 - **The counter river.** A big wave leads the flood along the counter, and another rolls down it every 9 s while the tap runs. The current carries the duck and everything floating round the jars to the far edge, where it pulls harder.
 - **Out of the water.** Past the sink, squeaking is also a hop, high enough to get onto the chopping board. The duck skids on wet surfaces and only shuffles on dry ones. Turn the tap off and the counter drains, stays wet for 15 s, then dries.
-- **The end.** Riding over the counter's edge ends the rough version, with "Play again". R starts again any time.
+- **The waterfall.** Past the counter's far edge the flood falls to the floor, and the duck goes with it. Whatever was floating comes down too. The camera swings round to look towards the back door. There is no way back up; R starts again any time.
+- **The floor.** A dip by the back door fills with a wide, shallow lake that stays once it's there. While the falls run, a big wave rolls across it every 7 s, past the stools, to the back door.
+- **The washing machine.** Bump or lean on it and it shakes, then gushes three sets of waves. It can flood a dry floor by itself, so a duck that hopped down without the water isn't stranded.
+- **Biscuit's bed.** Hop on and it's springy: hops from it go more than twice as high, enough to reach the second magnet.
+- **The dog flap.** Surf a wave into it and it bangs open: the duck flies out into the garden, and the finale card offers "Play again". Paddling into it only rattles it.
 
 ## Views and test mode
 
@@ -83,7 +87,7 @@ The hub starts with the duck flying out of the spout into the chamber, where the
 | `?water=flat` | Flat water without the ripple simulation, for slow GPUs and long play tests |
 | `?level=pipes` | Level 2's ride: from the plughole down the long pipe and the big drop |
 | `?level=hub` | Level 2's hub: the brick chamber, starting with the duck flying out of the spout |
-| `?level=kitchen` | The kitchen's rough version: the sink and the counter |
+| `?level=kitchen` | The kitchen's rough version: the sink, the counter and the floor |
 | `&seed=N` | With `?level=pipes`: the long pipe's twists and turns (fixed in test mode, new each visit otherwise) |
 | `&buttons=N` | With `?level=pipes`: how many lost buttons to catch before the pipe heads home (`0` goes straight home) |
 | `?foam=` | The soap foam's look: `mix` (default), `suds`, `puffs`, `bubbles`, `balls` (the old white balls) or `none` |
