@@ -38,6 +38,22 @@ export const PALETTE = {
   coldTap: "#6FA8DC",
   /** The bath plug (dark rubber). */
   plug: "#4B4A57",
+  // The kitchen (src/kitchenView.ts)
+  counter: "#E9D3B4",
+  counterWet: "#CDAE8C",
+  cabinet: "#8FB9A8",
+  tile: "#F7EEDF",
+  boardWood: "#C98F5F",
+  sponge: "#F2C14E",
+  spongePad: "#5FA97A",
+  lemon: "#F6DC5A",
+  orange: "#F0964A",
+  bowl: "#7FA8D6",
+  cup: "#E58F8F",
+  jamJar: "#C75B6B",
+  flourJar: "#EFE6D8",
+  teaJar: "#6E9E94",
+  sky: "#BFE3F2",
   studio: "#F3E6D6",
   spot: "#EADACB",
   // NPCs (art/scenes/export_npcs.py; look sheets in the NPC visual design doc)
@@ -74,6 +90,7 @@ export type PaletteKey = keyof typeof PALETTE;
 const HIGHLIGHT: Partial<Record<PaletteKey, number>> = {
   duck: 0.7, beak: 0.5, eye: 1.0, bubble: 0.9, tub: 0.5, sink: 0.5,
   pot: 0.45, leaf: 0.45, soap: 0.5, feet: 0.4, frame: 0.5, chrome: 0.9, hotTap: 0.6, coldTap: 0.6,
+  sponge: 0.2, lemon: 0.6, orange: 0.6, bowl: 0.6, cup: 0.6, jamJar: 0.6, flourJar: 0.4, teaJar: 0.6,
   ink: 1.0, welly: 0.5, teal: 0.5, bell: 0.8, fish: 0.6, collarRed: 0.4,
 };
 

@@ -63,6 +63,16 @@ The hub starts with the duck flying out of the spout into the chamber, where the
 - **Lighting.** The pipes are lit by glowing water: soft aqua light from the water on the walls, dusk-blue air and fog, and glowing specks over the water. The bathroom's light falls down the plughole shaft, and daylight grows down the outfall. Socks glow a little so they are easy to spot.
 - **Art.** The chamber is modelled brick with pipe-mouth collars, the high ledge, pipe joints, stripy socks, caps, the vent, the garden round the outfall and the lost things, from `public/models/pipes.glb`. The pipes themselves and the garden seen from the drain grate are still simple shapes built in code.
 
+## The kitchen (rough version, not joined to the rest yet)
+
+`?level=kitchen` is a rough, plain-shapes try at the level that may replace the hub after the pipe ride. It covers the sink and the counter.
+
+- **The burst.** Water shoots up through the plughole and throws the duck into a sink of floating washing-up.
+- **Filling the sink.** Push the sponge over the plughole (the drain draws it in slowly by itself), then bump the back of the sink by the tap, or lean on it. The sink fills in about 10 s and spills over.
+- **The counter river.** A big wave leads the flood along the counter, and another rolls down it every 9 s while the tap runs. The current carries the duck and everything floating round the jars to the far edge, where it pulls harder.
+- **Out of the water.** Past the sink, squeaking is also a hop, high enough to get onto the chopping board. The duck skids on wet surfaces and only shuffles on dry ones. Turn the tap off and the counter drains, stays wet for 15 s, then dries.
+- **The end.** Riding over the counter's edge ends the rough version, with "Play again". R starts again any time.
+
 ## Views and test mode
 
 | URL | What it shows |
@@ -73,6 +83,7 @@ The hub starts with the duck flying out of the spout into the chamber, where the
 | `?water=flat` | Flat water without the ripple simulation, for slow GPUs and long play tests |
 | `?level=pipes` | Level 2's ride: from the plughole down the long pipe and the big drop |
 | `?level=hub` | Level 2's hub: the brick chamber, starting with the duck flying out of the spout |
+| `?level=kitchen` | The kitchen's rough version: the sink and the counter |
 | `&seed=N` | With `?level=pipes`: the long pipe's twists and turns (fixed in test mode, new each visit otherwise) |
 | `&buttons=N` | With `?level=pipes`: how many lost buttons to catch before the pipe heads home (`0` goes straight home) |
 | `?foam=` | The soap foam's look: `mix` (default), `suds`, `puffs`, `bubbles`, `balls` (the old white balls) or `none` |

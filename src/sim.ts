@@ -248,7 +248,7 @@ export class DuckSim {
   }
 
   /** The direction the player is asking for (unit length, or zero) and how hard (0..1). */
-  private wishedDirection() {
+  wishedDirection() {
     const ix = this.held(RIGHT) - this.held(LEFT);
     const iy = this.held(UP) - this.held(DOWN);
     const wish = this.right.clone().multiplyScalar(ix).addScaledVector(this.forward, iy);

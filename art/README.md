@@ -29,12 +29,12 @@ A flat, cel-shaded look. Rounded objects (the duck, the tub) get two shading ban
 
 | File | Size | File size | Last changed |
 | --- | --- | --- | --- |
-| `art/renders/duck_bathroom_toon.blend` | Blender scene | 434 KB | 2026-12-12 |
-| `art/renders/duck_bathroom_toon.png` | 1600 x 900 px | 1667 KB | 2026-12-12 |
-| `art/renders/duck_closeup_toon.png` | 1600 x 900 px | 1424 KB | 2026-12-12 |
-| `art/renders/duck_game_rig.blend` | Blender scene | 311 KB | 2026-12-12 |
-| `art/renders/duck_pose_sheet.blend` | Blender scene | 275 KB | 2026-12-12 |
-| `art/renders/duck_pose_sheet.png` | 1600 x 900 px | 1476 KB | 2026-12-12 |
+| `art/renders/duck_bathroom_toon.blend` | Blender scene | 0 KB | 2026-12-12 |
+| `art/renders/duck_bathroom_toon.png` | not a PNG | 0 KB | 2026-12-12 |
+| `art/renders/duck_closeup_toon.png` | not a PNG | 0 KB | 2026-12-12 |
+| `art/renders/duck_game_rig.blend` | Blender scene | 0 KB | 2026-12-12 |
+| `art/renders/duck_pose_sheet.blend` | Blender scene | 0 KB | 2026-12-12 |
+| `art/renders/duck_pose_sheet.png` | not a PNG | 0 KB | 2026-12-12 |
 
 **Game models** (`public/models/`)
 
