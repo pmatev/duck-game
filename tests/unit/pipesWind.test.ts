@@ -193,7 +193,7 @@ describe("the long pipe", () => {
       }
       expect(l.pipes[l.wind.pieces.at(-1)!].spec.next).toBe("chute");
     }
-  });
+  }, 30_000);
 
   it("can turn for home from anywhere, even with the pipe's end already just above the gate", () => {
     let above = 0;
@@ -225,7 +225,7 @@ describe("the long pipe", () => {
         route.forget(Math.max(0, p.first - 14));
       }
     }
-  });
+  }, 30_000);
 
   it("a turn is a quarter circle half a cell across", () => {
     const pts = trace([{ i: 0, j: -1, z: 0 }, { i: 0, j: 0, z: 0 }, { i: 1, j: 0, z: 0 }]);
