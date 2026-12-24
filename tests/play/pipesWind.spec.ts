@@ -105,6 +105,30 @@ test.describe("pipes showcase", () => {
     await chaseButtons(game, 20);
   });
 
+  test("steering across the pipe for a button up the other wall catches it, only paddling misses it", async ({ game }) => {
+    // (the second button on a ride is always one to steer for)
+    const btn = (await wind(game)).buttons[1] ?? await (async () => {
+      for (let k = 1; ; k++) { await place(game, `wind1.${k}`, 1); const b = (await wind(game)).buttons[1]; if (b) return b; }
+    })();
+    const ride = async (steer: boolean) => {
+      await place(game, btn.pipe, Math.max(0.5, btn.s - 9));
+      const before = (await state(game)).buttons, key = btn.angle > 0 ? "ArrowRight" : "ArrowLeft";
+      await game.page.keyboard.down("ArrowUp");
+      let s = await state(game);
+      while (s.s < btn.s + 1.5 && s.pipe === btn.pipe) {
+        if (steer && s.s > btn.s - 5 && s.buttons === before) await game.page.keyboard.down(key);
+        if (s.buttons > before) await game.page.keyboard.up(key);
+        await game.step(4);
+        s = await state(game);
+      }
+      await game.page.keyboard.up(key);
+      await game.page.keyboard.up("ArrowUp");
+      return s.buttons - before;
+    };
+    expect(await ride(false), "only paddling").toBe(0);
+    expect(await ride(true), "steering").toBe(1);
+  });
+
   test("brushing a button with the duck's side catches it", async ({ game }) => {
     for (const k of [1, 2]) await place(game, `wind1.${k}`, 1);
     const btn = (await wind(game)).buttons.find((b) => b.shown)!;

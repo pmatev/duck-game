@@ -49,6 +49,13 @@ export const WIND = {
   buttonFrom: 0.25,
   buttonTo: 0.8,
   buttonAngle: 40,
+  /**
+   * Every other button is one to steer for: `steerGap` degrees round the wall from where the water would carry a duck
+   * that only paddles (it touches a button within about 55), between steerFrom and steerTo up the other wall.
+   */
+  steerGap: 75,
+  steerFrom: 35,
+  steerTo: 70,
   /** A button's size (its radius, units: big storybook buttons), and how far its middle floats in from the resting water. */
   buttonRadius: 0.55,
   buttonFloat: 0.44,
@@ -259,6 +266,17 @@ export function buttonSpot(rand: () => number, length: number, bendAt: (s: numbe
   return { s, angle: Math.round(side * up) };
 }
 
+/** Where the water carries a duck that only paddles: degrees up the wall along a piece, and how it leaves the piece. */
+export interface Drift { at(s: number): number; end: Lean }
+/** How far round the wall a duck is (degrees), and how fast it's moving round it (radians/s). */
+export interface Lean { angle: number; vel: number }
+
+/** How far up the wall a button to steer for lies (degrees), where the water would carry the duck to `drift`; `side` if that's the bottom. */
+export function steerAngle(drift: number, side: number): number {
+  const away = Math.abs(drift) > 5 ? -Math.sign(drift) : side;
+  return Math.round(away * Math.min(WIND.steerTo, Math.max(WIND.steerFrom, WIND.steerGap - Math.abs(drift))));
+}
+
 /**
  * Whether a duck riding `duckAngle` degrees up the wall touches a button `buttonAngle` degrees up it, as drawn: the
  * distance between their middles across the pipe. `water`: how far the resting water is from the pipe's centre line,
@@ -287,9 +305,14 @@ export class LongPipe {
   /** Which piece has the duck reached (index into pieces; -1 before it). */
   private reached = -1;
   private done = false;
+  /** How a duck that only paddles leaves the last piece made. */
+  private lean: Lean = { angle: 0, vel: 0 };
+  /** How many buttons this ride has had so far (every other one is to steer for). */
+  private made = 0;
 
-  /** `need`: buttons to catch before it turns for home (0: straight home); `seed`: its twists and turns. */
+  /** `drift`: where the water carries a duck that only paddles down a pipe it enters leaning so; `need`: buttons to catch before it turns for home (0: straight home); `seed`: its twists and turns. */
   constructor(private readonly pipes: Pipe[], private readonly retired: Set<number>, private readonly make: (spec: PipeSpec) => Pipe,
+    private readonly drift: (pipe: Pipe, from: Lean) => Drift,
     readonly need: number, private readonly seed: number) {}
 
   /** A fresh long pipe for a new ride (the duck in pipe `pipe`): new twists and turns, no buttons caught yet. */
@@ -300,6 +323,8 @@ export class LongPipe {
     this.pieces = [];
     this.firsts = [];
     this.buttons = [];
+    this.lean = { angle: 0, vel: 0 };
+    this.made = 0;
     this.caught = 0;
     this.reached = -1;
     this.done = false;
@@ -318,11 +343,23 @@ export class LongPipe {
     this.pieces.push(this.pipes.length - 1);
     this.firsts.push(piece.first);
     if (piece.final) this.done = true;
+    const drift = this.drift(pipe, this.lean);
+    this.lean = drift.end;
     // A button in some pieces, and always after two without (none once enough are caught)
     const recent = this.pieces.slice(-3, -1);
     const due = recent.length === 2 && !this.buttons.some((b) => recent.includes(b.pipe));
     if (!home && !piece.final && (this.rand() < WIND.buttonChance || due)) {
-      const { s, angle } = buttonSpot(this.rand, pipe.length, (at) => pipe.at(at).bend);
+      // Easy ones first and in between, so a duck that can't steer yet still fills up
+      const steer = this.made++ % 2 === 1, bendAt = (at: number) => pipe.at(at).bend;
+      let { s, angle } = buttonSpot(this.rand, pipe.length, bendAt);
+      if (steer) {
+        // Where the water carries the duck furthest up one wall, of a few places, so the button is well clear up the other
+        for (let i = 0; i < 3; i++) {
+          const other = buttonSpot(this.rand, pipe.length, bendAt).s;
+          if (Math.abs(drift.at(other)) > Math.abs(drift.at(s))) s = other;
+        }
+        angle = steerAngle(drift.at(s), Math.sign(angle));
+      }
       this.buttons.push({ pipe: this.pipes.length - 1, s, angle, colour: Math.floor(this.rand() * 1000), taken: false });
     }
   }

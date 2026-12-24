@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { PIPES, PIPE_SPECS, Pipe, PipesLevel, radiusOf } from "../../src/pipes";
+import { PIPES, PIPE_SPECS, Pipe, PipesLevel, radiusOf, type Button } from "../../src/pipes";
 import { LongPipe, WIND, WindRoute, seededRand, touchesButton, trace } from "../../src/pipesWind";
 
 const FORWARD = new THREE.Vector2(-7.2, 8.7);
@@ -112,7 +112,41 @@ describe("the long pipe", () => {
     expect(withButton.filter(Boolean).length).toBeGreaterThan(withButton.length * 0.3);
     expect(withButton.filter(Boolean).length).toBeLessThan(withButton.length * 0.8);
     for (let k = 2; k < withButton.length; k++) expect(withButton[k - 2] || withButton[k - 1] || withButton[k]).toBe(true);
-    for (const b of l.wind.buttons) expect(Math.abs(b.angle)).toBeLessThanOrEqual(WIND.buttonAngle);
+    for (const b of l.wind.buttons) expect(Math.abs(b.angle)).toBeLessThanOrEqual(WIND.steerTo);
+  });
+
+  /** Ride for `seconds`, steering for buttons or only paddling: the share caught of the easy buttons, and of the ones to steer for. */
+  function shareCaught(steer: boolean, seconds = 90) {
+    const got = [0, 0], all = [0, 0];
+    for (let seed = 1; seed <= 4; seed++) {
+      const l = new PipesLevel(FORWARD, { seed, need: 999 });
+      l.place(l.pipes[l.wind.pieces[0]].spec.name, 1);
+      const seen = new Set<Button>(); // (in the order they're made: easy, steer, easy, ...)
+      for (let i = 0; i < 60 * seconds; i++) {
+        for (const b of l.wind.buttons) seen.add(b);
+        if (steer) chase(l); else l.keyDown("ArrowUp");
+        l.step(DT);
+      }
+      [...seen].forEach((b, k) => { if (b.pipe < l.pipe) { all[k % 2]++; if (b.taken) got[k % 2]++; } });
+    }
+    return { easy: got[0] / all[0], steer: got[1] / all[1] };
+  }
+
+  it("every other button has to be steered for; the rest come to a duck that only paddles", () => {
+    const paddling = shareCaught(false);
+    expect(paddling.easy).toBeGreaterThan(0.9);
+    expect(paddling.steer).toBeLessThan(0.4);
+    const steering = shareCaught(true);
+    expect(steering.easy).toBeGreaterThan(0.95);
+    expect(steering.steer).toBeGreaterThan(0.95);
+  });
+
+  it("a duck that never steers still fills up in the end", () => {
+    const l = new PipesLevel(FORWARD, { seed: 2 });
+    l.place(l.pipes[l.wind.pieces[0]].spec.name, 1);
+    l.keyDown("ArrowUp");
+    for (let i = 0; i < 60 * 150 && l.wind.caught < l.wind.need; i++) l.step(DT);
+    expect(l.wind.caught).toBe(l.wind.need);
   });
 
   /** Ride past the first button `off` degrees nearer the bottom than it (and on over, up the other wall): is it caught? */
@@ -188,7 +222,7 @@ describe("LongPipe on its own", () => {
   it("keeps two pieces made ahead of the duck and retires pieces two behind", () => {
     const pipes = PIPE_SPECS.map((p) => new Pipe({ ...p }));
     const retired = new Set<number>();
-    const wind = new LongPipe(pipes, retired, (spec) => new Pipe(spec), 5, 3);
+    const wind = new LongPipe(pipes, retired, (spec) => new Pipe(spec), () => ({ at: () => 0, end: { angle: 0, vel: 0 } }), 5, 3);
     wind.start(0);
     expect(wind.pieces.length).toBe(2);
     expect(pipes[0].spec.next).toBe(pipes[wind.pieces[0]].spec.name);
