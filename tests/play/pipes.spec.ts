@@ -80,6 +80,26 @@ test.describe("pipes: the ride", () => {
     expect(faded, "it only ever brightens").toBe(false);
   });
 
+  test("coming back from the kitchen starts a fresh ride, which gets to the kitchen again", async ({ game }) => {
+    // (the kitchen's page answers "no content", so this page stays, as the browser's Back would bring it back)
+    let asked = 0;
+    await game.page.route(/level=kitchen/, (route) => { asked++; return route.fulfill({ status: 204 }); });
+    const finish = async () => {
+      await place(game, "spiral", 48);
+      await hold(game, ["ArrowUp"], 1.5);
+      expect((await state(game)).rideOver).toBe(true);
+      expect(await whiteout(game)).toBe(1);
+    };
+    await finish();
+    await expect.poll(() => asked).toBe(1);
+    await game.page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+    await game.step(1);
+    expect(await state(game)).toMatchObject({ mode: "fall", rideOver: false });
+    expect(await whiteout(game)).toBe(0);
+    await finish();
+    await expect.poll(() => asked).toBe(2);
+  });
+
   test("the flush: the duck drops spinning down the plughole and the camera follows it into the pipe", async ({ game }) => {
     const start = await state(game);
     expect(start.mode).toBe("fall");

@@ -69,6 +69,8 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     location.search = next.toString();
   };
   let leaving = false;
+  // Back from the kitchen, the browser may bring this page back just as it was left (all light, the ride over): ride again
+  addEventListener("pageshow", (e) => { if (e.persisted) { leaving = false; level.restart(); } });
 
   // --- The lights: the bathroom down the plughole, the glowing water all along, the kitchen's light at the top of the spiral ---
   const lights: BakedLight[] = [];

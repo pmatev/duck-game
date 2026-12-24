@@ -81,7 +81,7 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
     s.setStick(stick.x, stick.y);
     level.step(dt);
-    if (light?.show) light.show -= dt / 0.6;
+    if (light?.show) light.show -= Math.min(dt, 0.05) / 0.6; // (the first frames can be slow: still fade, don't cut)
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
     const afloat = level.mode === "water", flying = level.mode === "air" || level.mode === "over" || level.mode === "burst";
     riding += ((s.surfing ? 1 : 0) - riding) * (1 - Math.exp(-dt / 0.2));
