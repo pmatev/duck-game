@@ -10,6 +10,7 @@
  *   index.html?water=flat    water without the ripple simulation (slow GPUs, long play tests)
  *   index.html?fps           frame timer in the corner (checking speed on a phone or tablet)
  *   index.html?level=pipes   level 2: ride the pipes from the plughole, down the long pipe and the big drop (src/pipes.ts)
+ *   index.html?level=kitchen the kitchen, rough version: burst up into the sink, flood the counter (src/kitchen.ts)
  *   index.html?level=hub     after the ride: the brick chamber hub, its socks and side pipes, out to the garden stream
  */
 import * as THREE from "three";
@@ -31,12 +32,13 @@ import { FrameTimer } from "./fps";
 import { Tap } from "./tap";
 import { TapView } from "./tapView";
 import { setupPipes, type PipesHooks } from "./pipesView";
+import { setupKitchen, type KitchenHooks } from "./kitchenView";
 import { WHIRL, Whirlpool } from "./whirlpool";
 import { WhirlView } from "./whirlView";
 
 const params = new URLSearchParams(location.search);
 // (the pipes are two levels, the ride and the chamber hub, drawn by the same view)
-const view = params.get("view") ?? (params.get("level") === "pipes" || params.get("level") === "hub" ? "pipes" : "bath");
+const view = params.get("view") ?? (params.get("level") === "pipes" || params.get("level") === "hub" ? "pipes" : params.get("level") === "kitchen" ? "kitchen" : "bath");
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: params.has("shot") });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -87,6 +89,7 @@ function tick(dt: number) {
 let waves: Waves | undefined;
 let tap: Tap | undefined;
 let pipes: PipesHooks | undefined;
+let kitchen: KitchenHooks | undefined;
 let whirl: Whirlpool | undefined;
 
 if (view === "poses") {
@@ -102,6 +105,11 @@ if (view === "poses") {
   pipes = p.hooks;
   update = p.update;
   camera = p.camera;
+} else if (view === "kitchen") {
+  const k = setupKitchen(scene, renderer, b, params, blenderFov(38));
+  kitchen = k.hooks;
+  update = k.update;
+  camera = k.camera;
 } else {
   camera = setupBath();
 }
@@ -487,6 +495,7 @@ if (params.has("test")) {
     },
     state() {
       if (pipes) return { ...pipes.level.state(), frame };
+      if (kitchen) return { ...kitchen.level.state(), frame };
       if (!sim) return { frame };
       return {
         ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0,
@@ -592,6 +601,14 @@ if (params.has("test")) {
       wind() { return pipes?.wind() ?? null; },
       /** Count `n` of the long pipe's buttons as caught already (to film the last one). */
       caught(n: number) { if (pipes) pipes.level.wind.caught = n; },
+    },
+    /** The kitchen (?level=kitchen): put the duck or a floating thing somewhere, turn the tap, or set how full it is. */
+    kitchen: {
+      place(x: number, y: number, headingDeg?: number) { kitchen?.level.place(x, y, headingDeg); return game.step(0); },
+      placeToy(kind: string, x: number, y: number) { kitchen?.level.toys.find((o) => o.kind === kind)?.pos.set(x, y); return game.step(0); },
+      forward() { const f = kitchen?.level.sim.forward; return f ? { x: f.x, y: f.y } : null; },
+      turnTap() { kitchen?.level.turnTap(); return game.step(0); },
+      setLevel(z: number) { if (kitchen) kitchen.level.level = z; return game.step(0); },
     },
     bounds: TUB_WATER,
     /** Screen-up direction in Blender xy, and the gap kept from the tub sides. */
