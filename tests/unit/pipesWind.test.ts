@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { PIPES, PIPE_SPECS, Pipe, PipesLevel, radiusOf } from "../../src/pipes";
-import { LongPipe, WIND, WindRoute, seededRand, trace } from "../../src/pipesWind";
+import { GATE, LongPipe, WIND, WindRoute, seededRand, trace } from "../../src/pipesWind";
 
 const FORWARD = new THREE.Vector2(-7.2, 8.7);
 const DT = 1 / 60;
@@ -64,8 +64,8 @@ describe("the long pipe", () => {
       const l = new PipesLevel(FORWARD, { seed });
       for (let k = 0; k < 30; k += 3) {
         hop(l, k + 1);
-        // Everything still drawn: the live pieces, and the fixed pipes
-        const live = l.wind.pieces.filter((i) => !l.retired.has(i));
+        // Everything drawn: the pieces showing, and the fixed pipes
+        const live = l.wind.pieces.filter((_, n) => l.wind.showing(n));
         let sharpest = 0;
         for (const i of live) for (const s of l.pipes[i].samples) sharpest = Math.max(sharpest, Math.abs(s.bend) * PIPES.radius);
         expect(sharpest).toBeLessThan(1 / 1.05);
@@ -105,23 +105,25 @@ describe("the long pipe", () => {
     }
   });
 
-  it("buttons turn up here and there, never three pieces running without one, up the wall within reach of a steer", () => {
+  it("buttons turn up here and there, never more than three pieces running without one, up the wall within reach of a steer", () => {
     const l = new PipesLevel(FORWARD, { seed: 6 });
     hop(l, 30);
     const withButton = l.wind.pieces.map((i) => l.wind.buttons.some((b) => b.pipe === i));
-    expect(withButton.filter(Boolean).length).toBeGreaterThan(withButton.length * 0.3);
-    expect(withButton.filter(Boolean).length).toBeLessThan(withButton.length * 0.8);
-    for (let k = 2; k < withButton.length; k++) expect(withButton[k - 2] || withButton[k - 1] || withButton[k]).toBe(true);
+    expect(withButton.filter(Boolean).length).toBeGreaterThan(withButton.length * 0.25);
+    expect(withButton.filter(Boolean).length).toBeLessThan(withButton.length * 0.7);
+    for (let k = WIND.buttonDry; k < withButton.length; k++) expect(withButton.slice(k - WIND.buttonDry, k + 1)).toContain(true);
     for (const b of l.wind.buttons) expect(Math.abs(b.angle)).toBeLessThanOrEqual(WIND.buttonAngle);
   });
 
   it("riding into a button catches it; riding past one up the other wall misses it", () => {
     const l = new PipesLevel(FORWARD, { seed: 3 });
+    hop(l, 4); // (far enough for a button to have turned up)
     const b = l.wind.buttons[0];
     l.place(l.pipes[b.pipe].spec.name, b.s - 1, b.angle);
     for (let i = 0; i < 40; i++) { l.angle = b.angle; l.step(DT); }
     expect(l.state().buttons).toBe(1);
     const m = new PipesLevel(FORWARD, { seed: 3 });
+    hop(m, 4);
     m.place(m.pipes[b.pipe].spec.name, b.s - 1, -Math.sign(b.angle) * 30);
     for (let i = 0; i < 40; i++) { m.angle = -Math.sign(b.angle) * 30; m.step(DT); }
     expect(m.state().buttons).toBe(0);
@@ -138,8 +140,71 @@ describe("the long pipe", () => {
     }
     expect(caughtAt).toBeGreaterThan(0);
     expect(at).toBeGreaterThan(caughtAt);
-    expect(at - caughtAt).toBeLessThan(60); // not long from the last button to the chamber
     expect(l.goals().find((g) => g.name === "buttons")!.done).toBe(true);
+  });
+
+  it("it's a short ride from the last button to the end of the level, whichever way the pipe has wound", () => {
+    const rides: number[] = [];
+    for (let seed = 1; seed <= 12; seed++) {
+      const l = new PipesLevel(FORWARD, { seed, part: "ride" });
+      let caughtAt = -1;
+      for (let i = 0; i < 60 * 120 && !l.rideOver; i++) {
+        if (l.mode === "pipe") chase(l);
+        l.step(DT);
+        if (caughtAt < 0 && l.wind.caught >= 5) caughtAt = l.t;
+      }
+      expect(l.rideOver, `seed ${seed}`).toBe(true);
+      rides.push(l.t - caughtAt);
+    }
+    // (about 11 s of it is the chute, the big drop and the spout)
+    expect(Math.max(...rides)).toBeLessThan(25);
+    expect(rides.reduce((a, b) => a + b) / rides.length).toBeLessThan(20);
+  }, 30_000);
+
+  it("the current rushes as soon as the last button is caught, in the piece the duck is in too", () => {
+    const l = new PipesLevel(FORWARD, { seed: 3 });
+    const piece = l.wind.pieces[0];
+    const before = l.waterAt(piece, 5);
+    l.wind.caught = l.wind.need;
+    expect(l.waterAt(piece, 5) - before).toBeCloseTo(WIND.homeFlow - WIND.flow, 5);
+    // A surge still outruns it, so catching one never slows the duck down
+    l.surge("wind");
+    l.step(DT);
+    expect(l.surges.at(-1)!.speed).toBeCloseTo(l.currentAt(piece, 0.1) + PIPES.surgeBoost, 1);
+    expect(l.wind.rush(0), "not in the bath pipe").toBe(0);
+  });
+
+  it("the way home never runs through a piece still drawn, wherever the last button is caught", () => {
+    for (let seed = 1; seed <= 24; seed++) for (const turnAt of [2, 5, 9]) {
+      const l = new PipesLevel(FORWARD, { seed });
+      hop(l, turnAt);
+      l.wind.caught = l.wind.need;
+      l.wind.turnForHome(l.pipe);
+      for (let k = turnAt - 1; k < l.wind.pieces.length; k++) {
+        l.place(l.pipes[l.wind.pieces[k]].spec.name, 1);
+        l.step(DT);
+        const shown = l.wind.pieces.filter((_, n) => l.wind.showing(n));
+        const pts = [...shown, l.pipeIndex("chute")].map((i) => l.pipes[i].samples.filter((_, j) => j % 5 === 0).map((s) => s.pos));
+        // (pieces next to each other join, and the last one joins the chute)
+        for (let a = 0; a < pts.length; a++) for (let b = a + 1; b < pts.length; b++) {
+          const joined = b === a + 1 && (b < shown.length || l.pipes[shown[a]].spec.next === "chute");
+          if (!joined) expect(closestPair(pts[a], pts[b]), `seed ${seed}, turned at ${turnAt}, piece ${k}`).toBeGreaterThan(2 * PIPES.radius + 0.2);
+        }
+      }
+      expect(l.pipes[l.wind.pieces.at(-1)!].spec.next).toBe("chute");
+    }
+  });
+
+  it("can turn for home from anywhere, even with the pipe's end already just above the gate", () => {
+    let above = 0;
+    for (let seed = 1; seed <= 60; seed++) for (let turnAt = 1; turnAt < 8; turnAt++) {
+      const route = new WindRoute(seededRand(seed));
+      for (let k = 0; k < turnAt; k++) route.piece(false);
+      const head = route.cells.at(-1)!;
+      if (head.i === GATE.i && head.j === GATE.j + 1) above++;
+      expect(() => route.piece(true)).not.toThrow();
+    }
+    expect(above, "the case that used to throw came up").toBeGreaterThan(0);
   });
 
   it("starting again makes a new long pipe, with no buttons caught", () => {

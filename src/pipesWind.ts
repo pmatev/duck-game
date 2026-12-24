@@ -33,19 +33,23 @@ export const WIND = {
   maxJ: 7,
   /** Its water speed on the level (units/s), and on the way home once the buttons are caught (a rush to the big drop). */
   flow: 2.6,
-  homeFlow: 3.6,
-  /** Cells in a piece (one more, sometimes). */
-  pieceCells: 3,
+  homeFlow: 5,
+  /** Each piece of the wander ends within this many open cells of the way out, if one of nearTries goes at making it does. */
+  near: 3,
+  nearTries: 12,
+  /** Cells in a piece (one more, sometimes). Short, as the piece ahead is always ridden before the pipe can turn for home. */
+  pieceCells: 2,
   /** Chance of going straight on at a cell (never twice running: it keeps turning). */
   straight: 0.3,
   /** A turn needs at least this many open cells reachable beyond it, so the pipe never boxes itself in. */
   room: 20,
   /**
-   * Lost buttons: how many to catch, the chance a piece has one (after two pieces without, one always does),
+   * Lost buttons: how many to catch, the chance a piece has one (after buttonDry pieces without, one always does),
    * where along it (share of its length), and how far up the wall (degrees; outside of a bend, any side on a straight).
    */
   need: 5,
-  buttonChance: 0.45,
+  buttonChance: 0.25,
+  buttonDry: 3,
   buttonFrom: 0.25,
   buttonTo: 0.8,
   buttonAngle: 40,
@@ -86,6 +90,9 @@ export class WindRoute {
   /** Index of the next piece's first cell; cells before `free` are free again (their pieces are no longer drawn). */
   private next = 0;
   private free = 0;
+  /** Indices of the first cell of the piece being made (or last made), and of the cell the piece before it opens from. */
+  private at = 0;
+  private before = 0;
   private planned: Cell[] = [];
   private straights = 0;
 
@@ -94,7 +101,7 @@ export class WindRoute {
   /** Take back the last piece made (starting at cell `first`), to make it again another way (heading home). */
   unmake(first: number) {
     this.cells.length = first + 1;
-    this.next = first;
+    this.next = this.at = first;
     this.planned = [];
     this.straights = 0;
   }
@@ -102,8 +109,8 @@ export class WindRoute {
   /** Cells before index `first` may be used again. */
   forget(first: number) { this.free = Math.max(this.free, first); }
 
-  private taken(i: number, j: number) {
-    for (let k = this.free; k < this.cells.length; k++) if (this.cells[k].i === i && this.cells[k].j === j) return true;
+  private taken(i: number, j: number, free = this.free) {
+    for (let k = free; k < this.cells.length; k++) if (this.cells[k].i === i && this.cells[k].j === j) return true;
     return false;
   }
   /** Off the grid, or the gate and the chute below it (only the way home goes through the gate). */
@@ -112,7 +119,7 @@ export class WindRoute {
     if (i === GATE.i && j < GATE.j) return true;
     return i === GATE.i && j === GATE.j && !home;
   }
-  private open(i: number, j: number) { return !this.shut(i, j) && !this.taken(i, j); }
+  private open(i: number, j: number, free = this.free) { return !this.shut(i, j) && !this.taken(i, j, free); }
 
   /** Open cells reachable from (i, j), counted up to `limit`. */
   private room(i: number, j: number, limit: number) {
@@ -157,30 +164,57 @@ export class WindRoute {
     return { i: head.i + way.d[0], j: head.j + way.d[1], z: this.roll() };
   }
 
-  /** The way home: the shortest run of open cells from the head to the cell above the gate, then the gate. */
-  private plan() {
-    const head = this.cells[this.cells.length - 1];
-    const goal = `${GATE.i},${GATE.j + 1}`;
-    const from = new Map<string, string | null>([[`${head.i},${head.j}`, null]]);
-    const queue = [[head.i, head.j]];
+  /**
+   * The shortest run of open cells from (i, j), not counting it, to the cell above the gate (none: it's cut off).
+   * Cells before index `free` count as open.
+   */
+  private pathHome(i: number, j: number, free = this.free): [number, number][] | undefined {
+    const start = `${i},${j}`, goal = `${GATE.i},${GATE.j + 1}`;
+    const from = new Map<string, string | null>([[start, null]]);
+    const queue = [[i, j]];
     while (queue.length && !from.has(goal)) {
       const [a, b] = queue.shift()!;
       for (const [di, dj] of DIRS) {
         const key = `${a + di},${b + dj}`;
-        if (from.has(key) || !this.open(a + di, b + dj)) continue;
+        if (from.has(key) || !this.open(a + di, b + dj, free)) continue;
         from.set(key, `${a},${b}`);
         queue.push([a + di, b + dj]);
       }
     }
-    if (!from.has(goal)) return;
-    const path: Cell[] = [];
-    for (let k: string | null = goal; k && k !== `${head.i},${head.j}`; k = from.get(k)!) {
-      const [i, j] = k.split(",").map(Number);
-      path.unshift({ i, j, z: this.roll() });
-    }
-    path[path.length - 1].z = WIND.z;
+    if (!from.has(goal)) return undefined;
+    const path: [number, number][] = [];
+    for (let k = goal; k !== start; k = from.get(k)!) path.unshift(k.split(",").map(Number) as [number, number]);
+    return path;
+  }
+
+  /** Plan the way home: the shortest run of open cells from the head to the cell above the gate, then the gate. */
+  private plan() {
+    const head = this.cells[this.cells.length - 1];
+    const path = this.pathHome(head.i, head.j)?.map(([i, j]): Cell => ({ i, j, z: this.roll() }));
+    if (!path) return;
+    if (path.length) path[path.length - 1].z = WIND.z; // (empty if the head is already just above the gate)
     path.push({ ...GATE, z: WIND.z });
     this.planned = path;
+  }
+
+  /**
+   * Wander on until cell `end` is decided. Of a few tries, take the first that leaves a short way out from there
+   * (else the one that leaves the shortest), once the pieces older than the last are gone. So the ride home is short
+   * whenever the last button is caught.
+   */
+  private wanderTo(end: number) {
+    const from = this.cells.length, straights = this.straights;
+    let best: { cells: Cell[]; straights: number; out: number } | undefined;
+    for (let t = 0; t < WIND.nearTries && !(best && best.out <= WIND.near); t++) {
+      this.cells.length = from;
+      this.straights = straights;
+      while (this.cells.length <= end) this.cells.push(this.wander());
+      const last = this.cells[end], out = this.pathHome(last.i, last.j, this.before)?.length ?? Infinity;
+      if (!best || out < best.out) best = { cells: this.cells.slice(from), straights: this.straights, out };
+    }
+    if (!best) return;
+    this.cells.splice(from, this.cells.length, ...best.cells);
+    this.straights = best.straights;
   }
 
   private isGate(c: Cell) { return c.i === GATE.i && c.j === GATE.j; }
@@ -188,12 +222,12 @@ export class WindRoute {
   /** Make the next piece. `home`: the buttons are all caught, so head for the gate. */
   piece(home: boolean): WindPiece {
     const a = this.next;
+    if (a !== this.at) { this.before = Math.max(0, this.at - 1); this.at = a; }
     if (home && !this.planned.length && !this.cells.slice(a).some((c) => this.isGate(c))) this.plan();
     const n = WIND.pieceCells + (this.rand() < 0.5 ? 1 : 0);
     // Cells a .. a+n-1 make the piece; cell a+n is decided too, so the piece knows which way it leaves
-    while (this.cells.length <= a + n && !this.isGate(this.cells[this.cells.length - 1])) {
-      this.cells.push(this.planned.length ? this.planned.shift()! : this.wander());
-    }
+    if (this.planned.length) while (this.planned.length && this.cells.length <= a + n) this.cells.push(this.planned.shift()!);
+    else if (!this.isGate(this.cells[this.cells.length - 1])) this.wanderTo(a + n);
     let b = a + n - 1;
     for (let k = a; k <= Math.min(b, this.cells.length - 1); k++) if (this.isGate(this.cells[k])) { b = k; break; }
     const final = this.isGate(this.cells[b]);
@@ -290,6 +324,9 @@ export class LongPipe {
   /** Make the long pipe's next piece (the last one leads into the chute), maybe with a button in it. */
   private addPiece() {
     const home = this.caught >= this.need;
+    // By the time this piece is drawn only the two before it still are, so the cells of any older ones are free
+    // (but for the last, as the older of the two opens at its edge)
+    if (this.pieces.length > 2) this.route!.forget(this.firsts[this.pieces.length - 2] - 1);
     const piece = this.route!.piece(home);
     const name = `wind${this.ride}.${this.pieces.length}`;
     const pipe = this.make({ name, kind: "plastic", flow: home ? WIND.homeFlow : WIND.flow, next: piece.final ? "chute" : `wind${this.ride}.${this.pieces.length + 1}`, points: piece.points });
@@ -297,9 +334,9 @@ export class LongPipe {
     this.pieces.push(this.pipes.length - 1);
     this.firsts.push(piece.first);
     if (piece.final) this.done = true;
-    // A button in some pieces, and always after two without (none once enough are caught)
-    const recent = this.pieces.slice(-3, -1);
-    const due = recent.length === 2 && !this.buttons.some((b) => recent.includes(b.pipe));
+    // A button in some pieces, and always after WIND.buttonDry without (none once enough are caught)
+    const recent = this.pieces.slice(-1 - WIND.buttonDry, -1);
+    const due = recent.length === WIND.buttonDry && !this.buttons.some((b) => recent.includes(b.pipe));
     if (!home && !piece.final && (this.rand() < WIND.buttonChance || due)) {
       const { s, angle } = buttonSpot(this.rand, pipe.length, (at) => pipe.at(at).bend);
       this.buttons.push({ pipe: this.pipes.length - 1, s, angle, colour: Math.floor(this.rand() * 1000), taken: false });
@@ -319,6 +356,14 @@ export class LongPipe {
   }
 
   /**
+   * How much faster than its own flow (which its streaks are drawn at) the current runs in pipe `pipe` (units/s): once the buttons are caught, the pieces
+   * already made carry the duck at the way home's speed too, rather than only those made after.
+   */
+  rush(pipe: number) {
+    return this.caught >= this.need && this.pieces.includes(pipe) ? WIND.homeFlow - this.pipes[pipe].spec.flow : 0;
+  }
+
+  /**
    * The duck is in pipe `pipe`: keep two pieces made ahead of the one it's in (the view draws a piece once the one after
    * it is made, so the next is always drawn, lit to match where they join), and forget old ones.
    */
@@ -327,14 +372,15 @@ export class LongPipe {
     const k = this.pieces.indexOf(pipe);
     if (k > this.reached) this.reached = k;
     while (!this.done && this.pieces.length < this.reached + 3) this.addPiece();
-    // Pieces two behind the duck are out of sight: drop them, and let the pipe use their cells again
-    for (let i = 0; i < this.reached - 1; i++) {
-      const p = this.pieces[i];
-      if (this.retired.has(p)) continue;
-      this.retired.add(p);
-      this.route.forget(this.firsts[i + 1]);
-    }
+    // Pieces two behind the duck are out of sight: drop them
+    for (let i = 0; i < this.reached - 1; i++) this.retired.add(this.pieces[i]);
   }
+
+  /**
+   * Whether the `k`th piece is drawn: from the one behind the duck to the next one ahead. (The one after that may
+   * cross a piece the duck has yet to leave behind, so it mustn't show early.)
+   */
+  showing(k: number) { return k <= this.reached + 1 && !this.retired.has(this.pieces[k]); }
 
   /** The piece pipe `index` is, counted from the long pipe's start (-1: not in it). */
   piece(index: number) { return this.pieces.indexOf(index); }
