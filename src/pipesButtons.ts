@@ -3,7 +3,7 @@
  * Which buttons there are, and catching them, live in src/pipesWind.ts; this file only draws them.
  */
 import * as THREE from "three";
-import { PIPES, radiusOf, type Button, type Pipe, type PipesLevel } from "./pipes";
+import { PIPES, type Button, type Pipe, type PipesLevel } from "./pipes";
 import { WIND } from "./pipesWind";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
@@ -74,7 +74,7 @@ export class PipeButtons {
       const p = pipe.at(btn.s), a = THREE.MathUtils.degToRad(btn.angle);
       const out = p.up.clone().multiplyScalar(-Math.cos(a)).addScaledVector(p.right, Math.sin(a));
       // Bobbing on the water, where the duck rides, its face to the oncoming duck, standing up off the wall
-      const at = p.pos.clone().addScaledVector(out, radiusOf(pipe.spec) - PIPES.depth - WIND.buttonFloat);
+      const at = p.pos.clone().addScaledVector(out, PIPES.radius - PIPES.depth - WIND.buttonFloat);
       mesh.position.copy(b(at.x, at.y, at.z));
       const face = dir(p.tangent).negate(), upright = dir(out).negate();
       upright.addScaledVector(face, -upright.dot(face)).normalize();

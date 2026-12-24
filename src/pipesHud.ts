@@ -1,6 +1,5 @@
 /**
- * The pipes levels' on-screen notes (?level=pipes and ?level=hub): the to-do list in the corner, the long
- * pipe's button count, and the finale panel with "Ride again". Plain DOM over the canvas; it only reads the level.
+ * The pipe ride's on-screen notes (?level=pipes): the to-do list in the corner and the long pipe's button count. Plain DOM over the canvas; it only reads the level.
  */
 import type { PipesLevel } from "./pipes";
 
@@ -11,22 +10,19 @@ export function goalLines(goals: readonly { label: string; done: boolean; count?
 
 /** The long pipe's button count, and the cheer once they're all caught. */
 export function buttonCountText(caught: number, need: number): string {
-  return caught >= need ? `All ${need} buttons! Off to the big drop` : `Buttons ${caught} / ${need}`;
+  return caught >= need ? `All ${need} buttons! Up to the kitchen` : `Buttons ${caught} / ${need}`;
 }
 
 export class PipesHud {
   private readonly note = document.createElement("div");
-  private readonly finale = document.createElement("div");
-  private readonly finaleList = document.createElement("div");
   private readonly counter = document.createElement("div");
   private noteText = "";
-  private finaleText = "";
   private counterText = "";
   private homeFor = Infinity;
   private popFor = Infinity;
 
   /** `homeShow`: seconds the cheer stays up once every button is caught. */
-  constructor(private readonly level: PipesLevel, rideAgain: () => void, private readonly homeShow: number) {
+  constructor(private readonly level: PipesLevel, private readonly homeShow: number) {
     // The to-do list: a little note in the corner, ticked as goals are done
     const note = this.note;
     note.id = "todo";
@@ -35,32 +31,6 @@ export class PipesHud {
       font: "600 13px/1.45 system-ui, sans-serif", color: "#6b5546", pointerEvents: "none", userSelect: "none", whiteSpace: "pre",
     });
     document.body.appendChild(note);
-
-    // The finale: once the duck is floating down the garden stream, the to-do list comes up with "Ride again"
-    const finale = this.finale;
-    finale.id = "finale";
-    Object.assign(finale.style, {
-      position: "fixed", right: "24px", top: "50%", transform: "translateY(-50%)", padding: "16px 22px 18px", borderRadius: "14px",
-      background: "rgba(255,248,236,0.94)", font: "600 15px/1.6 system-ui, sans-serif", color: "#6b5546", textAlign: "left",
-      boxShadow: "0 6px 24px rgba(60,40,20,0.18)", display: "none", minWidth: "260px",
-    });
-    const finaleTitle = document.createElement("div");
-    Object.assign(finaleTitle.style, { font: "700 22px/1.3 system-ui, sans-serif", marginBottom: "8px", textAlign: "center" });
-    finaleTitle.textContent = "Out in the garden!";
-    this.finaleList.style.whiteSpace = "pre";
-    const again = document.createElement("button");
-    again.id = "ride-again";
-    again.textContent = "Ride again";
-    Object.assign(again.style, {
-      display: "block", margin: "14px auto 0", padding: "8px 22px", border: "none", borderRadius: "20px", background: "#F2C94C",
-      color: "#5a4636", font: "700 16px system-ui, sans-serif", cursor: "pointer",
-    });
-    // (pointerdown, so the click doesn't also squeak)
-    again.addEventListener("pointerdown", (e) => { e.stopPropagation(); rideAgain(); });
-    again.addEventListener("click", () => { if (level.finished) rideAgain(); });
-    finale.append(finaleTitle, this.finaleList, again);
-    document.body.appendChild(finale);
-    addEventListener("keydown", (e) => { if ((e.code === "Enter" || e.code === "NumpadEnter") && level.finished) rideAgain(); });
 
     // The button count, top middle, while the long pipe is on
     const counter = this.counter;
@@ -76,7 +46,6 @@ export class PipesHud {
   update(dt: number) {
     this.showCounter(dt);
     this.writeNote();
-    this.showFinale();
   }
 
   private showCounter(dt: number) {
@@ -95,14 +64,5 @@ export class PipesHud {
   private writeNote() {
     const text = "Things to do\n" + goalLines(this.level.goals());
     if (text !== this.noteText) this.note.textContent = this.noteText = text;
-  }
-
-  private showFinale() {
-    const on = this.level.finished;
-    this.finale.style.display = on ? "block" : "none";
-    this.note.style.display = on ? "none" : "block";
-    if (!on) return;
-    const text = goalLines(this.level.goals());
-    if (text !== this.finaleText) this.finaleList.textContent = this.finaleText = text;
   }
 }

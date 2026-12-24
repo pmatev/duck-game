@@ -11,7 +11,7 @@ const PORT = 5174;
 const GROUPS: Record<string, string[]> = {
   "1": ["showcase", "float", "pipesLight", "harness"],
   "2": ["pipes", "tap", "whirl"],
-  "3": ["edges", "water", "npcs", "camera", "pipesArt"],
+  "3": ["edges", "water", "npcs", "camera"],
 };
 const group = process.env.PLAYTEST_GROUP;
 const specs = (names: string[]) => names.map((n) => `**/${n}.spec.ts`);

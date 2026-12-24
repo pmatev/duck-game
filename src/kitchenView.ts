@@ -12,6 +12,7 @@ import { KitchenLevel, ROOM, type ToyKind } from "./kitchen";
 import { KitchenWater } from "./kitchenWater";
 import { goalLines } from "./pipesHud";
 import { celMaterial, flatMaterial, makeSun, type PaletteKey } from "./style";
+import { Whiteout } from "./whiteout";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -30,6 +31,9 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   const { magnet, toys, wet } = buildRoom(scene, b, level);
   const water = new KitchenWater(level, scene, renderer, b, { ripples: params.get("water") !== "flat", sync: params.has("test") });
   const tap = buildTap(scene, b);
+
+  // Up from the pipe ride: the picture fades in from the ride's white light
+  const light = params.get("from") === "pipes" ? new Whiteout(scene, 1) : undefined;
 
   // The burst: a column of water shooting up through the plughole, and the ring where the duck splashes down
   const foamPaint = flatMaterial("bubble");
@@ -77,6 +81,7 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
     s.setStick(stick.x, stick.y);
     level.step(dt);
+    if (light?.show) light.show -= dt / 0.6;
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
     const afloat = level.mode === "water", flying = level.mode === "air" || level.mode === "over" || level.mode === "burst";
     riding += ((s.surfing ? 1 : 0) - riding) * (1 - Math.exp(-dt / 0.2));

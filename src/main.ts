@@ -9,9 +9,8 @@
  *   index.html?view=walks    the walkers going round in circles (more NPC views in src/cast.ts)
  *   index.html?water=flat    water without the ripple simulation (slow GPUs, long play tests)
  *   index.html?fps           frame timer in the corner (checking speed on a phone or tablet)
- *   index.html?level=pipes   level 2: ride the pipes from the plughole, down the long pipe and the big drop (src/pipes.ts)
+ *   index.html?level=pipes   level 2: ride the pipes from the plughole, down the long pipe and up the spiral to the kitchen sink (src/pipes.ts)
  *   index.html?level=kitchen the kitchen, rough version: burst up into the sink, flood the counter (src/kitchen.ts)
- *   index.html?level=hub     after the ride: the brick chamber hub, its socks and side pipes, out to the garden stream
  */
 import * as THREE from "three";
 import { Duck, loadDuckModel } from "./duck";
@@ -37,8 +36,7 @@ import { WHIRL, Whirlpool } from "./whirlpool";
 import { WhirlView } from "./whirlView";
 
 const params = new URLSearchParams(location.search);
-// (the pipes are two levels, the ride and the chamber hub, drawn by the same view)
-const view = params.get("view") ?? (params.get("level") === "pipes" || params.get("level") === "hub" ? "pipes" : params.get("level") === "kitchen" ? "kitchen" : "bath");
+const view = params.get("view") ?? (params.get("level") === "pipes" ? "pipes" : params.get("level") === "kitchen" ? "kitchen" : "bath");
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: params.has("shot") });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -566,37 +564,20 @@ if (params.has("test")) {
         x: n.object.position.x, y: -n.object.position.z, turn: THREE.MathUtils.radToDeg(n.object.rotation.y),
       }));
     },
-    /** Level 2 (?level=pipes): put the duck in a pipe (or "chamber" with x, y), start a surge, pop a sock, and which camera shows. */
+    /** Level 2 (?level=pipes): put the duck in a pipe, start a surge, and which camera shows. */
     pipes: {
       place(pipe: string, s: number, angle = 0, speed?: number) { pipes?.level.place(pipe, s, angle, speed); update(0); return game.step(0); },
       surge(pipe: string, height?: number, at = 0) { pipes?.level.surge(pipe, height, at); },
-      popDam(name: string) { pipes?.level.popDam(name); },
-      plugOutfall() { pipes?.level.plugOutfall(); },
-      /** Put the loose sock somewhere on the chamber's water (Blender xy), at rest. */
-      placeSock(x: number, y: number) {
-        const sock = pipes?.level.sock;
-        if (!sock) return;
-        sock.pos.set(x, y); sock.vel.set(0, 0); sock.plugged = false; sock.held = 0; sock.cool = 0;
-        update(0);
-      },
-      startSet() { pipes?.level.startSet(); },
-      /** The chamber's wave height under the duck and just north of it (where the washing machine's waves come from). */
-      waveAt() {
-        const l = pipes?.level;
-        if (!l) return { here: 0, behind: 0 };
-        const p = l.chamberSim.pos;
-        return { here: l.chamberWaves.heightAt(p.x, p.y), behind: l.chamberWaves.heightAt(p.x, p.y + 0.6) };
-      },
       camera() { return pipes?.camera() ?? null; },
       /** How deep under the pipes' water the camera is (units; negative = in the air). */
       cameraUnderWater() { return pipes?.cameraUnderWater() ?? null; },
       /** How deep in the pipes' water the duck sits (units; negative = floating above it). */
       duckUnderWater() { return pipes?.duckUnderWater() ?? null; },
-      /** Chamber walls cut down to a parapet, because the camera is behind them. */
-      cutWalls() { return pipes?.cutWalls() ?? []; },
-      /** The water's look (?flow=), its clock (s), and where the falls into the chamber land. */
+      /** The water's clock (s) and foam. */
       water() { return pipes?.water() ?? null; },
       ripplePeak() { return pipes?.ripplePeak() ?? null; },
+      /** How far the kitchen's light has filled the picture at the top of the spiral (0..1). */
+      whiteout() { return pipes?.whiteout() ?? null; },
       /** The long pipe: pieces drawn, and its lost buttons. */
       wind() { return pipes?.wind() ?? null; },
       /** Count `n` of the long pipe's buttons as caught already (to film the last one). */

@@ -1,9 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { CHAMBER, OUTFALL, PIPES, PipesLevel, type Surge } from "../../src/pipes";
-import { FLOW, SHEET_COLUMNS, bankAngle, joinBanks, fallPath, flowPhase, poolFlow, rapids, sheetColumn, surgeFoam, underWater } from "../../src/pipesFlow";
-
-const FORWARD = new THREE.Vector2(-7.2, 8.7);
+import { PIPES, PipesLevel, type Surge } from "../../src/pipes";
+import { FLOW, SHEET_COLUMNS, bankAngle, joinBanks, flowPhase, rapids, sheetColumn, surgeFoam, underWater } from "../../src/pipesFlow";
 
 describe("pipes water: flow", () => {
   it("streaks move at the water's own speed: the flow phase builds slower where the water is fast", () => {
@@ -36,10 +34,10 @@ describe("pipes water: flow", () => {
     expect(b[19]).toBeCloseTo(0.4);
   });
 
-  it("the big drop banks and froths more than the flat waste pipe", () => {
-    const l = new PipesLevel(FORWARD);
-    const drop = l.pipes[l.pipeIndex("drop")], bath = l.pipes[l.pipeIndex("bath")];
-    const mid = drop.at(drop.length / 2), flat = bath.at(1);
+  it("the spiral banks and froths more than the flat waste pipe", () => {
+    const l = new PipesLevel();
+    const spiral = l.pipes[l.pipeIndex("spiral")], bath = l.pipes[l.pipeIndex("bath")];
+    const mid = spiral.at(spiral.length / 2), flat = bath.at(1);
     expect(Math.abs(bankAngle(mid.bend, mid.water))).toBeGreaterThan(15);
     expect(rapids(mid.water)).toBeGreaterThan(0.2);
     expect(rapids(flat.water)).toBe(0);
@@ -55,34 +53,6 @@ describe("pipes water: flow", () => {
     expect(surgeFoam([g], 0, 9.85)).toBe(0);
     // A small surge froths less than a big one
     expect(surgeFoam([{ ...g, height: 0.3 }], 1, 9.85)).toBeLessThan(cap);
-  });
-});
-
-describe("pipes water: falls and the pool", () => {
-  it("the spout pours out of its mouth in an arc down into the chamber's water", () => {
-    const l = new PipesLevel(FORWARD);
-    const spout = l.pipes[l.pipeIndex("spout")];
-    const path = fallPath(spout, CHAMBER.z);
-    const end = spout.samples[spout.samples.length - 1];
-    expect(path[0].distanceTo(end.pos.clone().addScaledVector(end.up, -(PIPES.radius - PIPES.depth)))).toBeLessThan(1e-6); // from the water at the mouth
-    expect(path.at(-1)!.z).toBeCloseTo(CHAMBER.z);
-    for (let i = 1; i < path.length; i++) expect(path[i].z).toBeLessThan(path[i - 1].z);
-    // Thrown forward into the chamber, not straight down the wall
-    expect(path.at(-1)!.x).toBeGreaterThan(CHAMBER.minX + 0.3);
-    expect(path.at(-1)!.x).toBeLessThan(CHAMBER.minX + 3);
-  });
-
-  it("the pool drifts out from a fall and towards the outfall, and stops draining while the sock plugs it", () => {
-    const fall = { x: 28, y: 0, width: 2, on: true };
-    const near = poolFlow(29, 0, [fall], false);
-    expect(near.x).toBeGreaterThan(0.2); // pushed away from the fall
-    const mid = poolFlow(35, -2, [], true);
-    expect(mid.x).toBeGreaterThan(0); // towards the outfall's mouth on the east wall...
-    expect(mid.y).toBeGreaterThan(0); // ...which is north of here
-    const mouth = poolFlow(CHAMBER.maxX - 0.5, OUTFALL.y, [], true);
-    expect(mouth.length()).toBeGreaterThan(mid.length()); // quicker as it nears the mouth
-    expect(poolFlow(35, -2, [], false).length()).toBe(0);
-    expect(poolFlow(29, 0, [{ ...fall, on: false }], false).length()).toBe(0); // a drowned fall stirs nothing
   });
 });
 
