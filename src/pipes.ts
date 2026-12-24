@@ -20,7 +20,7 @@ import * as THREE from "three";
 import { CHAMBER, DAMS, GUTTER, KITCHEN, LEDGE, OUTFALL, PIPES, PIPE_SPECS, PLUGHOLE, Pipe, STREAM, WASHER, radiusOf } from "./pipesMap";
 import { DuckSim, EDGE_PAD } from "./sim";
 import { Waves } from "./waves";
-import { LongPipe, WIND, touchesButton } from "./pipesWind";
+import { LongPipe, WIND, touchesButton, type Drift, type Lean } from "./pipesWind";
 import { LooseSock } from "./pipesSock";
 
 // The level's map and tuning live in src/pipesMap.ts; re-exported so everything else keeps importing the level from here.
@@ -92,6 +92,27 @@ export interface PipesState {
 }
 
 const UP_KEYS = ["ArrowUp", "KeyW"], DOWN_KEYS = ["ArrowDown", "KeyS"], LEFT_KEYS = ["ArrowLeft", "KeyA"], RIGHT_KEYS = ["ArrowRight", "KeyD"];
+
+/** One step round a pipe's wall: thrown out by the bend, pulled back to the bottom, pushed by steering (all units/s²), damped. */
+function stepRound(from: Lean, throwOut: number, push: number, r: number, dt: number): Lean {
+  const P = PIPES, a = THREE.MathUtils.degToRad(from.angle);
+  const acc = throwOut * Math.cos(a) - P.wallGravity * Math.sin(a) + push - P.wallDamp * from.vel * r;
+  const vel = from.vel + (acc / r) * dt;
+  const angle = from.angle + THREE.MathUtils.radToDeg(vel * dt);
+  return Math.abs(angle) > P.maxAngle ? { angle: Math.sign(angle) * P.maxAngle, vel: 0 } : { angle, vel };
+}
+
+/** Where the water carries a duck that only paddles down `pipe`, entering it leaning `from`. */
+function driftDown(pipe: Pipe, from: Lean): Drift {
+  const r = radiusOf(pipe.spec), ds = pipe.length / (pipe.samples.length - 1);
+  let lean = from;
+  const angles = pipe.samples.map((p) => {
+    const v = p.water + PIPES.paddleTop;
+    lean = stepRound(lean, -v * v * p.bend, 0, r, ds / v);
+    return lean.angle;
+  });
+  return { at: (s) => angles[Math.min(angles.length - 1, Math.max(0, Math.round(s / ds)))], end: lean };
+}
 
 export class PipesLevel {
   readonly pipes: Pipe[];
@@ -178,7 +199,7 @@ export class PipesLevel {
   constructor(forward: THREE.Vector2, opts: { need?: number; seed?: number; part?: Part } = {}) {
     this.pipes = PIPE_SPECS.map((p) => new Pipe({ ...p }));
     this.chamberSim = new DuckSim(CHAMBER, forward, new THREE.Vector2((CHAMBER.minX + CHAMBER.maxX) / 2, 0), 0);
-    this.wind = new LongPipe(this.pipes, this.retired, (spec) => new Pipe(spec), opts.need ?? WIND.need, opts.seed ?? 1);
+    this.wind = new LongPipe(this.pipes, this.retired, (spec) => new Pipe(spec), driftDown, opts.need ?? WIND.need, opts.seed ?? 1);
     this.part = opts.part;
     if (this.part === "hub") this.flyIn();
     else this.startWind();
@@ -487,12 +508,9 @@ export class PipesLevel {
     let throwOut = -this.v * this.v * here.bend; // bending right throws it up the left wall
     // Steering beats bends (Peter's pick): steering against the throw cancels it, so either wall can be ridden anywhere
     if (input.x * throwOut < 0) throwOut *= 1 - Math.min(1, Math.abs(input.x));
-    const a = THREE.MathUtils.degToRad(this.angle);
-    const r = radiusOf(pipe.spec);
-    const acc = throwOut * Math.cos(a) - P.wallGravity * Math.sin(a) + input.x * this.facing * P.steer - P.wallDamp * this.angleVel * r;
-    this.angleVel += (acc / r) * dt;
-    this.angle += THREE.MathUtils.radToDeg(this.angleVel * dt);
-    if (Math.abs(this.angle) > P.maxAngle) { this.angle = Math.sign(this.angle) * P.maxAngle; this.angleVel = 0; }
+    const round = stepRound({ angle: this.angle, vel: this.angleVel }, throwOut, input.x * this.facing * P.steer, radiusOf(pipe.spec), dt);
+    this.angle = round.angle;
+    this.angleVel = round.vel;
     let ds = this.surfing ? 0 : this.v * dt;
     // The U-bend: a floating duck can't get under its dip until a surge fills it
     const trap = pipe.spec.trapAt;
