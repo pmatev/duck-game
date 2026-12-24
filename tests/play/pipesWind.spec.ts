@@ -105,6 +105,31 @@ test.describe("pipes showcase", () => {
     await chaseButtons(game, 20);
   });
 
+  test("brushing a button with the duck's side catches it", async ({ game }) => {
+    // (on through the pipe until a button shows ahead)
+    let btn: Wind["buttons"][number] | undefined;
+    for (let k = 0; !btn; k++) { await place(game, `wind1.${k}`, 1); btn = (await wind(game)).buttons.find((b) => b.shown && b.s > 7); }
+    // A player who steers short of it: 40 degrees nearer the bottom, so only the duck's side touches it
+    const aim = btn.angle - Math.sign(btn.angle) * 40;
+    await place(game, btn.pipe, btn.s - 7, aim);
+    let s = await state(game), held: string | null = null, apart = 0;
+    for (let i = 0; i < 120 && !s.buttons && s.pipe === btn.pipe; i++) {
+      const key = aim > s.angle + 2 ? "ArrowRight" : aim < s.angle - 2 ? "ArrowLeft" : null;
+      if (key !== held) {
+        if (held) await game.page.keyboard.up(held);
+        if (key) await game.page.keyboard.down(key);
+        held = key;
+      }
+      await game.step(4);
+      s = await state(game);
+      apart = Math.abs(s.angle - btn.angle);
+    }
+    if (held) await game.page.keyboard.up(held);
+    expect(s.buttons).toBe(1);
+    expect(apart, "well off to its side").toBeGreaterThan(25);
+    await game.step(60);
+  });
+
   test("the last button: the pipe turns for home and rushes down the chute into the big drop", async ({ game }) => {
     // (further along than the clip above, so it shows a different stretch)
     for (const k of [1, 2, 3]) await place(game, `wind1.${k}`, 1);

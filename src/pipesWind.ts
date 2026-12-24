@@ -61,6 +61,16 @@ export const WIND = {
   buttonFrom: 0.25,
   buttonTo: 0.8,
   buttonAngle: 40,
+  /** A button's size (its radius, units: big storybook buttons), and how far its middle floats in from the resting water. */
+  buttonRadius: 0.55,
+  buttonFloat: 0.44,
+  /**
+   * Catching one: how near the duck's middle must come to the button's, across the pipe (their half-widths, 0.42 + 0.55,
+   * and a whisker) and along it; and how far in from the water the duck's middle is.
+   */
+  catchAcross: 1,
+  catchAlong: 0.7,
+  duckMiddle: 0.35,
 } as const;
 
 export interface Cell { i: number; j: number; z: number }
@@ -347,6 +357,17 @@ export function buttonSpot(rand: () => number, length: number, bendAt: (s: numbe
   // Bending right throws the duck up the left wall (negative angles), and the other way round
   const side = Math.abs(bend) > 0.05 ? -Math.sign(bend) : rand() < 0.5 ? -1 : 1;
   return { s, angle: Math.round(side * up) };
+}
+
+/**
+ * Whether a duck riding `duckAngle` degrees up the wall touches a button `buttonAngle` degrees up it, as drawn: the
+ * distance between their middles across the pipe. `water`: how far the resting water is from the pipe's centre line,
+ * `lift`: how far a surge has lifted the duck above it (towards the middle of the pipe).
+ */
+export function touchesButton(duckAngle: number, buttonAngle: number, water: number, lift: number): boolean {
+  const duck = water - lift - WIND.duckMiddle, button = water - WIND.buttonFloat;
+  const between = ((duckAngle - buttonAngle) * Math.PI) / 180;
+  return duck * duck + button * button - 2 * duck * button * Math.cos(between) <= WIND.catchAcross ** 2;
 }
 
 /**
