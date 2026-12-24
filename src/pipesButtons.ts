@@ -4,17 +4,18 @@
  */
 import * as THREE from "three";
 import { PIPES, radiusOf, type Button, type Pipe, type PipesLevel } from "./pipes";
+import { WIND } from "./pipesWind";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
-/** Lost buttons in the long pipe: their colours, size (units: big storybook buttons), and how long "All buttons!" shows. */
-export const BUTTONS_LOOK = { colours: ["#E8574A", "#F2C94C", "#4FA3E0", "#F28DB2", "#6CC06A", "#B07FE0"], radius: 0.55, glow: 0.7, halo: 2.2, homeShow: 3 };
+/** Lost buttons in the long pipe: their colours, glow, and how long "All buttons!" shows. */
+export const BUTTONS_LOOK = { colours: ["#E8574A", "#F2C94C", "#4FA3E0", "#F28DB2", "#6CC06A", "#B07FE0"], glow: 0.7, halo: 2.2, homeShow: 3 };
 const wobble = new THREE.Quaternion(), Z_AXIS = new THREE.Vector3(0, 0, 1);
 const dir = (v: THREE.Vector3) => new THREE.Vector3(v.x, v.z, -v.y); // a Blender direction in three.js axes
 
 /** A sewing button: a fat disc with a raised rim and four thread holes, glowing its own colour a little so it reads in the blue. */
 function makeButtonLook() {
-  const r = BUTTONS_LOOK.radius;
+  const r = WIND.buttonRadius;
   const disc = new THREE.CylinderGeometry(r, r, 0.12, 28).rotateX(Math.PI / 2);
   const rim = new THREE.TorusGeometry(r * 0.82, r * 0.12, 8, 28);
   rim.translate(0, 0, 0.06);
@@ -68,7 +69,7 @@ export class PipeButtons {
       const p = pipe.at(btn.s), a = THREE.MathUtils.degToRad(btn.angle);
       const out = p.up.clone().multiplyScalar(-Math.cos(a)).addScaledVector(p.right, Math.sin(a));
       // Bobbing on the water, where the duck rides, its face to the oncoming duck, standing up off the wall
-      const at = p.pos.clone().addScaledVector(out, radiusOf(pipe.spec) - PIPES.depth - BUTTONS_LOOK.radius * 0.8);
+      const at = p.pos.clone().addScaledVector(out, radiusOf(pipe.spec) - PIPES.depth - WIND.buttonFloat);
       mesh.position.copy(b(at.x, at.y, at.z));
       const face = dir(p.tangent).negate(), upright = dir(out).negate();
       upright.addScaledVector(face, -upright.dot(face)).normalize();

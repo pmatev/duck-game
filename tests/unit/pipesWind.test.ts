@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { PIPES, PIPE_SPECS, Pipe, PipesLevel, radiusOf } from "../../src/pipes";
-import { LongPipe, WIND, WindRoute, seededRand, trace } from "../../src/pipesWind";
+import { LongPipe, WIND, WindRoute, seededRand, touchesButton, trace } from "../../src/pipesWind";
 
 const FORWARD = new THREE.Vector2(-7.2, 8.7);
 const DT = 1 / 60;
@@ -115,16 +115,31 @@ describe("the long pipe", () => {
     for (const b of l.wind.buttons) expect(Math.abs(b.angle)).toBeLessThanOrEqual(WIND.buttonAngle);
   });
 
-  it("riding into a button catches it; riding past one up the other wall misses it", () => {
+  /** Ride past the first button `off` degrees nearer the bottom than it (and on over, up the other wall): is it caught? */
+  function rideBy(off: number) {
     const l = new PipesLevel(FORWARD, { seed: 3 });
-    const b = l.wind.buttons[0];
-    l.place(l.pipes[b.pipe].spec.name, b.s - 1, b.angle);
-    for (let i = 0; i < 40; i++) { l.angle = b.angle; l.step(DT); }
-    expect(l.state().buttons).toBe(1);
-    const m = new PipesLevel(FORWARD, { seed: 3 });
-    m.place(m.pipes[b.pipe].spec.name, b.s - 1, -Math.sign(b.angle) * 30);
-    for (let i = 0; i < 40; i++) { m.angle = -Math.sign(b.angle) * 30; m.step(DT); }
-    expect(m.state().buttons).toBe(0);
+    const b = l.wind.buttons[0], angle = b.angle - Math.sign(b.angle) * off;
+    l.place(l.pipes[b.pipe].spec.name, b.s - 1.5, angle);
+    for (let i = 0; i < 120 && l.pipe === b.pipe && l.s < b.s + 1; i++) { l.angle = angle; l.step(DT); }
+    expect(l.s, "rode past it").toBeGreaterThan(b.s);
+    return l.state().buttons === 1;
+  }
+
+  it("riding into a button catches it, and so does brushing it with the duck's side", () => {
+    expect(rideBy(0)).toBe(true);
+    // The duck and the button are drawn overlapping until about 55 degrees apart (it used to count only within 20)
+    for (const off of [25, 40, 50]) expect(rideBy(off), `${off} degrees apart`).toBe(true);
+  });
+
+  it("riding past a button with clear water between them misses it", () => {
+    for (const off of [65, 80]) expect(rideBy(off), `${off} degrees apart`).toBe(false);
+  });
+
+  it("a duck lifted off the wall by a surge touches a button over a wider angle, but not one straight below it", () => {
+    const water = PIPES.radius - PIPES.depth;
+    expect(touchesButton(0, 65, water, 0)).toBe(false);
+    expect(touchesButton(0, 65, water, 0.4)).toBe(true);
+    expect(touchesButton(0, 0, water, 1.2)).toBe(false);
   });
 
   it("once enough buttons are caught it turns for home: the chute, the big drop and the chamber", () => {
