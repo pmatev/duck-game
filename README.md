@@ -38,6 +38,7 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/cast.ts` | Loads the sculpted NPC models and swaps in the cel shader. `?view=cast` shows the line-up; `?cast&zoom=4.5` puts the family in the bathroom |
 | `public/models/npcs/` | The NPC models, exported from `art/scenes/export_npcs.py` (`npm run export:npcs`) |
 | `src/main.ts` | Scene setup and the floating, paddling and squeaking controls |
+| `src/studio.ts` | The inspection views (`?view=poses`, `cast`, `faces`, `walks`): studio scenes for looking at the characters |
 | `public/models/duck.glb` | The game-ready duck, exported from Blender |
 | `art/scenes/` | Blender Python scripts: style, metaball rig, model sheet, bathroom render, game export |
 | `art/renders/` | Reference renders and `.blend` files (stored with Git LFS) |
