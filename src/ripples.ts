@@ -299,7 +299,7 @@ export function canRenderHalfFloat(renderer: THREE.WebGLRenderer): boolean {
 export interface RippleGrid { box: { minX: number; minY: number; maxX: number; maxY: number }; res: { x: number; y: number }; opening: THREE.Vector3 }
 
 /**
- * A live ripple simulation over a rectangle of water: the bath, the pipes' chamber pool, or one pipe's water laid flat
+ * A live ripple simulation over a rectangle of water: the bath, or one pipe's water laid flat
  * (across, along). Gathers the duck's pushes between steps (a frame can be shorter than a step), runs at
  * WATER.stepsPerSecond, and reads the ripples under the duck back so it can bob on them.
  */

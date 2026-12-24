@@ -50,20 +50,20 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/tap.ts`, `src/tapView.ts` | The tap: bump a handle to run a current down the tub |
 | `src/whirlpool.ts`, `src/whirlView.ts` | The plug: tug the chain for a whirlpool that can gulp the duck down to the pipes |
 | `src/pipes.ts`, `src/pipesView.ts`, `src/pipesLight.ts` | Level 2, the pipes: its behaviour, its drawing and its baked glowing-water lighting |
-| `src/pipesMap.ts` | The pipes level's map and tuning: the numbers that set how the pipes feel, where every pipe runs and where things sit in the chamber |
+| `src/pipesMap.ts` | The pipes level's map and tuning: the numbers that set how the pipes feel, and where the fixed pipes run |
 | `src/pipesWind.ts` | The long winding pipe, made up as the duck rides it |
 | `src/kitchen.ts`, `src/kitchenFloor.ts` | The kitchen (rough version): rules for the sink, the flood, hopping and the floating things, and for the floor and the dog flap |
 | `src/kitchenView.ts`, `src/kitchenFloorView.ts` | Drawing the kitchen, its floor and back door |
 | `src/kitchenWater.ts`, `src/kitchenLake.ts` | The kitchen's water: sink and counter, and floor |
-| `src/pipesSock.ts` | The loose sock in the chamber: the duck shoves it, eddies turn it out of corners, and it can plug the outfall |
-| `src/pipesWater.ts` | The pipes' flowing water, falls and the chamber's pool, as drawn |
-| `src/pipesFlow.ts` | The pipes water's flow maths and tuning: how it runs, banks round bends, surges, foams and spills over falls |
-| `src/pipesCamera.ts` | The pipes levels' mixed camera: the drop, the chase behind the duck, the fixed angle over the chamber, the peek and the garden finale |
-| `src/pipesHud.ts` | The pipes levels' on-screen notes: the to-do list, the long pipe's button count and the finale panel with "Ride again" |
+| `src/pipesWater.ts` | The pipes' flowing water, as drawn |
+| `src/pipesFlow.ts` | The pipes water's flow maths and tuning: how it runs, banks round bends, surges and foams |
+| `src/pipesCamera.ts` | The pipe ride's camera: the drop down the plughole, then the chase behind the duck |
+| `src/pipesHud.ts` | The pipe ride's on-screen notes: the to-do list and the long pipe's button count |
 | `src/pipesButtons.ts` | The long pipe's lost buttons as drawn: their look, where each sits on the water and their slow wobble |
-| `src/pipesArt.ts`, `src/pipesLayout.ts`, `src/pipesGarden.ts` | Loads the modelled pipes art, the chamber layout the Blender script reads, and the rainy garden seen from the drain grate |
+| `src/pipesArt.ts` | Loads the modelled pipes art |
+| `src/whiteout.ts` | The light that fills the screen between the pipe ride and the kitchen |
 | `src/floaters.ts` | What the tap and the whirlpool share: easing on and off, floating bits, a fixed-seed random |
-| `public/models/pipes.glb`, `art/layouts/pipes.json` | The pipes level's modelled art, exported from `art/scenes/pipes_art.py` (`npm run export:pipes`), and the layout it is built from |
+| `public/models/pipes.glb` | The pipes level's modelled art, exported from `art/scenes/pipes_art.py` (`npm run export:pipes`) |
 | `tests/play/` | Playwright play tests and the approved screenshots |
 | `docs/` | How the game plays ([gameplay.md](docs/gameplay.md)), screenshots, and the rules for the scheduled runs |
 | `scripts/docs-sync.mjs` | Regenerates the tuning tables, asset inventory and screenshots in `docs/` and `art/` |
@@ -76,7 +76,7 @@ The art is made in Blender, driven entirely by Python scripts. Blender runs as a
 python3.11 -m venv blender-env
 ./blender-env/bin/pip install bpy==5.0.1
 npm run export:duck        # rebuilds public/models/duck.glb from the metaball rig
-npm run export:pipes       # rebuilds public/models/pipes.glb (the pipes level's chamber, joints, socks, props)
+npm run export:pipes       # rebuilds public/models/pipes.glb (the pipes level's joints, caps and lost things)
 ```
 
 `art/scenes/export_duck.py` turns the metaball duck into one mesh, adds a skeleton on the rig's pivots (body, tail, wings, neck, beak halves, eyes) and weights the skin from the metaball field, so the soft joins bend the way the metaballs melt together. The game swaps in its cel shader by material name (`duck`, `beak`, `eye`).

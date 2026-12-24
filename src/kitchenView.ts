@@ -16,6 +16,7 @@ import { LakeWater } from "./kitchenLake";
 import { KitchenWater } from "./kitchenWater";
 import { goalLines } from "./pipesHud";
 import { celMaterial, flatMaterial, makeSun, sunDirection, type PaletteKey } from "./style";
+import { Whiteout } from "./whiteout";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -49,6 +50,9 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   const waterOptions = { ripples: params.get("water") !== "flat", sync: params.has("test") };
   const water = new KitchenWater(level, scene, renderer, b, waterOptions), lake = new LakeWater(level, scene, renderer, b, waterOptions);
   const tap = buildTap(scene, b);
+
+  // Up from the pipe ride: the picture fades in from the ride's white light
+  const light = params.get("from") === "pipes" ? new Whiteout(scene, 1) : undefined;
 
   // The burst: a column of water shooting up through the plughole, and the ring where the duck splashes down
   const foamPaint = flatMaterial("bubble");
@@ -111,6 +115,7 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
     s.setStick(stick.x, stick.y);
     level.step(dt);
+    if (light?.show) light.show -= Math.min(dt, 0.05) / 0.6; // (the first frames can be slow: still fade, don't cut)
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
     const afloat = level.mode === "water", out = level.mode === "out", flying = level.mode === "air" || level.mode === "burst" || (out && level.z > FLOOR.gardenZ);
     const onLake = afloat && level.onFloor;
@@ -351,7 +356,12 @@ class KitchenHud {
     Object.assign(button.style, { marginTop: "12px", padding: "8px 22px", border: "none", borderRadius: "20px", background: "#F2C94C", color: "#5a4636", font: "700 16px system-ui, sans-serif", cursor: "pointer" });
     // (pointerdown, so the click doesn't also squeak)
     button.addEventListener("pointerdown", (e) => { e.stopPropagation(); again(); });
-    this.card.append(title, body, button);
+    const ride = document.createElement("button");
+    ride.id = "ride-again";
+    ride.textContent = "Ride the pipes again";
+    Object.assign(ride.style, { display: "block", margin: "10px auto 0", border: "none", background: "none", color: "#6b5546", textDecoration: "underline", font: "600 14px system-ui, sans-serif", cursor: "pointer" });
+    ride.addEventListener("pointerdown", (e) => { e.stopPropagation(); location.search = "?level=pipes"; });
+    this.card.append(title, body, button, ride);
     document.body.append(this.note, this.card);
   }
 

@@ -1,12 +1,12 @@
 /**
- * The pipes' flowing water maths (?level=pipes and ?level=hub): its tuning (FLOW), and the plain functions that
+ * The pipes' flowing water maths (?level=pipes): its tuning (FLOW), and the plain functions that
  * decide where the water goes and how it looks: the flow phase that moves the streaks, banking in bends and at joints,
- * white water and surge foam, the pool's drift, the shape of each pipe's water sheet and its lips, and the falls' arcs.
+ * white water and surge foam, and the shape of each pipe's water sheet and its lips.
  * No rendering here, so unit tests can check it; src/pipesWater.ts draws the water from it. Positions are Blender xy
  * unless named otherwise.
  */
 import * as THREE from "three";
-import { CHAMBER, OUTFALL, PIPES, radiusOf, type Pipe, type Surge } from "./pipes";
+import { PIPES, type Surge } from "./pipes";
 
 export const FLOW = {
   /** Points across a pipe's water sheet, how far up each wall it reaches (degrees from the bottom), and rows (units apart). */
@@ -43,15 +43,6 @@ export const FLOW = {
   /** Surge foam: how white a surge's front is per unit of height, and how far behind the front the foam trails (share of its length). */
   surgeFoam: 1.4,
   surgeTrail: 0.6,
-  /** Falls: rows down a fall, how far it falls before it's hidden in the pool, the lowest a mouth must be above the water to pour. */
-  fallRows: 18,
-  fallMinDrop: 0.35,
-  /** Pool drift: speed out of a fall (units/s), how far it spreads, and the drift towards the outfall's mouth. */
-  spreadSpeed: 0.9,
-  spreadReach: 5,
-  drainSpeed: 0.45,
-  /** Churn round a fall's landing: radius (units) per unit of the fall's width. */
-  churn: 0.5,
   /** Foam colour. */
   foam: "#F4FFFD",
   /** Live ripples: cell size (units; sets how fast ripples travel, about 0.045 x 60 x 0.7 = 1.9 units/s through the water). */
@@ -64,8 +55,7 @@ export const FLOW = {
   foamDrift: 0.6,
   /** How strongly the ripples' slopes catch the light, and the duck's foam trail threshold (as in the bath). */
   rippleLight: 9,
-  /** Soap foam: puffs in the chamber, and per unit of pipe (at most pipeFoamMax). Share of them that are bubbles. */
-  chamberFoam: 46,
+  /** Soap foam: puffs per unit of pipe (at most pipeFoamMax). Share of them that are bubbles. */
   pipeFoam: 1.1,
   pipeFoamMax: 50,
   bubbles: 0.4,
@@ -105,7 +95,7 @@ export function joinBanks(raw: number[], startTo?: number, endTo?: number, rowEv
   return out;
 }
 
-/** White water from speed alone (0..1): calm along the flat, frothing down the big drop. */
+/** White water from speed alone (0..1): calm along the flat, frothing where it races. */
 export function rapids(water: number): number {
   return THREE.MathUtils.smoothstep(water, FLOW.rapidsFrom, FLOW.rapidsFull);
 }
@@ -126,38 +116,10 @@ export function surgeFoam(surges: readonly Surge[], pipe: number, s: number, beh
   return f;
 }
 
-/** Where a fall lands on the chamber's water, how wide it is, and whether it is pouring now. */
-export interface FallSpot { x: number; y: number; width: number; on: boolean }
-
-/**
- * The pool's drift at (x, y) (units/s, Blender xy): out from each pouring fall, and towards the outfall's mouth
- * unless the sock plugs it.
- */
-export function poolFlow(x: number, y: number, falls: readonly FallSpot[], draining: boolean, out = new THREE.Vector2()): THREE.Vector2 {
-  out.set(0, 0);
-  for (const f of falls) {
-    if (!f.on) continue;
-    const dx = x - f.x, dy = y - f.y, d = Math.hypot(dx, dy);
-    if (d < 1e-3 || d > FLOW.spreadReach) continue;
-    const k = FLOW.spreadSpeed * (1 - d / FLOW.spreadReach) * Math.min(1, d / 0.8);
-    out.x += (dx / d) * k;
-    out.y += (dy / d) * k;
-  }
-  if (draining) {
-    const mx = CHAMBER.maxX + 0.5, my = OUTFALL.y;
-    const dx = mx - x, dy = my - y, d = Math.hypot(dx, dy);
-    // Gentle everywhere, quicker as it nears the mouth
-    const k = FLOW.drainSpeed * (0.5 + 1.5 * (1 - THREE.MathUtils.smoothstep(d, 1, 6)));
-    out.x += (dx / Math.max(d, 1e-3)) * k;
-    out.y += (dy / Math.max(d, 1e-3)) * k;
-  }
-  return out;
-}
-
 /** How far the water's surface lies from a pipe's centre line (units): its radius less the water's depth. */
-export function waterRadius(pipe: Pipe) { return radiusOf(pipe.spec) - PIPES.depth; }
+export const WATER_RADIUS = PIPES.radius - PIPES.depth;
 /** Half the width of a pipe's water sheet, measured round the wall (units). */
-export function sheetHalf(pipe: Pipe) { return waterRadius(pipe) * THREE.MathUtils.degToRad(FLOW.sheet); }
+export const SHEET_HALF = WATER_RADIUS * THREE.MathUtils.degToRad(FLOW.sheet);
 
 /** Columns across a pipe's water: the sheet and a lip each side. */
 export const SHEET_COLUMNS = FLOW.across + 2 * FLOW.lip;
@@ -206,21 +168,4 @@ export function surfaceRadius(angle: number, rad: number, wall: number) {
  */
 export function underWater(dist: number, angle: number, rad: number, wall: number) {
   return dist - surfaceRadius(angle, rad, wall);
-}
-
-/** Where water leaving a pipe's end goes: a fall's centre line (Blender xyz), from the water's surface at the mouth down to `toZ`. */
-export function fallPath(pipe: Pipe, toZ: number, rows = FLOW.fallRows): THREE.Vector3[] {
-  const end = pipe.samples[pipe.samples.length - 1];
-  const start = end.pos.clone().addScaledVector(end.up, -waterRadius(pipe));
-  const v = end.tangent.clone().multiplyScalar(end.water);
-  const g = PIPES.jumpGravity; // the duck's gravity, so water and duck arc alike
-  // Time to fall from the mouth to toZ: start.z + v.z t - g t²/2 = toZ
-  const drop = start.z - toZ;
-  const t = (v.z + Math.sqrt(v.z * v.z + 2 * g * Math.max(drop, 0))) / g;
-  const pts: THREE.Vector3[] = [];
-  for (let i = 0; i <= rows; i++) {
-    const u = (i / rows) * t;
-    pts.push(new THREE.Vector3(start.x + v.x * u, start.y + v.y * u, start.z + v.z * u - 0.5 * g * u * u));
-  }
-  return pts;
 }

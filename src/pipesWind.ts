@@ -1,7 +1,7 @@
 /**
  * The long pipe (level 2): after the U-bend the bath's waste pipe runs into a winding pipe that is made up
  * as the duck rides it, a piece at a time. It keeps turning left and right, rolling gently up and down, until
- * the duck has caught enough lost buttons; then it finds its way home to the chute that drops into the big drop.
+ * the duck has caught enough lost buttons; then it finds its way home to the chute that dives down to the spiral.
  *
  * The pipe runs on a flat grid of cells (WIND.cell units apart) above the rest of the level, north of the bath
  * pipe. It never runs into itself: cells of pieces still drawn are taken, and a turn is only made into open space
@@ -31,7 +31,7 @@ export const WIND = {
   maxI: 6,
   minJ: 0,
   maxJ: 7,
-  /** Its water speed on the level (units/s), and on the way home once the buttons are caught (a rush to the big drop). */
+  /** Its water speed on the level (units/s), and on the way home once the buttons are caught (a rush to the spiral). */
   flow: 2.6,
   homeFlow: 5,
   /** Each piece of the wander ends within this many open cells of the way out, if one of nearTries goes at making it does. */
@@ -87,11 +87,10 @@ export const GATE = { i: 1, j: 1 };
 /** Where a cell is (Blender xyz). */
 export function cellAt(c: Cell): V3 { return [WIND.originX + c.i * WIND.cell, WIND.originY + c.j * WIND.cell, c.z]; }
 
-/** The chute: from halfway out of the gate down to the top of the big drop (helixTop), heading east into it. */
-export function chutePoints(helixTop: V3): V3[] {
-  const [gx, gy] = cellAt({ ...GATE, z: 0 });
-  const z = WIND.z;
-  return [[gx, gy - WIND.cell / 2, z], [gx, gy - 5.5, z - 0.3], [gx + 0.4, gy - 7.8, z - 1], [gx + 1.7, gy - 9.4, z - 2.1], helixTop];
+/** The chute: from halfway out of the gate, heading south under the bath pipe, in a dive down to the bottom of the spiral. */
+export function chutePoints(spiralStart: V3): V3[] {
+  const [gx, gy] = cellAt({ ...GATE, z: 0 }), z = WIND.z, [x, y, bottom] = spiralStart;
+  return [[gx, gy - WIND.cell / 2, z], [gx, gy - 5.5, z - 0.4], [gx, gy - 8, z - 1.8], [x, y + 9, z - 5.2], [x, y + 5, bottom + 2.4], [x, y + 2.2, bottom + 0.15], spiralStart];
 }
 
 /** Where the long pipe starts: halfway between cell (0, -1), just under the bath pipe's end, and cell (0, 0). */
@@ -492,7 +491,6 @@ export class LongPipe {
    * it is made, so the next is always drawn, lit to match where they join), and forget old ones.
    */
   ahead(pipe: number) {
-    if (!this.route) return; // (the hub has no long pipe)
     const k = this.pieces.indexOf(pipe);
     if (k > this.reached) this.reached = k;
     while (!this.done && this.pieces.length < this.reached + 3) this.addPiece();
