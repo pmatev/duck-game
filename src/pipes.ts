@@ -184,9 +184,10 @@ export class PipesLevel {
    */
   behindFront(g: Surge, p: number, s: number) {
     if (g.pipe === p) return g.front - s;
-    const next = this.pipes[p].spec.next;
-    if (this.pipeIndex(next) !== g.pipe) return NaN;
-    return g.front + this.pipes[p].length - s;
+    if (this.pipeIndex(this.pipes[p].spec.next) === g.pipe) return g.front + this.pipes[p].length - s;
+    // (just ahead of it, in the pipe it is about to reach: its foam shows there a moment before it does)
+    if (this.pipeIndex(this.pipes[g.pipe].spec.next) === p) return g.front - this.pipes[g.pipe].length - s;
+    return NaN;
   }
 
   /** Start a surge at the top of a pipe (as when something upstairs empties). */
@@ -267,33 +268,29 @@ export class PipesLevel {
 
   private ridePipe(dt: number, input: { x: number; y: number }) {
     const P = PIPES;
-    let pipe = this.current;
-    // A surfed surge that has already crossed into the next pipe takes the duck with it
-    if (this.surfing && this.surfing.pipe !== this.pipe && this.surfing.pipe === this.pipeIndex(pipe.spec.next)) {
-      this.s -= pipe.length;
-      this.pipe = this.surfing.pipe;
-      pipe = this.current;
-    }
+    const pipe = this.current;
     const water = this.waterAt(this.pipe, this.s);
     // Surfing: carried at the surge's speed, seated just behind its front, until it runs out or the duck brakes
     // (a surge that has poured out of the pipe's end only has its tail left: it can't be ridden)
     if (this.surfing && (!this.surges.includes(this.surfing) || this.surfing.out || input.y < -0.5)) this.surfing = null;
-    if (this.surfing && this.surfing.pipe !== this.pipe) this.surfing = null;
+    // (its front runs on into the next pipe a moment before the duck does: `front` is how far that is along the duck's own)
+    let front = this.surfing ? this.s + this.behindFront(this.surfing, this.pipe, this.s) : NaN;
+    if (this.surfing && !(front >= this.s - 1)) this.surfing = null;
     if (!this.surfing) {
       for (const g of this.surges) {
         if (g.pipe !== this.pipe || g.out || g.height < 0.3) continue;
         const behind = g.front - this.s;
         if (behind < 0 || behind > P.surgeFace) continue;
         // Caught: paddling with it, or swept up while waiting at the U-bend
-        if (input.y > 0.3 || this.waiting) { this.surfing = g; this.squeakNow(); }
+        if (input.y > 0.3 || this.waiting) { this.surfing = g; front = g.front; this.squeakNow(); }
       }
     }
     this.waiting = false;
     if (this.surfing) {
       this.v = this.surfing.speed;
       // Eases onto its seat just behind the front, never falling far behind it
-      this.s += (this.surfing.front - P.surfSeat - this.s) * (1 - Math.exp(-6 * dt));
-      this.s = Math.max(this.s, this.surfing.front - P.surfSeat - 0.3);
+      this.s += (front - P.surfSeat - this.s) * (1 - Math.exp(-6 * dt));
+      this.s = Math.max(this.s, front - P.surfSeat - 0.3);
     } else {
       // The water carries the duck; paddling adds or takes a little
       this.v += (water - this.v) * (1 - Math.exp(-P.carry * dt));
@@ -316,7 +313,7 @@ export class PipesLevel {
       this.waiting = true;
     }
     this.s += ds;
-    if (this.surfing) this.s = Math.min(this.s, this.surfing.front);
+    if (this.surfing) this.s = Math.min(this.s, front);
     if (trap !== undefined && this.s > trap + 0.5) this.passedUBend = true;
     if (this.s >= pipe.length) this.leavePipe();
   }

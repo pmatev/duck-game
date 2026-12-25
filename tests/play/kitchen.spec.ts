@@ -65,11 +65,11 @@ test("kitchen: plug it, turn the tap on, and the flood carries the duck down the
   expect(await todo(game)).not.toContain("sink");
 });
 
-test("kitchen: surfing into the dog flap leads out into the garden level", async ({ game }) => {
+test("kitchen: paddling into the dog flap leads out into the garden level", async ({ game }) => {
   await flood(game, 38, -3, 14);
   expect((await paddleTo(game, 60, -3, 40, (s) => s.mode === "out")).mode).toBe("out");
   await game.seconds(1);
-  expect(await todo(game)).toContain("☑ Surf out through the dog flap");
+  expect(await todo(game)).toContain("☑ Go out through the dog flap");
   const garden = game.page.waitForURL(/level=garden/);
   await game.seconds(2.5).catch(() => {}); // (the page may leave before the last step answers)
   await garden;
@@ -202,6 +202,14 @@ test.describe("kitchen showcase", () => {
     await flood(game, 35.5, -3, 13.5);
     expect((await paddleTo(game, 60, -3, 16, (s) => s.mode === "out", true)).mode).toBe("out");
     await game.seconds(2.9);
+  });
+
+  test("paddle across the floor and straight out through the dog flap", async ({ game }) => {
+    test.skip(!game.recording, "only for the clips");
+    await flood(game, 47, -4, 13);
+    await kitchen(game, "turnTap");
+    expect((await paddleTo(game, 60, -3, 16, (s) => s.mode === "out", true)).mode).toBe("out");
+    await game.seconds(1.5);
   });
 
   test("get flung by the scales, then sledge off the shelf on the tray", async ({ game }) => {
