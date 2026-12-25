@@ -65,18 +65,15 @@ test("kitchen: plug it, turn the tap on, and the flood carries the duck down the
   expect(await todo(game)).not.toContain("sink");
 });
 
-test("kitchen: surfing into the dog flap ends in the garden, with Play again", async ({ game }) => {
+test("kitchen: surfing into the dog flap leads out into the garden level", async ({ game }) => {
   await flood(game, 38, -3, 14);
   expect((await paddleTo(game, 60, -3, 40, (s) => s.mode === "out")).mode).toBe("out");
-  await game.seconds(3.5);
+  await game.seconds(1);
   expect(await todo(game)).toContain("☑ Surf out through the dog flap");
-  await expect(game.page.locator("#finale")).toBeVisible();
-  await game.page.locator("#play-again").click();
-  await game.step(1);
-  const s = await state(game);
-  expect(s.mode).toBe("burst");
-  expect(s.x).toBeLessThan(0);
-  await expect(game.page.locator("#finale")).toBeHidden();
+  const garden = game.page.waitForURL(/level=garden/);
+  await game.seconds(2.5).catch(() => {}); // (the page may leave before the last step answers)
+  await garden;
+  expect(game.page.url()).toContain("test"); // keeps the rest of the address
 });
 
 test("kitchen: up on the stick stays up on screen once the camera has swung round for the floor", async ({ game }) => {
@@ -144,7 +141,7 @@ test.describe("kitchen showcase", () => {
     test.skip(!game.recording, "only for the clips");
     await flood(game, 35.5, -3, 13.5);
     expect((await paddleTo(game, 60, -3, 16, (s) => s.mode === "out", true)).mode).toBe("out");
-    await game.seconds(3);
+    await game.seconds(2.9);
   });
 
   test("the sink spills and the duck surfs the flood down the counter", async ({ game }) => {
