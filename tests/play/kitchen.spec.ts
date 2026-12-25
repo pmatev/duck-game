@@ -184,7 +184,7 @@ test.describe("kitchen showcase", () => {
 
   test("hop about the dry floor and up onto Biscuit's bed for the magnet", async ({ game }) => {
     test.skip(!game.recording, "only for the clips");
-    await kitchen(game, "place", 55, -9.2, 180);
+    await kitchen(game, "place", 54, -11, 180);
     await game.seconds(4, false); // (the camera swings round to the floor)
     // Waddle, hop on the move, then hop with the keys let go: it flies and glides on
     const left = await kitchenKeys(game, -1, 0);
