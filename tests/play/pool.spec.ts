@@ -176,13 +176,17 @@ test.describe("pool showcase", () => {
     await game.play([{ hold: ["ArrowUp", "ArrowRight"], seconds: 3.5 }]);
   });
 
-  test("down one, up another", async ({ game }) => {
+  test("down the blue plughole and off the diving board", async ({ game }) => {
     test.skip(!game.recording, "only for the clips");
     await place(game, BLUE.x - 5, BLUE.y + 3, -30);
     await game.play([{ hold: ["ArrowRight", "ArrowDown"], seconds: 1.2 }]);
     await goTo(game, "board", true);
     await game.seconds(0.8);
     for (const seconds of [1.1, 1.3, 2.6]) { await game.page.keyboard.press("Space"); await game.seconds(seconds); }
+  });
+
+  test("the baby pool and the sleepy lilo", async ({ game }) => {
+    test.skip(!game.recording, "only for the clips");
     await place(game, BLUE.x - 3, BLUE.y + 1);
     await game.play([{ hold: ["ArrowRight"], seconds: 0.6 }]);
     await goTo(game, "baby", true);
