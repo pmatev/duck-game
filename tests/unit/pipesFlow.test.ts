@@ -1,14 +1,16 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { PIPES, PipesLevel, type Surge } from "../../src/pipes";
-import { FLOW, SHEET_COLUMNS, bankAngle, joinBanks, flowPhase, rapids, sheetColumn, surgeFoam, underWater } from "../../src/pipesFlow";
+import { FLOW, SHEET_COLUMNS, bankAngle, flowPhase, rapids, sheetColumn, surgeFoam, underWater } from "../../src/pipesFlow";
 
 describe("pipes water: flow", () => {
   it("streaks move at the water's own speed: the flow phase builds slower where the water is fast", () => {
-    const phase = flowPhase([2, 2, 2, 6, 6, 6], 0.4);
+    const phase = flowPhase([2, 2, 2, 6, 6, 6], [0, 0.4, 0.8, 1.2, 1.6, 1.7]);
     for (let i = 1; i < phase.length; i++) expect(phase[i]).toBeGreaterThan(phase[i - 1]);
     expect(phase[2] - phase[1]).toBeCloseTo(0.4 / 2);
-    expect(phase[5] - phase[4]).toBeCloseTo(0.4 / 6);
+    expect(phase[4] - phase[3]).toBeCloseTo(0.4 / 6);
+    // A pipe's last row is closer than the rest: the streaks aren't squashed there
+    expect(phase[5] - phase[4]).toBeCloseTo(0.1 / 6);
   });
 
   it("the water banks up the outside of a bend, to where a drifting duck settles", () => {
@@ -20,18 +22,6 @@ describe("pipes water: flow", () => {
     const bend = 0.1, v = 3;
     expect(THREE.MathUtils.degToRad(-bankAngle(bend, v))).toBeCloseTo(Math.atan(v * v * bend / PIPES.wallGravity));
     expect(Math.abs(bankAngle(1, 7))).toBeLessThanOrEqual(FLOW.bankMax);
-  });
-
-  it("where two pipes join, both bank to the same angle and ease into it, so the water doesn't step", () => {
-    const flat = new Array(20).fill(0), banked = new Array(20).fill(0.4);
-    const a = joinBanks(flat, undefined, 0.2), b = joinBanks(banked, 0.2, undefined);
-    expect(a[19]).toBeCloseTo(0.2);
-    expect(b[0]).toBeCloseTo(0.2);
-    // Eased: no row turns much more than its neighbours
-    for (const banks of [a, b]) for (let r = 1; r < 20; r++) expect(Math.abs(banks[r] - banks[r - 1])).toBeLessThan(0.06);
-    // Away from the joint each keeps its own banking
-    expect(a[0]).toBeCloseTo(0);
-    expect(b[19]).toBeCloseTo(0.4);
   });
 
   it("the spiral banks and froths more than the flat waste pipe", () => {
@@ -53,6 +43,17 @@ describe("pipes water: flow", () => {
     expect(surgeFoam([g], 0, 9.85)).toBe(0);
     // A small surge froths less than a big one
     expect(surgeFoam([{ ...g, height: 0.3 }], 1, 9.85)).toBeLessThan(cap);
+  });
+
+  it("a surge crossing a joint is the same height and as white on both sides of it, all the way across", () => {
+    const l = new PipesLevel({ need: 0 }), into = l.pipeIndex(l.pipes[0].spec.next), len = l.pipes[0].length;
+    const foamAt = (p: number, s: number) => surgeFoam(l.surges, p, s, (g) => l.behindFront(g, p, s));
+    l.surge("bath", 1, len - 0.5);
+    for (let i = 0; i < 90; i++) {
+      expect(l.levelAt(0, len), `step ${i}`).toBeCloseTo(l.levelAt(into, 0), 6);
+      expect(foamAt(0, len), `step ${i}`).toBeCloseTo(foamAt(into, 0), 6);
+      l.step(1 / 60);
+    }
   });
 });
 

@@ -142,6 +142,17 @@ export class Foam {
     for (const p of this.puffs) this.keepInside(p);
   }
 
+  /** A new puff (or cluster of bubbles, in mixed foam) within `spread` of (x, y), swelling up from nothing. */
+  spawn(x: number, y: number, spread: number) {
+    const r = this.rand, a = r() * Math.PI * 2, d = Math.sqrt(r()) * spread;
+    const bubbly = r() < (this.options.bubbles ?? 0);
+    const size = bubbly ? FOAM.bubbleSize * (0.7 + 0.6 * r()) : FOAM.minR + (FOAM.maxR * 0.7 - FOAM.minR) * r() * r();
+    const p = this.add(x + Math.cos(a) * d, y + Math.sin(a) * d, size, 0, 0);
+    p.bubbly = bubbly;
+    p.shown = 0.01;
+    this.keepInside(p);
+  }
+
   private add(x: number, y: number, r: number, vx: number, vy: number): Puff {
     const p: Puff = { id: this.nextId++, x, y, vx, vy, r, shown: r, squish: 0, cooldown: 0, seed: this.rand(), bubbly: false };
     this.puffs.push(p);
