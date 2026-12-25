@@ -251,13 +251,13 @@ export class KitchenLevel {
     this.takeOff();
   }
 
-  /** Into the air. `stood`: it slipped off whatever it stood on, rather than hopping, so for a moment it still can. */
-  private takeOff(stood = false) {
+  /** Into the air. `slippedOff`: what it slid off, rather than hopping, so for a moment it still can. */
+  private takeOff(slippedOff?: "bed" | "step") {
     this.setMode("air");
     this.spinning = 0;
     this.hopWanted = 0;
-    this.sinceStood = stood ? 0 : Infinity;
-    this.stoodOnBed = false;
+    this.sinceStood = slippedOff ? 0 : Infinity;
+    this.stoodOnBed = slippedOff === "bed";
   }
 
   private onBed() { return this.onFloor && this.floor.onBed(this.sim.pos.x, this.sim.pos.y); }
@@ -489,7 +489,7 @@ export class KitchenLevel {
 
   /** On the ground with no water to float on: skids on the wet, waddles on the dry. */
   private slide(dt: number) {
-    const s = this.sim, k = KITCHEN, wet = this.wetAt(s.pos.x, s.pos.y);
+    const s = this.sim, k = KITCHEN, wet = this.wetAt(s.pos.x, s.pos.y), wasOnBed = this.onBed();
     const { wish, strength } = s.wishedDirection();
     const before = s.heading;
     if (wish.lengthSq() > 0) {
@@ -504,7 +504,7 @@ export class KitchenLevel {
     if (this.overEdge()) return;
     const ground = this.groundAt(s.pos.x, s.pos.y), w = this.waterAt(s.pos.x, s.pos.y);
     if (w !== null && this.z <= w + 0.02) this.splashDown(0.2);
-    else if (ground < this.z - 0.02) { this.vz = 0; this.takeOff(true); } // slid off a step
+    else if (ground < this.z - 0.02) { this.vz = 0; this.takeOff(wasOnBed ? "bed" : "step"); } // slid off a step
   }
 
   /** Turn the beak towards `wish`, out of the water. */

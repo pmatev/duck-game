@@ -358,7 +358,7 @@ describe("kitchen: hopping about", () => {
   it("can still hop just after slipping off an edge, but only once and not much later", () => {
     const k = slipOff(0.1);
     expect(k.hops).toBe(1);
-    expect(k.vz).toBeGreaterThan(5);
+    expect(k.vz).toBe(KITCHEN.bedHop); // as high as from the bed itself
     k.step(DT);
     k.squeak();
     expect(k.hops).toBe(1);
