@@ -32,7 +32,7 @@ export class GardenHud {
     const title = document.createElement("div"), body = document.createElement("div");
     title.textContent = "All the ducklings are home!";
     title.style.font = "700 22px/1.4 system-ui, sans-serif";
-    body.textContent = "From the bath, down the pipes, through the kitchen and all the way to the pond.";
+    body.textContent = "From the bath, down the pipes, through the kitchen and all the way to the pond. And over the hedge there is a water slide...";
     const button = (id: string, text: string, style: Partial<CSSStyleDeclaration>, press: () => void) => {
       const el = document.createElement("button");
       el.id = id;
@@ -43,7 +43,8 @@ export class GardenHud {
       return el;
     };
     this.card.append(title, body,
-      button("play-again", "Ride the garden again", { marginTop: "12px", padding: "8px 22px", borderRadius: "20px", background: "#F2C94C", color: "#5a4636", font: "700 16px system-ui, sans-serif" }, again),
+      button("to-the-slide", "On to the water slide!", { marginTop: "12px", padding: "8px 22px", borderRadius: "20px", background: "#F2C94C", color: "#5a4636", font: "700 16px system-ui, sans-serif" }, () => { location.search = "?level=slide"; }),
+      button("play-again", "Ride the garden again", { display: "block", margin: "10px auto 0", background: "none", color: "#6b5546", textDecoration: "underline", font: "600 14px system-ui, sans-serif" }, again),
       button("from-the-bath", "Start again from the bath", { display: "block", margin: "10px auto 0", background: "none", color: "#6b5546", textDecoration: "underline", font: "600 14px system-ui, sans-serif" }, () => { location.search = ""; }));
     document.body.append(this.note, this.counter, this.card);
   }

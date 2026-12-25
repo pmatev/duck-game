@@ -12,6 +12,7 @@
  *   index.html?level=pipes   level 2: ride the pipes from the plughole, down the long pipe and up the spiral to the kitchen sink (src/pipes.ts)
  *   index.html?level=kitchen the kitchen, rough version: burst up into the sink, flood the counter and the floor (src/kitchen.ts)
  *   index.html?level=garden  level 4, rough version: ride the stream down the garden to the pond, gathering ducklings (src/garden.ts)
+ *   index.html?level=slide   level 5, rough version: the water slide in the park, with loops, jumps and a pool (src/slide.ts)
  */
 import * as THREE from "three";
 import { Duck, loadDuckModel } from "./duck";
@@ -34,11 +35,12 @@ import { TapView } from "./tapView";
 import { setupPipes, type PipesHooks } from "./pipesView";
 import { setupKitchen, type KitchenHooks } from "./kitchenView";
 import { setupGarden, type GardenHooks } from "./gardenView";
+import { setupSlide, type SlideHooks } from "./slideView";
 import { WHIRL, Whirlpool } from "./whirlpool";
 import { WhirlView } from "./whirlView";
 
 const params = new URLSearchParams(location.search);
-const view = params.get("view") ?? (["pipes", "kitchen", "garden"].find((level) => level === params.get("level")) ?? "bath");
+const view = params.get("view") ?? (["pipes", "kitchen", "garden", "slide"].find((level) => level === params.get("level")) ?? "bath");
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: params.has("shot") });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -91,6 +93,7 @@ let tap: Tap | undefined;
 let pipes: PipesHooks | undefined;
 let kitchen: KitchenHooks | undefined;
 let garden: GardenHooks | undefined;
+let slide: SlideHooks | undefined;
 let whirl: Whirlpool | undefined;
 
 if (view === "poses") {
@@ -116,6 +119,11 @@ if (view === "poses") {
   garden = g.hooks;
   update = g.update;
   camera = g.camera;
+} else if (view === "slide") {
+  const w = setupSlide(scene, b, params);
+  slide = w.hooks;
+  update = w.update;
+  camera = w.camera;
 } else {
   camera = setupBath();
 }
@@ -455,7 +463,7 @@ function resize() {
   const aspect = innerWidth / innerHeight;
   if (camera instanceof THREE.PerspectiveCamera) {
     camera.aspect = aspect;
-    if (!pipes) camera.fov = blenderFov(38, aspect);
+    if (!pipes && !slide) camera.fov = blenderFov(38, aspect);
     camera.updateProjectionMatrix();
   } else if (camera instanceof THREE.OrthographicCamera) {
     camera.top = camera.right / aspect;
@@ -503,6 +511,7 @@ if (params.has("test")) {
       if (pipes) return { ...pipes.level.state(), frame };
       if (kitchen) return { ...kitchen.level.state(), frame };
       if (garden) return { ...garden.level.state(), frame };
+      if (slide) return { ...slide.level.state(), frame };
       if (!sim) return { frame };
       return {
         ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0,
@@ -613,6 +622,21 @@ if (params.has("test")) {
         const g = garden.level, p = g.course.toWorld(g.s + 4, d), f = g.sim.forward, dx = p.x - g.sim.pos.x, dy = p.y - g.sim.pos.y, l = Math.hypot(dx, dy);
         const x = (dx * f.y - dy * f.x) / l, y = (dx * f.x + dy * f.y) / l;
         return [...(x > 0.2 ? ["ArrowRight"] : x < -0.2 ? ["ArrowLeft"] : []), ...(y > 0.38 ? ["ArrowUp"] : y < -0.38 ? ["ArrowDown"] : [])];
+      },
+    },
+    /** The water slide (?level=slide): put the duck somewhere on it, where its named pieces are, and a steer for the next thing to catch. */
+    slide: {
+      place(s: number, a = 0) { slide?.level.place(s, a); update(0); return game.step(0); },
+      where(name: string) { return slide?.level.course.at[name] ?? null; },
+      /** The keys a player after every bubble and ring would hold now, and whether they'd press Space. */
+      play() {
+        if (!slide) return { hold: [], press: false };
+        const g = slide.level, next = [...g.things.bubbles, ...g.things.rings].filter((o) => o.s > g.s + 1).sort((p, q) => p.s - q.s)[0];
+        const x = next ? 4 * (next.a - g.a) - 1.4 * g.av : 0, noodle = g.things.noodles.some((o) => o.s > g.s && o.s < g.s + 0.3 * g.v);
+        return {
+          hold: x > 0.5 ? ["ArrowRight"] : x < -0.5 ? ["ArrowLeft"] : [],
+          press: (g.afloat && noodle) || (g.kind === "gap" && g.flipping < 0) || (g.kind === "pool" && g.vh < 0 && g.h < 1),
+        };
       },
     },
     bounds: TUB_WATER,

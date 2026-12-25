@@ -1,0 +1,276 @@
+/**
+ * Drawing the water slide, rough version (?level=slide): the duck, what it pops and flies through, the camera and the
+ * controls. The rules live in src/slide.ts, the course in src/slideCourse.ts and the scenery in src/slideScene.ts.
+ */
+import * as THREE from "three";
+import { Duck } from "./duck";
+import { tinted } from "./gardenView";
+import { Bits } from "./gardenWater";
+import { GamepadInput, TouchStick } from "./input";
+import { SLIDE, SlideLevel } from "./slide";
+import { FLUME, POOL, type Spot } from "./slideCourse";
+import { SlideHud } from "./slideHud";
+import { buildSlide } from "./slideScene";
+import { celMaterial, flatMaterial, makeSun, sunDirection } from "./style";
+
+type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
+
+/** Camera, in units: riding the slide behind the duck, looking down it; the picture widens with speed. */
+const CAMERA = {
+  back: 5.3, stretch: 0.035, up: 0.9, ahead: 7, watch: 0.45,
+  /** Round a loop it looks more at the duck, which would otherwise drop out of the bottom of the picture. */
+  loopWatch: 0.85,
+  /** On the pool: further back and higher. */
+  pool: { back: 12, up: 4.5 },
+  /** Seconds it takes to follow: its height and tilt, where it looks, and its distance. */
+  upEase: 0.16, lookEase: 0.1, backEase: 0.5,
+  /** The lens (degrees) when slow and at full speed, and the speeds for those. */
+  slow: 62, fast: 82, from: 15, to: 36,
+};
+const SINK = 0.08;
+
+export interface SlideHooks { level: SlideLevel }
+
+/** Bright wedges round and round, for beach balls and rubber rings. `along`: which way the stripes go. */
+function striped(colours: string[], along: "x" | "y", count: number) {
+  return new THREE.ShaderMaterial({
+    name: "slide-striped",
+    uniforms: { uC: { value: colours.map((c) => new THREE.Color(c)) } },
+    vertexShader: "varying vec2 vUv; varying vec3 vN; void main() { vUv = uv; vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: `uniform vec3 uC[${colours.length}]; varying vec2 vUv; varying vec3 vN;
+      void main() {
+        int i = int(mod(floor(vUv.${along} * ${count.toFixed(1)}), ${colours.length.toFixed(1)}));
+        vec3 c = uC[0]; ${colours.map((_, i) => `if (i == ${i}) c = uC[${i}];`).join(" ")}
+        vec3 n = normalize(vN), l = normalize(vec3(-0.55, 0.65, 0.55));
+        c = mix(c * vec3(0.8, 0.74, 0.9), c, smoothstep(0.1, 0.14, dot(n, l)));
+        c = mix(c, vec3(1.0), 0.6 * smoothstep(0.975, 0.98, dot(n, normalize(l + vec3(0.0, 0.0, 1.0)))));
+        gl_FragColor = vec4(c, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchParams): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: SlideHooks } {
+  const zoom = Number(params.get("zoom")) || 1, level = new SlideLevel(), c = level.course, v3 = (p: THREE.Vector3) => b(p.x, p.y, p.z);
+  scene.fog = null;
+  const sun = makeSun(30, new THREE.Vector3(), 60);
+  sun.shadow.normalBias = 0.14; // (the flume curves away from the sun, which speckles it otherwise)
+  scene.add(sun, sun.target);
+  const park = buildSlide(scene, b, level);
+  const duck = new Duck(0.5);
+  scene.add(duck.object);
+
+  // The family, watching from rubber rings in the pool
+  const floatMat = [striped(["#E8796B", "#FFF8EC"], "x", 12), striped(["#6FA8DC", "#FFF8EC"], "x", 12), striped(["#F2C14E", "#FFF8EC"], "x", 12)];
+  const watchers = ([[8, 17, 0.85, "hen"], [30, -17.5, 0.5, "duckling"], [42, 17.5, 0.5, "duckling"], [54, -17, 0.5, "duckling"], [22, 18.5, 0.5, "duckling"]] as const).map(([x, y, size, key], i) => {
+    const d = tinted(size * 1.6, key), g = new THREE.Group(), ring = new THREE.Mesh(new THREE.TorusGeometry(2.4 * size + 0.5, 0.85 * size + 0.1, 14, 40).rotateX(Math.PI / 2), floatMat[i % 3]);
+    ring.castShadow = true;
+    g.add(ring, d.object);
+    g.position.copy(park.inPool(x, y, POOL.z + 0.3));
+    scene.add(g);
+    return { d, g, y: g.position.y };
+  });
+
+  /** Turn something to face along the slide at a spot, and put it there. */
+  const basis = new THREE.Matrix4();
+  const stand = (o: THREE.Object3D, at: Spot) => {
+    const f = c.frame(at.s);
+    o.quaternion.setFromRotationMatrix(basis.makeBasis(v3(f.right), v3(f.up), v3(f.along).negate()));
+    o.position.copy(v3(c.place(at)));
+    return o;
+  };
+  const { things } = level;
+  const bubbleMat = new THREE.ShaderMaterial({
+    name: "slide-bubble", transparent: true, depthWrite: false,
+    vertexShader: "varying vec3 vN, vE; void main() { vec4 p = modelViewMatrix * instanceMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * mat3(instanceMatrix) * normal); vE = normalize(-p.xyz); gl_Position = projectionMatrix * p; }",
+    fragmentShader: `varying vec3 vN, vE; void main() {
+      vec3 n = normalize(vN); float rim = 1.0 - max(0.0, dot(n, normalize(vE)));
+      vec3 c = mix(vec3(0.72, 0.92, 1.0), mix(vec3(1.0, 0.72, 0.9), vec3(0.75, 0.8, 1.0), 0.5 + 0.5 * n.x), smoothstep(0.3, 0.9, rim));
+      float glint = smoothstep(0.93, 0.95, dot(n, normalize(vec3(-0.5, 0.6, 0.65))));
+      gl_FragColor = vec4(mix(c, vec3(1.0), glint), max(glint, 0.28 + 0.65 * smoothstep(0.45, 0.8, rim)));
+      #include <colorspace_fragment>
+    }`,
+  });
+  const bubbles = new THREE.InstancedMesh(new THREE.SphereGeometry(0.42, 20, 14), bubbleMat, things.bubbles.length);
+  bubbles.frustumCulled = false;
+  scene.add(bubbles);
+  const bubbleAt = things.bubbles.map((o) => v3(c.place(o)));
+  const ringMat = striped(["#E8556B", "#FFF8EC"], "x", 14);
+  const rings = things.rings.map((o) => {
+    const m = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.36, 16, 56), ringMat);
+    m.castShadow = true;
+    scene.add(stand(m, o));
+    return { m, since: -1 };
+  });
+  const ballMat = striped(["#E8796B", "#FFF8EC", "#6FA8DC", "#FFF8EC", "#F2C14E", "#FFF8EC"], "x", 6);
+  const balls = things.balls.map((o) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.75, 36, 20), ballMat); m.castShadow = true; scene.add(stand(m, o)); return m; });
+  const noodleMat = [celMaterial("pipShirt"), celMaterial("hotTap"), celMaterial("leaf")];
+  things.noodles.forEach((o, i) => {
+    const g = new THREE.Group(), r = FLUME.radius - FLUME.depth - 0.05, arc = 2.3;
+    const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.3, 12, 32, arc).rotateZ(-Math.PI / 2 - arc / 2), noodleMat[i % 3]);
+    m.castShadow = true;
+    for (const e of [-1, 1]) { const cap = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10), noodleMat[i % 3]); cap.position.set(r * Math.sin((e * arc) / 2), -r * Math.cos(arc / 2), 0); g.add(cap); }
+    g.add(m);
+    stand(g, o);
+    g.position.copy(v3(c.frame(o.s).pos));
+    scene.add(g);
+  });
+
+  const drops = new Bits(scene, b, new THREE.IcosahedronGeometry(1, 1), flatMaterial("bubble"), 360, SLIDE.gravity, (k) => 1 - 0.7 * k);
+  let seed = 3;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  /** Drops flying up round a spot, carried along at `v`. */
+  const burst = (p: THREE.Vector3, up: THREE.Vector3, v: THREE.Vector3, count: number, hard: number, size = 0.12) => {
+    for (let i = 0; i < count; i++) {
+      const q = new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize().multiplyScalar(5 * hard).addScaledVector(up, (3 + 6 * rnd()) * hard).add(v);
+      drops.add(p.x, p.y, p.z, q.x, q.y, q.z, size * (0.6 + 0.9 * rnd()), 0.5 + 0.4 * rnd());
+    }
+  };
+
+  // Streaks of wind when it's fast
+  const STREAKS = 44, wind = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 0.035, 1), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.55, depthWrite: false }), STREAKS);
+  wind.frustumCulled = false;
+  scene.add(wind);
+  const streaks = Array.from({ length: STREAKS }, () => ({ s: -99, turn: 0, out: 0 }));
+
+  const cam = new THREE.PerspectiveCamera(CAMERA.slow, innerWidth / innerHeight, 0.1, 2200);
+  const eye = { up: new THREE.Vector3(0, 0, 1), look: new THREE.Vector3(), back: CAMERA.back, pool: 0, shake: 0, lens: CAMERA.slow };
+  let drawnS = level.s;
+  const placeCamera = (dt: number) => {
+    const k = CAMERA, jump = dt <= 0 || Math.abs(level.s - drawnS) > 8, ease = (secs: number) => (jump ? 1 : 1 - Math.exp(-dt / secs)), { lerp } = THREE.MathUtils;
+    drawnS = level.s;
+    eye.pool += ((level.kind === "pool" ? 1 : 0) - eye.pool) * ease(0.7);
+    eye.back += (lerp(k.back + k.stretch * level.v, k.pool.back, eye.pool) * zoom - eye.back) * ease(k.backEase);
+    const at = c.frame(level.s - eye.back), me = c.place(level), ahead = c.frame(level.s + k.ahead);
+    const here = c.frame(level.s), looping = THREE.MathUtils.smoothstep(here.curve.dot(here.up), 0.04, 0.1);
+    eye.up.lerp(at.up, ease(k.upEase)).normalize();
+    const pos = at.pos.clone().addScaledVector(eye.up, lerp(k.up, k.pool.up, eye.pool) * zoom);
+    const look = ahead.pos.clone().addScaledVector(ahead.up, -1).lerp(me, lerp(lerp(k.watch, k.loopWatch, looping), 0.75, eye.pool));
+    // (follow where it looks as an offset from the duck, so speed never drags it behind)
+    look.sub(me);
+    eye.look.lerp(look, ease(k.lookEase));
+    eye.shake *= Math.exp(-7 * dt);
+    pos.addScaledVector(eye.up, 0.35 * eye.shake * Math.sin(level.t * 55));
+    cam.position.copy(v3(pos));
+    cam.up.copy(v3(eye.up));
+    cam.lookAt(v3(eye.look.clone().add(me)));
+    const fast = THREE.MathUtils.smoothstep(level.v, k.from, k.to);
+    eye.lens += (lerp(k.slow, k.fast, fast) - eye.lens) * ease(0.35);
+    if (Math.abs(cam.fov - eye.lens) > 0.01) { cam.fov = eye.lens; cam.updateProjectionMatrix(); }
+    // The sun's shadows go along with the duck, in whole steps so their edges don't crawl
+    sun.target.position.copy(b(Math.round(me.x / 2) * 2, Math.round(me.y / 2) * 2, Math.round(me.z / 2) * 2));
+    sun.position.copy(sun.target.position).addScaledVector(sunDirection(), 60);
+  };
+
+  const restart = () => { level.restart(); drops.clear(); park.clear(); for (const r of rings) r.since = -1; placeCamera(0); };
+  const hud = new SlideHud(level, restart);
+  addEventListener("keydown", (e) => { if (e.code === "KeyR" || (level.finished && e.code === "Enter")) restart(); else level.keyDown(e.code, e.repeat); });
+  addEventListener("keyup", (e) => level.keyUp(e.code));
+  const touch = new TouchStick(document.body, () => level.press());
+  const pad = new GamepadInput(() => (level.finished ? restart() : level.press()));
+  addEventListener("blur", () => { level.releaseAll(); touch.release(); });
+  addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") level.press(); });
+  const hint = document.getElementById("hint");
+  if (hint) {
+    Object.assign(hint.style, { background: "rgba(255,248,236,0.88)", color: "#6b5546", padding: "5px 11px", borderRadius: "8px", fontSize: "13px" });
+    hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to steer · Tap to hop, and again in the air to flip" : "Arrow keys or WASD to steer · Space to hop, and again in the air to flip · R to start again";
+  }
+
+  const spin = new THREE.Quaternion(), m4 = new THREE.Matrix4(), one = new THREE.Vector3(), popped = new Set<number>();
+  let lean = 0, sway = 0, spray = 0;
+  const update = (dt: number) => {
+    pad.poll();
+    const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
+    level.setStick(stick.x, stick.y);
+    level.step(dt);
+    const t = level.t, me = c.place(level), f = c.frame(level.s), flying = !level.afloat, sq = level.squeak > 0 ? Math.sin(level.squeak * Math.PI) : 0;
+    const wobble = level.wobble * Math.sin((1 - level.wobble) * Math.PI * 4), resting = level.rest >= 0;
+    // Up for the duck: straight out from the wall it's on (or just up, over the pool)
+    const round = level.kind === "pool" ? 0 : level.a, up = f.up.clone().multiplyScalar(Math.cos(round)).addScaledVector(f.right, -Math.sin(round)), fwd = f.along.clone();
+    sway += (THREE.MathUtils.clamp(level.av * 0.35, -0.5, 0.5) - sway) * (1 - Math.exp(-dt / 0.08));
+    lean += ((flying ? THREE.MathUtils.clamp(-level.vh * 2.4, -24, 24) : Math.min(8, level.extra)) - lean) * (1 - Math.exp(-dt / 0.08));
+    duck.setPose({
+      squash: 1 - 0.16 * sq * (flying ? -0.7 : 1) - 0.22 * wobble + 0.03 * Math.sin(t * 2.1),
+      beak_open: 26 * sq + (flying && !resting ? 16 : 0),
+      eyes: level.wobble > 0.4 || (flying && level.kind === "gap" && sq < 0.1) ? "wide" : level.v > 24 || sq > 0.3 || resting ? "happy" : "open",
+      head_pitch: -8 * sq + 3 * Math.sin(t * 1.3), tail_lift: 12 * sq + 6 * Math.sin(t * 15), lean,
+      wing_flap: flying ? 50 + 25 * Math.sin(t * 28) : level.extra > 3 ? 30 + 12 * Math.sin(t * 22) : 22 * sq,
+    });
+    // (x forward, y up, z to its right)
+    m4.makeBasis(v3(fwd), v3(up), v3(new THREE.Vector3().crossVectors(fwd, up)));
+    duck.object.quaternion.setFromRotationMatrix(m4);
+    duck.object.quaternion.multiply(spin.setFromAxisAngle(one.set(0, 1, 0), -sway));
+    duck.object.position.copy(v3(me.clone().addScaledVector(up, flying ? 0 : -SINK)));
+    if (level.flipping >= 0) {
+      const k = level.flipping, turn = 2 * Math.PI * k * k * (3 - 2 * k), middle = one.set(0, 0.55, 0).clone();
+      const axis = level.flipSide ? new THREE.Vector3(level.flipSide, 0, 0) : new THREE.Vector3(0, 0, -1);
+      spin.setFromAxisAngle(axis, turn);
+      const moved = middle.clone().sub(middle.clone().applyQuaternion(spin)).applyQuaternion(duck.object.quaternion);
+      duck.object.position.add(moved);
+      duck.object.quaternion.multiply(spin);
+    }
+
+    // Splashes, spray off its flanks, and pops
+    const going = f.along.clone().multiplyScalar(level.v);
+    if (level.splashed > 0) {
+      burst(me, f.up, going.clone().multiplyScalar(0.5), Math.round(16 + 60 * level.splashed), 0.6 + 0.9 * level.splashed, 0.16);
+      eye.shake = Math.max(eye.shake, level.splashed > 0.7 ? 1 : 0.3);
+      if (level.kind === "pool") park.ripple(me);
+    }
+    if (!flying && dt > 0) {
+      spray += dt * Math.min(110, 5 * Math.max(0, level.v - 9));
+      while (spray > 1) {
+        spray--;
+        const side = rnd() < 0.5 ? -1 : 1, p = me.clone().addScaledVector(f.right, 0.34 * side * Math.cos(round)).addScaledVector(f.along, -0.3), q = going.clone().multiplyScalar(0.55 + 0.2 * rnd()).addScaledVector(f.right, side * (2 + 2 * rnd())).addScaledVector(up, 2.5 + 2.5 * rnd());
+        drops.add(p.x, p.y, p.z, q.x, q.y, q.z, 0.05 + 0.07 * rnd(), 0.35 + 0.2 * rnd());
+      }
+    }
+    drops.update(dt);
+    bubbleAt.forEach((p, i) => {
+      const gone = level.popped.has(i);
+      if (gone && !popped.has(i)) burst(c.place(things.bubbles[i]), f.up, going.clone().multiplyScalar(0.8), 6, 0.45, 0.07);
+      if (gone) popped.add(i); else popped.delete(i);
+      const r = gone ? 0 : 1 + 0.07 * Math.sin(3 * t + i);
+      bubbles.setMatrixAt(i, m4.makeScale(r, r, r).setPosition(p.x, p.y + 0.06 * Math.sin(2 * t + 1.7 * i), p.z));
+    });
+    bubbles.instanceMatrix.needsUpdate = true;
+    rings.forEach((r, i) => {
+      const through = level.threaded.has(i);
+      r.since = through ? Math.max(0, r.since) + dt : -1;
+      r.m.rotateZ((through ? 14 : 0.6) * dt);
+      const grow = through ? 1 + 1.6 * r.since : 1 + 0.04 * Math.sin(4 * t);
+      r.m.scale.setScalar(Math.max(0.001, through ? grow * Math.max(0, 1 - r.since / 0.6) : grow));
+      r.m.visible = r.since < 0.6;
+    });
+    level.balls.forEach((o, i) => {
+      const m = balls[i];
+      m.visible = o.hit < 4;
+      if (o.hit < 0) { m.position.copy(v3(c.place(o.spot))); m.rotation.y = t * 0.8 + i; return; }
+      const p = o.from.clone().addScaledVector(o.fly, o.hit);
+      m.position.copy(b(p.x, p.y, Math.max(0.75, p.z - 0.5 * SLIDE.gravity * o.hit * o.hit)));
+      m.rotation.x = 9 * o.hit;
+    });
+    // The wind
+    const gust = THREE.MathUtils.smoothstep(level.v, 21, 32) * (level.kind === "pool" ? 0 : 1);
+    streaks.forEach((w, i) => {
+      if (w.s < level.s - 6 || w.s > level.s + 60) { w.s = level.s + 6 + 40 * rnd(); w.turn = rnd() * 2 * Math.PI; w.out = 3.1 + 2.6 * rnd(); }
+      const g = c.frame(w.s), p = g.pos.clone().addScaledVector(g.right, w.out * Math.sin(w.turn)).addScaledVector(g.up, w.out * Math.cos(w.turn));
+      m4.makeBasis(v3(g.right).multiplyScalar(gust), v3(g.up).multiplyScalar(gust), v3(g.along).multiplyScalar(-(1 + 3 * gust)));
+      wind.setMatrixAt(i, m4.setPosition(v3(p)));
+    });
+    wind.instanceMatrix.needsUpdate = true;
+    wind.visible = gust > 0.02;
+
+    // The family, cheering as the duck skims by
+    watchers.forEach(({ d, g, y }, i) => {
+      const to = duck.object.position, near = level.kind === "pool", joy = near ? Math.max(0, Math.sin(t * 9 + i)) : 0;
+      g.position.y = y + 0.12 * Math.sin(t * 1.8 + 1.3 * i) + 0.5 * joy;
+      d.setPose({ turn: THREE.MathUtils.radToDeg(Math.atan2(-(to.z - g.position.z), to.x - g.position.x)), beak_open: 26 * joy, wing_flap: 50 * joy, eyes: near ? "happy" : "open" });
+    });
+    park.update(dt);
+    hud.update(dt);
+    placeCamera(dt);
+  };
+  placeCamera(0);
+  return { camera: cam, update, hooks: { level } };
+}

@@ -40,7 +40,7 @@ const SEEN = 60;
 export interface GardenHooks { level: GardenLevel; whiteout: () => number }
 
 /** A duck of another colour. */
-function tinted(scale: number, key: PaletteKey) {
+export function tinted(scale: number, key: PaletteKey) {
   const duck = new Duck(scale), mat = celMaterial(key);
   duck.object.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.material as THREE.Material).name === "cel-duck") m.material = mat; });
   return duck;

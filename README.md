@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open the URL Vite prints. Use the arrow keys or WASD to paddle and Space (or a tap) to squeak. Touch and gamepads work too; see [docs/gameplay.md](docs/gameplay.md) for all the controls. Add `?view=poses` to the URL to see the duck's model sheet, which should match `art/renders/duck_pose_sheet.png`, or `?level=pipes` to jump straight to level 2, `?level=kitchen` for level 3, the kitchen, and `?level=garden` for level 4, the garden. All the views are listed in [docs/gameplay.md](docs/gameplay.md#views-and-test-mode).
+Open the URL Vite prints. Use the arrow keys or WASD to paddle and Space (or a tap) to squeak. Touch and gamepads work too; see [docs/gameplay.md](docs/gameplay.md) for all the controls. Add `?view=poses` to the URL to see the duck's model sheet, which should match `art/renders/duck_pose_sheet.png`, or `?level=pipes` to jump straight to level 2, `?level=kitchen` for level 3, the kitchen, `?level=garden` for level 4, the garden, and `?level=slide` for level 5, the water slide. All the views are listed in [docs/gameplay.md](docs/gameplay.md#views-and-test-mode).
 
 `npm run build` type-checks the code and writes a static site to `dist/`, ready for any static host.
 
@@ -65,6 +65,8 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/pipesHud.ts` | The pipe ride's on-screen notes: the to-do list and the long pipe's button count |
 | `src/pipesButtons.ts` | The long pipe's lost buttons as drawn: their look, where each sits on the water and their slow wobble |
 | `src/pipesArt.ts` | Loads the modelled pipes art |
+| `src/slide.ts`, `src/slideCourse.ts` | The water slide (rough version): rules for the ride, and its course |
+| `src/slideView.ts`, `src/slideScene.ts`, `src/slideHud.ts` | Drawing the water slide: duck, camera and things to catch, the flume and park, and on-screen notes |
 | `src/whiteout.ts` | The light that fills the screen between the pipe ride, the kitchen and the garden |
 | `src/floaters.ts` | What the tap and the whirlpool share: easing on and off, floating bits, a fixed-seed random |
 | `public/models/pipes.glb` | The pipes level's modelled art, exported from `art/scenes/pipes_art.py` (`npm run export:pipes`) |

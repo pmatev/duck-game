@@ -1,0 +1,136 @@
+import { describe, expect, it } from "vitest";
+import { SLIDE, SlideLevel } from "../../src/slide";
+import { FLUME, POOL, SlideCourse, slideThings } from "../../src/slideCourse";
+
+const DT = 1 / 60;
+const until = (g: SlideLevel, done: () => boolean, each?: () => void, most = 120) => { for (let i = 0; i < most * 60 && !done(); i++) { each?.(); g.step(DT); } };
+/** Steer to an angle round the wall. */
+const hold = (g: SlideLevel, a: number) => g.setStick(Math.max(-1, Math.min(1, 4 * (a - g.a) - 1.4 * g.av)), 0);
+
+describe("water slide: the course", () => {
+  const c = new SlideCourse();
+  it("never runs through itself or into the ground", () => {
+    for (let s = 0; s < c.length; s += 2) {
+      const p = c.frame(s).pos.clone();
+      expect(p.z).toBeGreaterThan(FLUME.radius + 1);
+      for (let t = s + 24; t < c.length; t += 2) expect(p.distanceTo(c.frame(t).pos), `${s} and ${t}`).toBeGreaterThan(2 * FLUME.radius + 1);
+    }
+  });
+  it("runs smoothly, with no kinks to jolt the duck", () => {
+    for (let s = 1; s < c.length - 1; s += 0.5) expect(c.frame(s).along.clone().angleTo(c.frame(s + 0.5).along), `at ${s}`).toBeLessThan(0.1);
+  });
+  it("goes upside down three times, and ends level with the pool", () => {
+    let loops = 0, over = false;
+    for (let s = 0; s < c.length; s++) { const now = c.frame(s).up.z < -0.9; if (now && !over) loops++; over = now; }
+    expect(loops).toBe(3);
+    expect(c.place({ s: c.length + 5, a: 0, h: 0 }).z).toBeCloseTo(POOL.z);
+  });
+  it("lays everything on the slide, out of the pool", () => {
+    for (const list of Object.values(slideThings(c))) for (const o of list) {
+      expect(o.s).toBeLessThan(c.length);
+      expect(Math.abs(o.a)).toBeLessThan(SLIDE.highest);
+    }
+  });
+});
+
+describe("water slide: riding it", () => {
+  it("carries a duck that does nothing all the way to a stop on the pool", () => {
+    const g = new SlideLevel();
+    until(g, () => g.finished);
+    expect(g.finished).toBe(true);
+    expect(g.time).toBeGreaterThan(45); // a good long ride
+    expect([...g.done]).toEqual(expect.arrayContaining(["loop", "twin2", "jump", "splash"]));
+    expect(g.done.has("rings")).toBe(false); // (but there's plenty left to do)
+    expect(g.done.has("bubbles")).toBe(false);
+  });
+
+  it("never gets stuck or lost, whatever is pressed", () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const g = new SlideLevel();
+      let r = seed;
+      const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+      let i = 0;
+      until(g, () => g.finished, () => {
+        if (i++ % 25 === 0) g.setStick(rnd() * 2 - 1, rnd() * 2 - 1);
+        if (rnd() < 0.05) g.press();
+        const p = g.state();
+        expect(Number.isFinite(p.x + p.y + p.z + p.speed)).toBe(true);
+        expect(Math.abs(g.a)).toBeLessThanOrEqual(g.kind === "pool" ? 7 : SLIDE.highest);
+        expect(g.v).toBeLessThan(50);
+      });
+      expect(g.finished, `seed ${seed}`).toBe(true);
+    }
+  });
+
+  it("lets a player who goes for everything tick every goal in one ride", () => {
+    const g = new SlideLevel(), all = [...g.things.bubbles, ...g.things.rings].sort((p, q) => p.s - q.s);
+    until(g, () => g.finished, () => {
+      hold(g, all.find((o) => o.s > g.s + 1)?.a ?? 0);
+      if (g.afloat && g.things.noodles.some((o) => o.s > g.s && o.s < g.s + 0.25 * g.v)) g.press();
+      if (g.kind === "gap" && g.flipping < 0) g.press();
+      if (g.kind === "pool" && g.vh < 0 && g.h < 0.6) g.press();
+    });
+    expect(g.goals().filter((o) => !o.done)).toEqual([]);
+    expect(g.score).toBeGreaterThan(2000);
+  });
+
+  it("plays the same on a slow screen as on a fast one", () => {
+    const ends = [1 / 20, 1 / 60, 1 / 144].map((dt) => { const g = new SlideLevel(); while (g.s < 700) g.step(dt); return g.time; });
+    for (const t of ends) expect(Math.abs(t - ends[1])).toBeLessThan(1);
+  });
+
+  it("can be steered up either wall, even against a bend", () => {
+    for (const side of [-1, 1]) {
+      const g = new SlideLevel();
+      g.place(g.course.at.bend2.from);
+      until(g, () => g.s > g.course.at.bend2.to, () => g.setStick(side, 0));
+      expect(g.a * side).toBeGreaterThan(0.4);
+    }
+  });
+
+  it("hops over a foam noodle, which slows a duck that doesn't", () => {
+    const speeds = [true, false].map((hop) => {
+      const g = new SlideLevel(), o = g.things.noodles[1];
+      g.place(o.s - 8);
+      until(g, () => g.s > o.s + 0.5, () => { if (hop && g.afloat && g.s > o.s - 5) g.press(); });
+      return g.v;
+    });
+    expect(speeds[1]).toBeLessThan(0.75 * speeds[0]);
+  });
+
+  it("goes faster over the whoosh arrows", () => {
+    const g = new SlideLevel();
+    g.place(g.course.at.runIn.from);
+    until(g, () => g.s > g.course.at.loop.from + 10);
+    expect(g.v).toBeGreaterThan(SLIDE.flow + 3);
+  });
+
+  it("turns flips in the air, not on the water", () => {
+    const g = new SlideLevel();
+    g.place(g.course.at.jump2.from + 1);
+    g.press();
+    until(g, () => g.flips > 0, undefined, 2);
+    expect(g.flips).toBe(1);
+    g.place(g.course.at.alley.from);
+    g.press();
+    expect(g.flipping).toBe(-1);
+  });
+
+  it("skims further across the pool with well-timed presses", () => {
+    const far = [true, false].map((good) => {
+      const g = new SlideLevel();
+      g.place(g.course.length - 20);
+      until(g, () => g.finished, () => { if (good && g.kind === "pool" && g.vh < 0 && g.h < 0.6) g.press(); });
+      return { s: g.s, skips: g.skips };
+    });
+    expect(far[0].s).toBeGreaterThan(far[1].s + 10);
+    expect(far[0].skips).toBeGreaterThan(far[1].skips + 2);
+  });
+
+  it("starts afresh", () => {
+    const g = new SlideLevel();
+    until(g, () => g.finished);
+    g.restart();
+    expect(g.state()).toMatchObject({ s: 2, bubbles: 0, rings: 0, score: 0, time: 0, finished: false });
+  });
+});

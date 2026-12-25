@@ -1,0 +1,79 @@
+/** The water slide, rough version (?level=slide): one fast ride, with loops, jumps, flips and a pool to skim across. */
+import type { SlideState } from "../../src/slide";
+import { expect, test, type Game } from "./game";
+
+const state = (game: Game) => game.state() as unknown as Promise<SlideState>;
+const slide = (game: Game, call: string, ...args: unknown[]) => game.page.evaluate(([c, a]) => (window as any).__game.slide[c as string](...(a as unknown[])), [call, args] as const);
+const where = (game: Game, name: string) => slide(game, "where", name) as Promise<{ from: number; to: number }>;
+
+/** Play like someone going for every bubble and ring, with real key presses, until `done`. */
+async function ride(game: Game, seconds: number, done: (s: SlideState) => boolean = () => false, draw = false) {
+  let s = await state(game);
+  for (let i = 0; i < seconds * 10 && !done(s); i++) {
+    const { hold, press } = await slide(game, "play") as { hold: string[]; press: boolean };
+    await game.play([{ hold, tap: press ? "Space" : undefined, seconds: 0.1 }], { draw });
+    s = await state(game);
+  }
+  return s;
+}
+
+test.use({ query: "level=slide" });
+
+test("slide: off it goes, down the first drop, popping bubbles", async ({ game }) => {
+  const s = await ride(game, 6);
+  expect(s.speed).toBeGreaterThan(18);
+  expect(s.bubbles).toBeGreaterThan(4);
+  await game.step(1);
+  await expect(game.page.locator("#todo")).toContainText("Loop the loop");
+  await expect(game.page.locator("#score")).toHaveText(`${(await state(game)).score} points`);
+});
+
+test("slide: right round the loop", async ({ game }) => {
+  await slide(game, "place", (await where(game, "runIn")).from);
+  const end = (await where(game, "loop")).to, s = await ride(game, 8, (s) => s.s > end);
+  expect(s.goalsDone).toContain("loop");
+});
+
+test("slide: a flip on the big jump", async ({ game }) => {
+  await slide(game, "place", (await where(game, "ramp2")).from);
+  const end = (await where(game, "land2")).from, s = await ride(game, 8, (s) => s.s > end + 2);
+  expect(s.flips).toBeGreaterThan(0);
+  expect(s.rings).toBeGreaterThan(0);
+  expect(s.kind).toBe("flume");
+});
+
+test("slide: skims over the pool to the score card, and slides again", async ({ game }) => {
+  await slide(game, "place", (await where(game, "ramp3")).from);
+  await expect(game.page.locator("#finale")).toBeHidden();
+  const s = await ride(game, 30, (s) => s.finished);
+  expect(s.finished).toBe(true);
+  expect(s.skips).toBeGreaterThan(3);
+  await game.step(1);
+  await expect(game.page.locator("#finale")).toContainText("points!");
+  await game.page.locator("#play-again").click();
+  await game.step(1);
+  expect((await state(game)).s).toBeLessThan(10);
+  await expect(game.page.locator("#finale")).toBeHidden();
+});
+
+test.describe("slide showcase", () => {
+  test.use({ ripples: true, viewport: { width: 1280, height: 720 } });
+
+  test("the first drop, the bends and over the hill", async ({ game }) => {
+    test.skip(!game.recording, "only for the clips");
+    await ride(game, 17, undefined, true);
+  });
+
+  test("loop the loop, the first jump and the tunnel", async ({ game }) => {
+    test.skip(!game.recording, "only for the clips");
+    await slide(game, "place", (await where(game, "crest")).from);
+    await ride(game, 19, undefined, true);
+  });
+
+  test("the double loop, the big jump and skimming over the pool", async ({ game }) => {
+    test.skip(!game.recording, "only for the clips");
+    await slide(game, "place", (await where(game, "bend5")).to - 12);
+    await ride(game, 20, undefined, true);
+    await ride(game, 12, (s) => s.finished, true);
+  });
+});
