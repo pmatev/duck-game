@@ -2,7 +2,7 @@
  * Drawing the kitchen, rough version (?level=kitchen): plain shapes for the sink, the counter and what's on them,
  * the duck, the camera, the to-do note and the controls. The rules live in src/kitchen.ts, the water is drawn in
  * src/kitchenWater.ts and src/kitchenLake.ts, and the floor and the back door in src/kitchenFloorView.ts;
- * the scales, bubbles, shelf and tray in src/kitchenToysView.ts.
+ * its furniture in src/kitchenFurnitureView.ts, and the scales, bubbles, shelf and tray in src/kitchenToysView.ts.
  */
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -13,6 +13,7 @@ import { GamepadInput, TouchStick } from "./input";
 import { KitchenLevel, ROOM, type GoalName, type ToyKind } from "./kitchen";
 import { FLOOR } from "./kitchenFloor";
 import { buildFloor } from "./kitchenFloorView";
+import { buildAppliances, buildFurniture } from "./kitchenFurnitureView";
 import { LakeWater } from "./kitchenLake";
 import { buildToys, makeTray } from "./kitchenToysView";
 import { SHELF } from "./kitchenToys";
@@ -245,16 +246,8 @@ function buildRoom(scene: THREE.Scene, b: ToThree, level: KitchenLevel) {
     box([x + 2, y0 - 0.6, top - 1.9], [x + 2.8, y0 - 0.4, top - 1.7], C("frame"), 0.08);
   }
   const extras = buildToys({ scene, b, C, F, box }, level);
-  // Jars, with lids
-  const jarColours = ["jamJar", "flourJar", "teaJar"] as const;
-  ROOM.jars.forEach((j, i) => {
-    const h = j.top - 0.4;
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(j.r, j.r, h, 40), C(jarColours[i]));
-    body.position.copy(b(j.x, j.y, top + h / 2));
-    const lid = new THREE.Mesh(new THREE.CylinderGeometry(j.r * 1.04, j.r * 1.04, 0.4, 40), C("frame"));
-    lid.position.copy(b(j.x, j.y, top + h + 0.2));
-    for (const m of [body, lid]) { m.castShadow = true; scene.add(m); }
-  });
+  buildAppliances({ scene, b, C, F, box });
+  buildFurniture({ scene, b, C, F, box });
   const br = ROOM.board;
   box([br.minX, br.minY, top], [br.maxX, br.maxY, top + br.top], F("boardWood"), 0.15);
 

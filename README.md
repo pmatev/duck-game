@@ -55,7 +55,8 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/kitchen.ts`, `src/kitchenFloor.ts` | The kitchen (rough version): rules for the sink, the flood, hopping and the floating things, and for the floor and the dog flap |
 | `src/kitchenToys.ts`, `src/kitchenToysView.ts` | The kitchen's toys (top shelf, scales, bubbles, baking tray): their rules, and drawing them |
 | `src/kitchenView.ts`, `src/kitchenFloorView.ts` | Drawing the kitchen, its floor and back door |
-| `src/kitchenWater.ts`, `src/kitchenLake.ts` | The kitchen's water: sink and counter, and floor |
+| `src/kitchenFurnitureView.ts` | Drawing the kitchen's appliances and furniture |
+| `src/kitchenWater.ts`, `src/kitchenLake.ts`, `src/kitchenFalls.ts` | The kitchen's water: sink and counter, floor, and the waterfall between them |
 | `src/pipesWater.ts` | The pipes' flowing water, as drawn |
 | `src/pipesFlow.ts` | The pipes water's flow maths and tuning: how it runs, banks round bends, surges and foams |
 | `src/pipesCamera.ts` | The pipe ride's camera: the drop down the plughole, then the chase behind the duck |

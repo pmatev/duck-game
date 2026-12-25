@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { FLOOR, LAKE, LEGS } from "../../src/kitchenFloor";
+import { FLOOR, FLOOR_POSTS, LAKE } from "../../src/kitchenFloor";
 import { BUBBLES, Scales, SCALES, SHELF, TRAY } from "../../src/kitchenToys";
-import { GOALS, KITCHEN, KitchenLevel, ROOM } from "../../src/kitchen";
+import { COUNTER_BOXES, COUNTER_POSTS, GOALS, KITCHEN, KitchenLevel, ROOM } from "../../src/kitchen";
 
 const DT = 1 / 60;
 const make = () => new KitchenLevel(new THREE.Vector2(0.32, 0.95));
@@ -96,13 +96,13 @@ describe("kitchen: filling the sink", () => {
 });
 
 describe("kitchen: the counter", () => {
-  it("carries a resting duck along the river and over the edge, past the jars and the board", () => {
+  it("carries a resting duck along the river and over the edge, past the appliances and the board", () => {
     for (const y of [-2.5, 0, 2.5]) {
       const k = flooded();
       k.place(7, y);
       for (let i = 0; i < 60 * 90 && !(k.onFloor && k.mode === "water"); i++) {
         k.step(DT);
-        for (const j of ROOM.jars) if (k.mode === "water") expect(Math.hypot(k.sim.pos.x - j.x, k.sim.pos.y - j.y)).toBeGreaterThan(j.r + 0.3);
+        for (const j of COUNTER_POSTS) if (k.mode === "water") expect(Math.hypot(k.sim.pos.x - j.x, k.sim.pos.y - j.y)).toBeGreaterThan(j.r + 0.3);
       }
       expect(k.onFloor, `from y ${y}`).toBe(true);
       expect(k.done.has("edge")).toBe(true);
@@ -112,7 +112,7 @@ describe("kitchen: the counter", () => {
   it("carries the floating things over the edge too, never leaving one inside a jar", () => {
     const k = flooded();
     run(k, 120);
-    for (const t of k.toys) for (const j of ROOM.jars) expect(Math.hypot(t.pos.x - j.x, t.pos.y - j.y)).toBeGreaterThan(j.r + t.r - 0.2);
+    for (const t of k.toys) for (const j of COUNTER_POSTS) expect(Math.hypot(t.pos.x - j.x, t.pos.y - j.y)).toBeGreaterThan(j.r + t.r - 0.2);
     const down = k.toys.filter((t) => t.pos.x > ROOM.edgeX && !["ball", "dogBowl"].includes(t.kind));
     expect(down.length).toBeGreaterThan(0);
     for (const t of down) expect(t.z).toBeCloseTo(k.floor.level);
@@ -217,8 +217,8 @@ describe("kitchen: what's in the way on the counter", () => {
     }
   }, 30000);
 
-  it("never moves a duck coming down on a jar or the scales by a jump", () => {
-    for (const at of [...ROOM.jars, BUBBLES.bottle, { x: SCALES.standX, y: SCALES.y }]) for (const off of [0, 0.8]) {
+  it("never moves a duck coming down on an appliance or the scales by a jump", () => {
+    for (const at of [...COUNTER_POSTS, ...COUNTER_BOXES.map((o) => ({ x: (o.minX + o.maxX) / 2, y: (o.minY + o.maxY) / 2 })), BUBBLES.bottle, { x: SCALES.standX, y: SCALES.y }]) for (const off of [0, 0.8]) {
       const k = afloat();
       k.place(at.x + off, at.y);
       k.z = 4; k.vz = 0; k.mode = "air";
@@ -227,6 +227,19 @@ describe("kitchen: what's in the way on the counter", () => {
       expect(biggest).toBeLessThan(0.2);
     }
   });
+});
+
+it("kitchen: the step stool can be hopped up, one tread at a time", () => {
+  const k = afloat(), [low, high] = FLOOR.steps;
+  k.place(low.minX - 1, -6.5, 0);
+  let top = -Infinity;
+  for (let i = 0; i < 60 * 12 && top < FLOOR.z + high.top; i++) {
+    steer(k, high.maxX - 0.6, -6.5);
+    if (k.mode === "land" && i % 30 === 0) k.squeak();
+    k.step(DT);
+    if (k.mode === "land") top = Math.max(top, k.z);
+  }
+  expect(top).toBeCloseTo(FLOOR.z + high.top);
 });
 
 describe("kitchen: the floor", () => {
@@ -310,11 +323,11 @@ describe("kitchen: the floor", () => {
     expect(k.done.has("bounce")).toBe(true);
   });
 
-  it("a duck left alone never ends up inside a stool leg", () => {
+  it("a duck left alone never ends up inside the furniture", () => {
     const k = lake();
     for (const x of [36, 42, 48]) {
       k.place(x, -3);
-      run(k, 20, () => { for (const l of LEGS) expect(Math.hypot(k.sim.pos.x - l.x, k.sim.pos.y - l.y)).toBeGreaterThan(l.r + 0.3); });
+      run(k, 20, () => { for (const l of FLOOR_POSTS) expect(Math.hypot(k.sim.pos.x - l.x, k.sim.pos.y - l.y)).toBeGreaterThan(l.r + 0.3); });
     }
   });
 });
@@ -518,8 +531,7 @@ describe("kitchen: the baking tray", () => {
   it("opens the dog flap when it's ridden into it", () => {
     const k = sledging(flooded());
     for (let i = 0; i < 60 * 15 && k.mode !== "out"; i++) {
-      // Past the far side of the stools, then turn for the door
-      steer(k, k.sim.pos.x + 3, k.sim.pos.x < 46 ? 2.1 : FLOOR.flap.y - 1);
+      steer(k, k.sim.pos.x + 3, FLOOR.flap.y);
       k.step(DT);
     }
     expect(k.mode).toBe("out");

@@ -11,7 +11,7 @@
  */
 import * as THREE from "three";
 import { easeLevel } from "./floaters";
-import { FLOOR, FLOOR_BOUNDS, KitchenFloor, LAKE, LEGS } from "./kitchenFloor";
+import { FLOOR, FLOOR_BOUNDS, KitchenFloor, FLOOR_POSTS, LAKE } from "./kitchenFloor";
 import { Bubbles, BUBBLES, onPan, onShelf, onTray, Scales, SCALES, SHELF, TRAY } from "./kitchenToys";
 import { DuckSim, EDGE_PAD, MAX_DT, type Bounds } from "./sim";
 import { Waves } from "./waves";
@@ -29,7 +29,10 @@ export const ROOM = {
   /** A chopping board lying on the counter: an island above the flood, with a dry middle. */
   board: { minX: 21.5, maxX: 26.5, minY: -3.5, maxY: -0.3, top: 0.5 },
   /** Jars on the counter: against the back, or with room for the duck on both sides, so nothing wedges beside them. */
-  jars: [{ x: 10.5, y: 3, r: 0.9, top: 3.4 }, { x: 12.2, y: -0.6, r: 1, top: 2 }, { x: 20, y: 3, r: 0.8, top: 2.6 }],
+  kettle: { x: 10.5, y: 3, r: 0.9, top: 2.1 },
+  toaster: { minX: 10.9, maxX: 13, minY: -1.25, maxY: 0.15, top: 1.9 },
+  coffee: { minX: 19.1, maxX: 21.1, minY: 2.2, maxY: 3.5, top: 3.6 },
+  basil: { x: 28, y: 2.8, r: 0.6, top: 1.2 },
   magnet: { x: 24, y: -2 },
 };
 
@@ -83,7 +86,7 @@ export const KITCHEN = {
   /** Seconds the counter stays wet once the water has gone, and how far waves wet the chopping board's edge. */
   wetTime: 15,
   boardWet: 0.9,
-  /** The duck's radius against jars, the board and floating things. */
+  /** The duck's radius against posts, boxes and floating things. */
   duckR: 0.55,
   /** Riding over the counter's edge: at least this fast along, and this hop up, so the duck clears the foot of the falls. */
   edgeSpeed: 2.6,
@@ -127,6 +130,12 @@ export const GOALS = [
   { name: "flap", part: "floor", label: "Surf out through the dog flap" },
 ] as const;
 export type GoalName = (typeof GOALS)[number]["name"];
+
+/** What stands on the counter: round things, then square ones. */
+export const COUNTER_POSTS = [ROOM.kettle, ROOM.basil], COUNTER_BOXES = [ROOM.toaster, ROOM.coffee];
+/** What the river parts round, as posts. */
+const PARTS = [...COUNTER_POSTS, ...COUNTER_BOXES.map((o) => ({ x: (o.minX + o.maxX) / 2, y: (o.minY + o.maxY) / 2, r: (o.maxX - o.minX + o.maxY - o.minY) / 4 }))];
+const inside = (o: Bounds, x: number, y: number) => x > o.minX && x < o.maxX && y > o.minY && y < o.maxY;
 
 const WHOLE: Bounds = { minX: ROOM.sinkMinX, maxX: ROOM.edgeX, minY: ROOM.minY, maxY: ROOM.maxY };
 const SINK: Bounds = { ...WHOLE, maxX: ROOM.sinkMaxX };
@@ -247,11 +256,12 @@ export class KitchenLevel {
 
   private onBed() { return this.mode === "land" && this.onFloor && this.floor.onBed(this.sim.pos.x, this.sim.pos.y); }
 
-  /** The solid ground's height at (x, y): for something at height `z`, the shelf, a jar's lid or the scales' pan if it's above them. */
+  /** The solid ground's height at (x, y): for something at height `z`, the shelf, the top of an appliance or the scales' pan if it's above them. */
   groundAt(x: number, y: number, z = -Infinity) {
-    if (x >= ROOM.edgeX) return this.floor.groundAt(x, y);
+    if (x >= ROOM.edgeX) return this.floor.groundAt(x, y, z);
     if (z >= SHELF.top - 0.1 && onShelf(x, y)) return SHELF.top;
-    for (const j of ROOM.jars) if (z >= j.top - 0.1 && Math.hypot(x - j.x, y - j.y) < j.r) return j.top;
+    for (const o of COUNTER_POSTS) if (z >= o.top - 0.1 && Math.hypot(x - o.x, y - o.y) < o.r) return o.top;
+    for (const o of COUNTER_BOXES) if (z >= o.top - 0.1 && inside(o, x, y)) return o.top;
     if (z >= this.scales.panTop - 0.1 && onPan(x, y)) return this.scales.panTop;
     if (x < ROOM.sinkMaxX) return -ROOM.sinkDepth;
     const b = ROOM.board;
@@ -273,15 +283,15 @@ export class KitchenLevel {
     return Math.min(x - b.minX, b.maxX - x, b.maxY - y) < KITCHEN.boardWet;
   }
 
-  /** The river (without its waves): out of the sink, round the jars and past the chopping board, faster at the edge. */
+  /** The river (without its waves): out of the sink, round the appliances and past the chopping board, faster at the edge. */
   riverAt(x: number, y: number) {
     const k = KITCHEN, out = new THREE.Vector2();
     if (this.level <= 0 || x > this.front) return out;
     const full = Math.min(1, this.level / (0.8 * k.floodLevel));
     const speed = full * (k.river * clamp((x - 2) / 4, 0, 1) + k.edgePull * clamp((x - k.edgePullFrom) / (ROOM.edgeX - k.edgePullFrom), 0, 1));
     out.x = speed;
-    // Round each jar, as water flows round a post
-    for (const j of ROOM.jars) {
+    // Round each thing in it, as water flows round a post
+    for (const j of PARTS) {
       const dx = x - j.x, dy = y - j.y, r2 = Math.max(dx * dx + dy * dy, j.r * j.r), a = (speed * j.r * j.r) / (r2 * r2);
       out.x -= a * (dx * dx - dy * dy);
       out.y -= a * 2 * dx * dy;
@@ -570,7 +580,7 @@ export class KitchenLevel {
     this.block();
   }
 
-  /** Keep the duck out of the jars and stool legs, and off the sides of the chopping board and the bed unless it's above them. */
+  /** Keep the duck out of whatever stands on the counter and the floor unless it's above them. */
   private block() {
     const s = this.sim;
     // Hopping up beside an island, it is held at the side only until it's high enough, then carries on over
@@ -769,7 +779,7 @@ export class KitchenLevel {
       }
       pos.addScaledVector(vel, dt);
     }
-    // Apart from each other, the jars, the board and the sides
+    // Apart from each other, what stands in the water and the sides
     const live = this.toys.filter((o) => !o.held && !(o.kind === "sponge" && this.plugged));
     live.forEach((a, i) => live.slice(i + 1).forEach((c) => {
       const d = c.pos.clone().sub(a.pos), gap = d.length() - a.r - c.r;
@@ -827,15 +837,18 @@ const POST_EASE = 0.15;
 
 /** Round things in the way, up to their tops: the counter's, then the floor's. */
 const POSTS = [
-  ...ROOM.jars, BUBBLES.bottle, { x: SCALES.standX, y: SCALES.y, r: SCALES.standR, top: 2.4 },
-  ...LEGS.map((l) => ({ ...l, top: FLOOR.z + FLOOR.seatZ })),
+  ...COUNTER_POSTS, BUBBLES.bottle, { x: SCALES.standX, y: SCALES.y, r: SCALES.standR, top: 2.4 },
+  ...FLOOR_POSTS.map((o) => ({ ...o, top: FLOOR.z + o.top })),
 ];
 type Side = readonly [side: "minX" | "maxX" | "minY" | "maxY", x: number, y: number];
 const WEST: Side = ["minX", -1, 0], EAST: Side = ["maxX", 1, 0], BACK: Side = ["maxY", 0, 1], FRONT: Side = ["minY", 0, -1];
 /** Things to get up on, and the sides something caught inside them comes out by. The shelf only stops what is just under it. */
 const ISLANDS: { minX: number; maxX: number; minY: number; maxY: number; top: number; under?: number; sides: readonly Side[] }[] = [
   { ...ROOM.board, sides: [WEST, EAST, BACK] }, // (its front is against the counter's lip)
+  { ...ROOM.toaster, sides: [WEST, EAST, BACK, FRONT] },
+  { ...ROOM.coffee, sides: [WEST, EAST, FRONT] },
   { ...FLOOR.bed, top: FLOOR.z + FLOOR.bed.top, sides: [WEST, EAST, BACK] },
+  ...FLOOR.steps.map((o) => ({ ...o, top: FLOOR.z + o.top, sides: [WEST, EAST, BACK, FRONT] })),
   { ...SHELF, under: SHELF.top - SHELF.body, sides: [WEST, EAST, FRONT] },
 ];
 
