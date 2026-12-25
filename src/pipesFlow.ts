@@ -35,8 +35,6 @@ export const FLOW = {
   /** Banking: share of the duck's resting angle in a bend the water takes, and the most it ever tilts (degrees). */
   bank: 1,
   bankMax: 32,
-  /** Where two pipes join, how far back from the joint (units) each eases its banking to meet the other's. */
-  joinBlend: 1.6,
   /** Rapids: water speed (units/s) where white water starts, and where it is at its frothiest. */
   rapidsFrom: 3.2,
   rapidsFull: 6.5,
@@ -47,6 +45,9 @@ export const FLOW = {
   foam: "#F4FFFD",
   /** Live ripples: cell size (units; sets how fast ripples travel, about 0.045 x 60 x 0.7 = 1.9 units/s through the water). */
   rippleCell: 0.045,
+  /** The stretch of the ride they run on (units), and how much of it is behind the duck. */
+  rippleLength: 40,
+  rippleBehind: 13,
   /**
    * Ripples, foam trail and soap foam on the pipes' water drift downstream at this share of the water's speed.
    * Less than 1, so a duck drifting with the water still outruns its ripples and leaves a V wake.
@@ -55,19 +56,19 @@ export const FLOW = {
   foamDrift: 0.6,
   /** How strongly the ripples' slopes catch the light, and the duck's foam trail threshold (as in the bath). */
   rippleLight: 9,
-  /** Soap foam: puffs per unit of pipe (at most pipeFoamMax). Share of them that are bubbles. */
+  /** Soap foam: puffs per unit of pipe (at most pipeFoamMax at once). Share of them that are bubbles. */
   pipeFoam: 1.1,
   pipeFoamMax: 50,
   bubbles: 0.4,
 };
 
 /**
- * How far the water has flowed by each point along a pipe, in seconds (the flow phase): ∫ ds / water.
+ * How far the water has flowed by each point along a pipe (`at`, units, where it runs at `speeds`), in seconds (the flow phase): ∫ ds / water.
  * Streaks drawn at a fixed phase minus the time move at the water's own speed, stretched where it runs fast.
  */
-export function flowPhase(speeds: number[], step: number): number[] {
+export function flowPhase(speeds: number[], at: number[]): number[] {
   const out = [0];
-  for (let i = 1; i < speeds.length; i++) out.push(out[i - 1] + step / Math.max(0.2, 0.5 * (speeds[i - 1] + speeds[i])));
+  for (let i = 1; i < speeds.length; i++) out.push(out[i - 1] + (at[i] - at[i - 1]) / Math.max(0.2, 0.5 * (speeds[i - 1] + speeds[i])));
   return out;
 }
 
@@ -78,21 +79,6 @@ export function flowPhase(speeds: number[], step: number): number[] {
 export function bankAngle(bend: number, water: number): number {
   const deg = THREE.MathUtils.radToDeg(Math.atan2(-water * water * bend, PIPES.wallGravity)) * FLOW.bank;
   return THREE.MathUtils.clamp(deg, -FLOW.bankMax, FLOW.bankMax);
-}
-
-/**
- * A pipe's banking down its rows (radians), rolled smoothly into the banking where it joins the pipes before and after
- * (`startTo`, `endTo`; undefined where nothing joins), then smoothed, so the water never steps at a joint.
- */
-export function joinBanks(raw: number[], startTo?: number, endTo?: number, rowEvery = FLOW.rowEvery): number[] {
-  const out = raw.slice(), n = out.length, reach = Math.max(1, Math.round(FLOW.joinBlend / rowEvery));
-  for (let r = 0; r < n; r++) {
-    const fromStart = r, fromEnd = n - 1 - r;
-    if (startTo !== undefined && fromStart < reach) out[r] = THREE.MathUtils.lerp(startTo, out[r], THREE.MathUtils.smoothstep(fromStart / reach, 0, 1));
-    if (endTo !== undefined && fromEnd < reach) out[r] = THREE.MathUtils.lerp(endTo, out[r], THREE.MathUtils.smoothstep(fromEnd / reach, 0, 1));
-  }
-  for (let pass = 0; pass < 3; pass++) for (let r = 1; r < n - 1; r++) out[r] = (out[r - 1] + 2 * out[r] + out[r + 1]) / 4;
-  return out;
 }
 
 /** White water from speed alone (0..1): calm along the flat, frothing where it races. */

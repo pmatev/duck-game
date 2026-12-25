@@ -286,12 +286,23 @@ describe("kitchen: the floor", () => {
     expect(k.done.has("flap")).toBe(false);
   });
 
-  it("only rattles the flap when the duck leans on it", () => {
+  it("opens the flap to a duck that just paddles into it, with no waves about, or walks up on a dry floor", () => {
+    const still = lake();
+    still.turnTap();
+    run(still, 40);
+    for (const k of [still, afloat()]) for (const dy of [-1.8, 0, 1.8]) {
+      k.place(54, FLOOR.flap.y + dy, 0);
+      for (let i = 0; i < 60 * 15 && k.mode !== "out"; i++) { steer(k, k.sim.pos.x + 5, k.sim.pos.y); k.step(DT); }
+      expect(k.mode, `from ${dy}`).toBe("out");
+    }
+  });
+
+  it("doesn't open the flap to a duck only drifting against it", () => {
     const k = lake();
     k.turnTap();
     run(k, 40);
-    k.place(55.5, FLOOR.flap.y, 0);
-    run(k, 3, () => { steer(k, 70, FLOOR.flap.y); });
+    k.place(56.4, FLOOR.flap.y, 90);
+    run(k, 5, () => k.sim.setStick(0, 0));
     expect(k.mode).toBe("water");
   });
 
