@@ -170,7 +170,7 @@ test.describe("pool showcase", () => {
 
   test("round up the ducklings", async ({ game }) => {
     test.skip(!game.recording, "only for the clips");
-    await game.page.evaluate(() => (window as any).__game.pool.settle());
+    await game.seconds(5); // (they come out of the slide behind the duck)
     await place(game, GREEN.x + 7, GREEN.y + 6, 200);
     await roundUp(game, 45, (s) => s.goes.time > 0, true);
     await game.play([{ hold: ["ArrowUp", "ArrowRight"], seconds: 3.5 }]);
