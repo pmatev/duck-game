@@ -136,11 +136,12 @@ const simFragment = /* glsl */ `
   varying vec2 vUv;
   #ifdef ADVECT
   uniform sampler2D uAdvect; // how far (uv) the water carries each row along y in one step
+  uniform float uScroll;     // how far (uv) the box has just moved along y over the water
   #endif
   void main() {
   #ifdef ADVECT
     // Flowing water (the pipes): everything is carried downstream, read from where it was a step ago
-    vec2 uv = vUv - vec2(0.0, texture2D(uAdvect, vec2(0.5, vUv.y)).r);
+    vec2 uv = vUv + vec2(0.0, uScroll - texture2D(uAdvect, vec2(0.5, vUv.y)).r);
   #else
     vec2 uv = vUv;
   #endif
@@ -175,6 +176,7 @@ class RippleSim {
   private readonly drops = Array.from({ length: MAX_DROPS }, () => new THREE.Vector4(0, 0, 1, 0));
   private readonly dropFoam = new Array<number>(MAX_DROPS).fill(0);
   private readonly material: THREE.ShaderMaterial;
+  private readonly scrolled = { value: 0 };
 
   constructor(private readonly renderer: THREE.WebGLRenderer, shared: Record<string, THREE.IUniform>,
     readonly res: { x: number; y: number }, advect?: THREE.Texture) {
@@ -194,6 +196,7 @@ class RippleSim {
         uDamp: { value: WATER.damping },
         uFoamKeep: { value: WATER.trailKeep },
         uFoamSpread: { value: WATER.trailSpread },
+        uScroll: this.scrolled,
         ...(advect ? { uAdvect: { value: advect } } : {}),
       },
       defines: advect ? { ADVECT: 1 } : {},
@@ -206,8 +209,9 @@ class RippleSim {
 
   get texture() { return this.targets[this.current].texture; }
 
-  /** Advance the water `steps` times, pushing it with the drops on the first step only. */
-  step(drops: readonly Drop[], steps: number) {
+  /** Advance the water `steps` times, pushing it with the drops (and scrolling it, in uv along y) on the first step only. */
+  step(drops: readonly Drop[], steps: number, scroll = 0) {
+    this.scrolled.value = scroll;
     this.drops.forEach((d, i) => {
       const src = drops[i];
       if (src) d.set(src.x, src.y, src.radius, src.amount); else d.set(0, 0, 1, 0);
@@ -215,7 +219,7 @@ class RippleSim {
     });
     const prevTarget = this.renderer.getRenderTarget();
     for (let i = 0; i < steps; i++) {
-      if (i === 1) for (const d of this.drops) d.w = 0;
+      if (i === 1) { for (const d of this.drops) d.w = 0; this.scrolled.value = 0; }
       this.material.uniforms.uPrev.value = this.texture;
       this.current = 1 - this.current;
       this.renderer.setRenderTarget(this.targets[this.current]);
@@ -313,15 +317,19 @@ export class RippleLayer {
   private hullRead = false;
   private readonly hullBuf = new Uint16Array(4 * HULL_PATCH * HULL_PATCH);
   private readonly cell: { x: number; y: number };
+  private readonly boxUniform: THREE.IUniform<THREE.Vector4>;
+  /** Cells the box has moved along y since the last step (see scrollTo). */
+  private scroll = 0;
 
   /** `sync`: read the ripples back straight away (test mode, so every run sees the same numbers); otherwise a frame or two later, without stalling the GPU. */
   constructor(renderer: THREE.WebGLRenderer, grid: RippleGrid, private readonly sync: boolean, advect?: THREE.Texture) {
     const { box, res } = grid;
-    this.box = box;
+    this.box = { ...box };
     const hx = (box.maxX - box.minX) / 2, hy = (box.maxY - box.minY) / 2;
     this.cell = { x: (2 * hx) / res.x, y: (2 * hy) / res.y };
+    this.boxUniform = { value: new THREE.Vector4(box.minX + hx, box.minY + hy, hx, hy) };
     this.sim = new RippleSim(renderer, {
-      uBox: { value: new THREE.Vector4(box.minX + hx, box.minY + hy, hx, hy) },
+      uBox: this.boxUniform,
       uOpening: { value: grid.opening },
       uTexel: { value: new THREE.Vector2(1 / res.x, 1 / res.y) },
     }, res, advect);
@@ -332,6 +340,26 @@ export class RippleLayer {
   /** The grid's size (cells). */
   get res() { return this.sim.res; }
 
+  /** How many simulation steps advancing by dt will run (a frame can be shorter than a step). */
+  due(dt: number) {
+    if (!(dt > 0)) return 0;
+    return Math.min(WATER.maxStepsPerFrame, Math.floor((this.time + dt) * WATER.stepsPerSecond) - Math.floor(this.time * WATER.stepsPerSecond));
+  }
+
+  /**
+   * Move the box along y over the water, to start at `minY` or within half a cell of it (whole cells, so the ripples
+   * keep their exact shape). For flowing water (`advect`), and only just before a step that is `due`, which moves the picture.
+   */
+  scrollTo(minY: number) {
+    const cells = Math.round((minY - this.box.minY) / this.cell.y);
+    if (Math.abs(this.scroll + cells) >= this.sim.res.y) this.clear(); // (nothing of the old water is left in it)
+    else this.scroll += cells;
+    const by = cells * this.cell.y;
+    this.box.minY += by;
+    this.box.maxY += by;
+    this.boxUniform.value.y += by;
+  }
+
   /** Advance by dt: the duck's pushes (null: it isn't on this water) and any extra ones. Returns true if it stepped. */
   step(dt: number, duck: WaterInput | null) {
     if (!(dt > 0)) return false;
@@ -339,11 +367,11 @@ export class RippleLayer {
       const p = this.pending.get(d.kind);
       if (p) { p.x = d.x; p.y = d.y; p.radius = d.radius; p.amount += d.amount; } else this.pending.set(d.kind, d);
     }
-    const before = Math.floor(this.time * WATER.stepsPerSecond);
+    const steps = this.due(dt);
     this.time += dt;
-    const steps = Math.min(WATER.maxStepsPerFrame, Math.floor(this.time * WATER.stepsPerSecond) - before);
     if (steps <= 0) return false;
-    this.sim.step(KINDS.flatMap((k) => this.pending.get(k) ?? []), steps);
+    this.sim.step(KINDS.flatMap((k) => this.pending.get(k) ?? []), steps, this.scroll / this.sim.res.y);
+    this.scroll = 0;
     this.pending.clear();
     if (duck) this.readHull(duck.pos.x, duck.pos.y, duck.heading); else this.hull = { ...HULL_CALM };
     return true;
@@ -355,10 +383,11 @@ export class RippleLayer {
     const { x: cw, y: ch } = this.cell, res = this.sim.res;
     const i0 = THREE.MathUtils.clamp(Math.round((x - this.box.minX) / cw - HULL_PATCH / 2), 0, res.x - HULL_PATCH);
     const j0 = THREE.MathUtils.clamp(Math.round((y - this.box.minY) / ch - HULL_PATCH / 2), 0, res.y - HULL_PATCH);
+    const x0 = this.box.minX + (i0 + 0.5) * cw, y0 = this.box.minY + (j0 + 0.5) * ch; // (now: the box may move before the read is done)
     const fit = () => {
       const heights = new Float32Array(HULL_PATCH * HULL_PATCH);
       for (let k = 0; k < heights.length; k++) heights[k] = THREE.DataUtils.fromHalfFloat(this.hullBuf[k * 4]) * WATER.heightScale;
-      this.hull = hullFit(heights, HULL_PATCH, HULL_PATCH, this.box.minX + (i0 + 0.5) * cw, this.box.minY + (j0 + 0.5) * ch, cw, ch, x, y, heading);
+      this.hull = hullFit(heights, HULL_PATCH, HULL_PATCH, x0, y0, cw, ch, x, y, heading);
     };
     const done = this.sim.read(i0, j0, HULL_PATCH, HULL_PATCH, this.hullBuf, this.sync);
     if (!done) { fit(); return; }
@@ -366,7 +395,7 @@ export class RippleLayer {
     done.then(fit, () => {}).finally(() => { this.hullRead = false; });
   }
 
-  clear() { this.sim.clear(); this.pending.clear(); this.hull = { ...HULL_CALM }; }
+  clear() { this.sim.clear(); this.scroll = 0; this.pending.clear(); this.hull = { ...HULL_CALM }; }
   /** Largest wave height anywhere (simulation units), read back from the GPU: for tests. */
   peak() { return this.sim.peak(); }
 }

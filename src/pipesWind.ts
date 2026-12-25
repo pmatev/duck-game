@@ -99,10 +99,17 @@ export function windStart(): V3 {
   return [x, y - WIND.cell / 2, WIND.z + 0.1];
 }
 
+/** Which way a pipe heads where it meets another: along the grid way `d`, rising `rise` units per unit. */
+function heading(d: readonly [number, number], rise = 0): V3 { return [d[0], d[1], rise]; }
+/** How the long pipe sets off, from the bath pipe's end: north, dropping to its first cell. */
+export const WIND_START = heading([0, 1], -0.2 / WIND.cell);
+
 const DIRS: [number, number][] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
 export interface WindPiece {
   points: V3[];
+  /** Which way it heads at its start and end: the same as the pieces it joins, so they meet exactly in line. */
+  heads: [V3, V3];
   /** The last piece: it ends at the chute. */
   final: boolean;
   /** Index (in `cells`) of its first cell. */
@@ -274,7 +281,8 @@ export class WindRoute {
     const after = final ? { i: GATE.i, j: GATE.j - 1, z: WIND.z } : this.cells[b + 1];
     const points = trace([before, ...this.cells.slice(a, b + 1), after]);
     this.next = b + 1;
-    return { points, final, first: a };
+    const over = (p: { i: number; j: number; z: number }, q: { i: number; j: number; z: number }) => heading([q.i - p.i, q.j - p.j], (q.z - p.z) / WIND.cell);
+    return { points, heads: [over(before, this.cells[a]), over(this.cells[b], after)], final, first: a };
   }
 }
 
@@ -440,7 +448,7 @@ export class LongPipe {
     if (this.pieces.length > 2) this.route!.forget(this.firsts[this.pieces.length - 2] - 1);
     const piece = this.route!.piece(home);
     const name = `wind${this.ride}.${this.pieces.length}`;
-    const pipe = this.make({ name, kind: "plastic", flow: home ? WIND.homeFlow : WIND.flow, next: piece.final ? "chute" : `wind${this.ride}.${this.pieces.length + 1}`, points: piece.points });
+    const pipe = this.make({ name, kind: "plastic", flow: home ? WIND.homeFlow : WIND.flow, next: piece.final ? "chute" : `wind${this.ride}.${this.pieces.length + 1}`, points: piece.points, heads: piece.heads });
     this.pipes.push(pipe);
     this.pieces.push(this.pipes.length - 1);
     this.firsts.push(piece.first);

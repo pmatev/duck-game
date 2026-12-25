@@ -35,8 +35,8 @@ export interface PipesHooks {
   cameraUnderWater(): number;
   /** How deep in the pipes' water the duck sits (units; negative = above it), and how far the water it measures against strays from the drawn water. */
   duckUnderWater(): { depth: number; drawnError: number };
-  /** The water's clock, and its foam. */
-  water(): { time: number; edgeGap: number; ripples: boolean; foam: { pipe: number; popped: number; pipeAtEnd: number } };
+  /** The water's clock, its foam, and the biggest jumps in it where two pipes meet. */
+  water(): { time: number; edgeGap: number; ripples: boolean; foam: { ids: number[]; popped: number; atEnd: number }; joints: ReturnType<PipesWater["jointSteps"]> };
   /** Tallest live ripple on the current pipe's water (slow: tests only). */
   ripplePeak(): number;
   /** How far the kitchen's light has filled the picture (0..1). */
@@ -87,9 +87,9 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   const rand = seeded(7);
   const specks: THREE.Vector3[] = [];
   /** The glow lights along a pipe's water (and specks drifting over it, if given somewhere to put them). */
-  const glowAlong = (pipe: Pipe, out: BakedLight[], speckOut?: THREE.Vector3[], r = rand) => {
+  const glowAlong = (pipe: Pipe, out: BakedLight[], speckOut?: THREE.Vector3[], r = rand, upTo = pipe.length) => {
     const R = PIPES.radius;
-    for (let s = 1; s < pipe.length; s += GLOW.glowEvery) {
+    for (let s = 1; s < pipe.length && s <= upTo; s += GLOW.glowEvery) {
       const p = pipe.at(s);
       const w = p.pos.clone().addScaledVector(p.up, -R + PIPES.depth + 0.1);
       out.push({ pos: b(w.x, w.y, w.z), color: factor(GLOW.glow), strength: GLOW.glowStrength, reach: GLOW.glowReach, wrap: 1 });
@@ -103,6 +103,8 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   // (the fixed pipes; the long pipe's pieces are lit as they're made)
   const fixedPipes = level.pipes.slice(0, PIPE_SPECS.length);
   for (const pipe of fixedPipes) glowAlong(pipe, lights, specks);
+  // (and the first glow of the long pipe, which always sets off from the bath's pipe the same way)
+  glowAlong(level.pipes[level.wind.pieces[0]], lights, undefined, undefined, 1);
   const speckCloud = makeSpecks(specks);
   scene.add(speckCloud);
 
@@ -110,9 +112,8 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   /** A pipe's tube, lit by `lit`, and its joints; returns what it added to the scene. */
   const drawPipe = (pipe: Pipe, lit: BakedLight[]): THREE.Object3D[] => {
     const R = PIPES.radius;
-    const curve = new THREE.CatmullRomCurve3(pipe.spec.points.map(([x, y, z]) => b(x, y, z)), false, "centripetal");
     const tube = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, Math.ceil(pipe.length * 3), R, 24, false),
+      tubeGeometry(pipe, b, dir),
       new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }),
     );
     // How near the water each point of the wall is (1 at the bottom, 0 from halfway up), for the water's bounce light
@@ -142,7 +143,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     scene.add(rings);
     return [tube, rings];
   };
-  for (const pipe of fixedPipes) drawPipe(pipe, lights);
+  const fixedDrawn = fixedPipes.map((pipe) => drawPipe(pipe, lights));
 
   // --- The plughole: a shaft straight down into the bath's waste pipe, with the whirlpool at its top ---
   const landing = level.pipes[0].at(level.landAt);
@@ -216,19 +217,36 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   // has been made, lit by its own glow and its neighbours' so the joins match; dropped once it's behind the duck ---
   const buttons = new PipeButtons(level, scene, b);
   const drawn = new Map<number, THREE.Object3D[]>();
+  const undraw = (objs: THREE.Object3D[]) => {
+    for (const o of objs) {
+      scene.remove(o);
+      if (o instanceof THREE.InstancedMesh) o.dispose(); // (its joint geometry is shared)
+      else if (o instanceof THREE.Mesh || o instanceof THREE.Points) {
+        o.geometry.dispose();
+        const m = o.material as THREE.MeshBasicMaterial;
+        m.map?.dispose();
+        m.dispose();
+      }
+    }
+  };
+  /** The long pipe has found its way home through piece `last`: draw the pipes after it again, lit and flowing on from it. */
+  const joinHome = (last: Pipe) => {
+    const lit = [...lights];
+    glowAlong(last, lit);
+    for (let i = level.pipeIndex(last.spec.next); i >= 0; i = level.pipeIndex(level.pipes[i].spec.next)) {
+      // (only the first one's walls are near enough to catch the new light)
+      if (level.pipes[i].spec.name === last.spec.next) {
+        undraw(fixedDrawn[i]);
+        fixedDrawn[i] = drawPipe(level.pipes[i], lit);
+      }
+      water.removePipe(i);
+      water.addPipe(i, lit);
+    }
+  };
   const syncWind = () => {
     for (const [i, objs] of drawn) {
       if (!level.retired.has(i)) continue;
-      for (const o of objs) {
-        scene.remove(o);
-        if (o instanceof THREE.InstancedMesh) o.dispose(); // (its joint geometry is shared)
-        else if (o instanceof THREE.Mesh || o instanceof THREE.Points) {
-          o.geometry.dispose();
-          const m = o.material as THREE.MeshBasicMaterial;
-          m.map?.dispose();
-          m.dispose();
-        }
-      }
+      undraw(objs);
       water.removePipe(i);
       drawn.delete(i);
     }
@@ -251,6 +269,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
       water.addPipe(i, lit);
       drawn.set(i, objs);
       buttons.addPipe(i, pipe);
+      if (next < PIPE_SPECS.length) joinHome(pipe);
     });
   };
   syncWind();
@@ -334,12 +353,37 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
       if (!at) return { depth: NaN, drawnError: NaN };
       const p = duck.object.position, duckAt = new THREE.Vector3(p.x, -p.z, p.y);
       return { depth: at.pos.sub(duckAt).dot(at.up), drawnError: water.surfaceError(level.pipe) };
-    }, water: () => ({ time: water.time, edgeGap: level.mode === "pipe" ? water.edgeGap(level.pipe) : NaN, ripples: water.ripples, foam: { pipe: water.pipeFoam.puffs.length, popped: water.pipeFoam.popped, pipeAtEnd: water.pipeFoamAtEnd() } }), ripplePeak: () => water.ripplePeak(),
+    }, water: () => ({ time: water.time, edgeGap: level.mode === "pipe" ? water.edgeGap(level.pipe) : NaN, ripples: water.ripples, foam: water.soapState(), joints: water.jointSteps() }), ripplePeak: () => water.ripplePeak(),
     whiteout: () => whiteout.show,
     wind: () => ({
       drawn: [...drawn.keys()].map((i) => level.pipes[i].spec.name),
       buttons: level.wind.buttons.map((btn) => ({ pipe: level.pipes[btn.pipe].spec.name, s: btn.s, angle: btn.angle, taken: btn.taken, shown: buttons.shown(btn) })),
     }) } };
+}
+
+/**
+ * A pipe's wall: rings of points upright to the pipe (three a unit), so that where two pipes meet their last and first
+ * rings are the same and no gap shows between them. Normals point out.
+ */
+function tubeGeometry(pipe: Pipe, b: ToThree, dir: (v: THREE.Vector3) => THREE.Vector3): THREE.BufferGeometry {
+  const rows = Math.ceil(pipe.length * 3), round = 24, pos: number[] = [], nor: number[] = [], idx: number[] = [];
+  for (let r = 0; r <= rows; r++) {
+    const p = pipe.at((r / rows) * pipe.length), at = b(p.pos.x, p.pos.y, p.pos.z), up = dir(p.up), right = dir(p.right);
+    for (let c = 0; c <= round; c++) {
+      const a = (c / round) * 2 * Math.PI;
+      const out = up.clone().multiplyScalar(-Math.cos(a)).addScaledVector(right, Math.sin(a));
+      nor.push(out.x, out.y, out.z);
+      pos.push(at.x + PIPES.radius * out.x, at.y + PIPES.radius * out.y, at.z + PIPES.radius * out.z);
+      if (r === rows || c === round) continue;
+      const i = r * (round + 1) + c, j = i + round + 1;
+      idx.push(i, j, i + 1, i + 1, j, j + 1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+  geo.setIndex(idx);
+  return geo;
 }
 
 /** A spiral of pale streaks for the whirlpool's water. */

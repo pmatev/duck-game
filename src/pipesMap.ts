@@ -5,7 +5,7 @@
  * Plain code (no drawing). Positions are Blender axes (x, y ground, z up), in units of 10 cm.
  */
 import * as THREE from "three";
-import { chutePoints, windStart } from "./pipesWind";
+import { chutePoints, WIND_START, windStart } from "./pipesWind";
 
 export const PIPES = {
   /** Pipe radius (units): storybook pipes 35 cm across (Peter's pick). */
@@ -60,6 +60,8 @@ type V3 = [number, number, number];
 export interface PipeSpec {
   name: string;
   points: V3[];
+  /** Which way it heads at its start and its end, where it meets another pipe: both must agree, so they meet exactly in line. */
+  heads?: [V3 | undefined, V3 | undefined];
   /** Water speed on the level (units/s). */
   flow: number;
   /** The speed it builds up to by its end, if it is pushed along harder and harder (units/s). */
@@ -96,6 +98,8 @@ function spiralPoints(): V3[] {
 }
 
 const spiral = spiralPoints();
+/** Level, heading south: how the long pipe leaves its gate into the chute, and the chute meets the spiral. */
+const SOUTH: V3 = [0, -1, 0];
 
 /**
  * The route: plughole -> under the bath (U-bend) -> the long pipe (src/pipesWind.ts, made up as the duck rides it) ->
@@ -108,13 +112,34 @@ export const PIPE_SPECS: PipeSpec[] = [
     points: [[-3, 0, 26.9], [0, 0, 26.7], [2, 0, 26.5], [3.6, 0, 25.5], [5.2, 0, 26.3],
       // (turning north on a quarter circle into the long pipe)
       [6.27, 0.21, 26.25], [7.18, 0.82, 26.2], [7.79, 1.73, 26.15], [7.99, 2.56, 26.12], windStart()],
+    heads: [undefined, WIND_START],
   },
   // From the long pipe's gate down to the bottom of the spiral
-  { name: "chute", kind: "plastic", flow: 3, flowTo: 5, next: "spiral", points: chutePoints(spiral[0]) },
-  { name: "spiral", kind: "iron", flow: 5, flowTo: 7, next: "kitchen", points: spiral },
+  { name: "chute", kind: "plastic", flow: 3, flowTo: 5, next: "spiral", points: chutePoints(spiral[0]), heads: [SOUTH, SOUTH] },
+  { name: "spiral", kind: "iron", flow: 5, flowTo: 7, next: "kitchen", points: spiral, heads: [SOUTH, undefined] },
 ];
 
 export interface PipeSample { pos: THREE.Vector3; tangent: THREE.Vector3; right: THREE.Vector3; up: THREE.Vector3; /** sideways curvature (1/units), + = bending right */ bend: number; water: number }
+
+/** A smooth curve through `points` that sets off and arrives exactly along `heads` (left to its points where there's none). */
+class PipeCurve extends THREE.CatmullRomCurve3 {
+  constructor(points: THREE.Vector3[], [from, to]: [V3 | undefined, V3 | undefined]) {
+    // An extra point beyond each end shapes the curve there: the mirror image of the point inside makes it head straight out
+    const beyond = (end: THREE.Vector3, inside: THREE.Vector3, head?: V3) => {
+      const v = inside.clone().sub(end);
+      if (!head) return end.clone().sub(v);
+      const h = new THREE.Vector3(...head).normalize();
+      return end.clone().add(v).addScaledVector(h, -2 * v.dot(h));
+    };
+    const n = points.length;
+    super([beyond(points[0], points[1], from), ...points, beyond(points[n - 1], points[n - 2], to)], false, "centripetal");
+  }
+  /** (only the stretch between the real ends) */
+  override getPoint(t: number, out?: THREE.Vector3) {
+    const spans = this.points.length - 1;
+    return super.getPoint((1 + t * (spans - 2)) / spans, out);
+  }
+}
 
 /** One pipe, sampled every `step` units along its centre line. */
 export class Pipe {
@@ -124,7 +149,7 @@ export class Pipe {
   static readonly step = 0.1;
 
   constructor(readonly spec: PipeSpec) {
-    this.curve = new THREE.CatmullRomCurve3(spec.points.map(([x, y, z]) => new THREE.Vector3(x, y, z)), false, "centripetal");
+    this.curve = new PipeCurve(spec.points.map(([x, y, z]) => new THREE.Vector3(x, y, z)), spec.heads ?? [undefined, undefined]);
     this.length = this.curve.getLength();
     const n = Math.max(2, Math.ceil(this.length / Pipe.step));
     let prevRight = new THREE.Vector3(0, -1, 0);
