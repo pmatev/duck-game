@@ -171,6 +171,7 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   const eye = { up: new THREE.Vector3(0, 0, 1), look: new THREE.Vector3(), back: CAMERA.back, pool: 0, rest: 0, whirl: 0, shake: 0, lens: CAMERA.slow };
   let drawnS = level.s;
   const holeSpot = (): Spot => ({ s: level.whirl.s, a: level.whirl.y / PER, h: 0 });
+  const hole = new THREE.Vector3();
   const placeCamera = (dt: number) => {
     const k = CAMERA, jump = dt <= 0 || Math.abs(level.s - drawnS) > 8, ease = (secs: number) => (jump ? 1 : 1 - Math.exp(-dt / secs)), { lerp } = THREE.MathUtils;
     drawnS = level.s;
@@ -186,10 +187,10 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     eye.whirl += ((level.whirl.on ? 1 : 0) - eye.whirl) * ease(k.whirl.ease);
     if (level.whirl.on) {
       // Over the plughole, wherever the duck is carried
-      const hole = c.place(holeSpot()), from = hole.clone().addScaledVector(at.along, -k.whirl.back * zoom);
+      hole.copy(c.place(holeSpot()));
+      const from = hole.clone().addScaledVector(at.along, -k.whirl.back * zoom);
       from.z += k.whirl.up * zoom;
       pos.lerp(from, eye.whirl);
-      look.lerp(hole, eye.whirl);
     }
     // (follow where it looks as an offset from the duck, so speed never drags it behind)
     look.sub(me);
@@ -198,7 +199,9 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     pos.addScaledVector(eye.up, 0.35 * eye.shake * Math.sin(level.t * 55));
     cam.position.copy(v3(pos));
     cam.up.copy(v3(eye.up));
-    cam.lookAt(v3(eye.look.clone().add(me)));
+    // (steady on the plughole, not swinging about with the duck going round it)
+    const aim = eye.look.clone().add(me);
+    cam.lookAt(v3(level.whirl.on ? aim.lerp(hole, eye.whirl) : aim));
     const fast = THREE.MathUtils.smoothstep(level.v, k.from, k.to);
     eye.lens += (lerp(k.slow, k.fast, fast) - eye.lens) * ease(0.35);
     if (Math.abs(cam.fov - eye.lens) > 0.01) { cam.fov = eye.lens; cam.updateProjectionMatrix(); }

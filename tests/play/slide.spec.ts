@@ -100,7 +100,7 @@ test.describe("slide showcase", () => {
   test("down the plughole and into the swimming pool", async ({ game }) => {
     test.skip(!game.recording, "only for the clips");
     await slide(game, "place", (await where(game, "jump3")).from - 4);
-    await ride(game, 25, (s) => s.whirl.t > 7, true);
+    await ride(game, 25, (s) => s.whirl.t > 5.5, true);
     await toPool(game);
     await game.seconds(3);
   });
