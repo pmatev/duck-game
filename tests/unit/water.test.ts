@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { hullFit, MAX_DROPS, WATER, waterDrops, type WaterInput } from "../../src/ripples";
+import { gridOver, hullFit, joinUp, MAX_DROPS, WATER, waterDrops, type WaterInput } from "../../src/ripples";
 
 const DT = 1 / 60;
 
@@ -104,5 +104,33 @@ describe("run-up bow wave", () => {
     expect(bow(charged).amount).toBeGreaterThan(bow(calm).amount * 1.1);
     expect(calm.some((d) => d.kind === "foamBow")).toBe(false);
     expect(charged.find((d) => d.kind === "foamBow")?.foam).toBe(true);
+  });
+});
+
+describe("joinUp", () => {
+  const push = (x: number) => [{ kind: "bow" as const, x, y: 0, radius: 0.2, amount: 1 }];
+
+  it("draws a fast duck's push out all the way from where it was, so its wake has no gaps", () => {
+    const [d] = [push(0.6)], last = joinUp(push(0), new Map());
+    joinUp(d, last);
+    expect(d[0]).toMatchObject({ x: 0.6, from: { x: 0, y: 0 } });
+  });
+
+  it("leaves a slow duck's push round, and never drags one across the water when the duck is put somewhere else", () => {
+    for (const x of [0.03, 20]) {
+      const d = push(x);
+      joinUp(d, joinUp(push(0), new Map()));
+      expect(d[0]).not.toHaveProperty("from");
+    }
+  });
+});
+
+describe("gridOver", () => {
+  it("covers the water with cells no bigger than asked, and keeps the outermost ones still", () => {
+    const { res, opening } = gridOver({ minX: -5, maxX: 5, minY: 0, maxY: 4 }, 0.3);
+    expect(10 / res.x).toBeLessThanOrEqual(0.3);
+    expect(4 / res.y).toBeLessThanOrEqual(0.3);
+    expect(opening.x).toBeCloseTo(5 - 10 / res.x);
+    expect(opening.y).toBeCloseTo(2 - 4 / res.y);
   });
 });

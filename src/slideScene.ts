@@ -4,10 +4,12 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { noise } from "./kitchenWater";
+import { rippleLayer, showDuck, bandFor, type WaterOptions } from "./kitchenWater";
+import { gridOver, type WaterInput } from "./ripples";
 import type { SlideLevel } from "./slide";
 import { FLUME, POOL, type Frame, type Stretch } from "./slideCourse";
 import { AMBIENT, celMaterial, flatMaterial, PALETTE, SUN, type PaletteKey } from "./style";
+import { noise, sunAcross, waterColours, waterLook } from "./waterLook";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 const { lerp, clamp, degToRad } = THREE.MathUtils;
@@ -19,6 +21,9 @@ const COLOURS: Record<Stretch, [string, string]> = {
 };
 /** How long each shade runs (units), and how far round the wall the water reaches each side of its middle (radians). */
 const TILE = 5, WET = 0.8;
+
+/** The pool's live ripples: the stretch of it they cover (units), how much of that is behind the duck, their cells, steps a second (few, as big cells make fast waves), and how much bigger than life they are, seen from further off. */
+const POOL_RIPPLES = { long: 44, behind: 20, cell: 0.1, steps: 42, size: 1.5 };
 
 /** How far round the wall the water lies in a bend. */
 export function waterLean(level: SlideLevel, s: number) {
@@ -156,14 +161,14 @@ export function buildFlume(scene: THREE.Object3D, b: ToThree, level: SlideLevel,
   for (let s = tunnel.from, i = 0; s <= tunnel.to; s += 5, i++) hoop(s, FLUME.radius + 0.32, 0.2, hoops[i % 4]);
 
   // --- The water down the flume ---
-  const water = painted("slide-water", { uColor: colour(PALETTE.water), uDeep: colour("#5FB9D6"), uFoam: colour(PALETTE.bubble) }, "uniform vec3 uColor, uDeep, uFoam;", `
+  const water = painted("slide-water", waterColours(), waterLook, `
     float run = vUv.x - uTime * 9.0, d = vUv.y;
     c = mix(uDeep, uColor, smoothstep(0.1, 0.9, abs(d)));
-    float streak = noise(vec2(run * 0.55, d * 7.0)) * noise(vec2(run * 0.9 + 7.0, d * 4.0));
-    c = mix(c, uFoam, 0.75 * smoothstep(0.36, 0.42, streak));
+    // (stretched out, as in any fast water: the duck goes by at up to 30 units a second)
+    c = streaks(c, vec2(run * 0.6, d * 1.6), 1.0);
     float n = noise(vec2(run * 1.6, d * 9.0));
     c = mix(c, uFoam, step(1.0 - 0.07 - 0.12 * n, abs(d)));
-    c = mix(c, uFoam, step(1.0 - vWhite, 0.2 + 0.75 * n) * step(0.04, vWhite));
+    c = mix(c, uFoam, step(1.0 - max(vWhite, 0.22), 0.2 + 0.75 * n));
   `, THREE.DoubleSide);
   const WAVES = 12;
   for (const k of laid) {
@@ -245,7 +250,7 @@ export function buildFlume(scene: THREE.Object3D, b: ToThree, level: SlideLevel,
   return { mesh, many, white, lowest, nearPool, inPool, pool, turn };
 }
 
-export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
+export function buildSlide(scene: THREE.Scene, renderer: THREE.WebGLRenderer, opts: WaterOptions, b: ToThree, level: SlideLevel) {
   const { mesh, many, white, lowest, nearPool, inPool, pool, turn } = buildFlume(scene, b, level);
   let seed = 5;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -306,22 +311,28 @@ export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
   for (const [sx, sy, from] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]]) for (let i = 0; i <= 8; i++) { const a = ((from + i / 8) * Math.PI) / 2; ring.push(new THREE.Vector3(sx * (POOL.long / 2 - corner) + corner * Math.cos(a), 0, -(sy * (POOL.half - corner) + corner * Math.sin(a)))); }
   rim.add(new THREE.CatmullRomCurve3(ring, true, "centripetal"));
   (["coldTap", "sponge", "hotTap"] as const).forEach((key, i) => { const m = mesh(new THREE.TubeGeometry(rim as unknown as THREE.Curve<THREE.Vector3>, 160, 1.35, 14, true), celMaterial(key)); m.position.copy(b(pool.x, pool.y, 1.1 + 1.55 * i)); m.rotation.y = turn; });
-  const rippleAt = Array.from({ length: 8 }, () => new THREE.Vector3(0, 0, -99));
-  const poolWater = painted("slide-pool", { uColor: colour(PALETTE.water), uDeep: colour("#6CC3DB"), uFoam: colour(PALETTE.bubble), uRipple: { value: rippleAt }, uHalf: { value: new THREE.Vector2(POOL.long / 2, POOL.half) } }, "uniform vec3 uColor, uDeep, uFoam; uniform vec3 uRipple[8]; uniform vec2 uHalf;", `
-    vec2 q = abs(vUv) - uHalf + 14.0;
-    float side = 14.0 - 1.2 - (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0)), n = noise(vP * 0.7 + uTime * 0.5);
+  // Its water has the duck's live ripples, as in the bath, on the stretch round the duck (laid flat: x to the right of its middle, y along it)
+  const stretch = { minX: -POOL.half, maxX: POOL.half, minY: 0, maxY: POOL_RIPPLES.long }, grid = { ...gridOver(stretch, POOL_RIPPLES.cell), steps: POOL_RIPPLES.steps, size: POOL_RIPPLES.size };
+  const still = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
+  still.needsUpdate = true;
+  const layer = rippleLayer(renderer, grid, opts, still);
+  /** From the world (Blender axes) to the pool's water laid flat. */
+  const quarter = Math.PI / 2 - turn, spun = (v: THREE.Vector2) => v.rotateAround(new THREE.Vector2(), quarter), laidFlat = (x: number, y: number) => spun(new THREE.Vector2(x - pool.x, y - pool.y));
+  const poolLook = {
+    ...waterColours(), uHalf: { value: new THREE.Vector2(POOL.long / 2, POOL.half) }, uSunDir: { value: spun(sunAcross()) },
+    uHeight: { value: still as THREE.Texture }, uTexel: { value: new THREE.Vector2(1 / grid.res.x, 1 / grid.res.y) }, uBox: { value: new THREE.Vector4(stretch.minX, stretch.minY, 2 * POOL.half, POOL_RIPPLES.long) },
+    uBand: { value: bandFor(POOL_RIPPLES.cell) }, uDuck: { value: new THREE.Vector4() },
+  };
+  const poolWater = painted("slide-pool", poolLook, `uniform sampler2D uHeight; uniform vec4 uBox, uDuck; uniform vec2 uHalf, uSunDir, uTexel; uniform float uBand;\n${waterLook}`, `
+    vec2 q = abs(vUv) - uHalf + 14.0, p = vec2(-vUv.y, vUv.x), uv = (p - uBox.xy) / uBox.zw;
+    float side = 14.0 - 1.2 - (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0));
     if (side < -0.6) discard; // (outside the rounded corners)
-    c = mix(uColor, uDeep, smoothstep(1.0, 9.0, side + 2.0 * noise(vP * 0.2)));
-    // Light dancing on the bottom
-    float web = abs(noise(vP * 0.45 + uTime * 0.35) - noise(vP * 0.45 - uTime * 0.3 + 9.0));
-    c = mix(c, uColor * 1.1 + 0.06, 1.0 - smoothstep(0.03, 0.06, web));
-    float foam = 1.0 - smoothstep(0.25, 0.35, side - 0.4 * n);
-    for (int i = 0; i < 8; i++) {
-      float age = uTime - uRipple[i].z, r = length(vP - uRipple[i].xy);
-      if (age < 0.0 || age > 2.4) continue;
-      float k = 1.0 - age / 2.4;
-      foam = max(foam, step(abs(r - 1.0 - 5.0 * age), 0.45 * k + 0.25 * k * n));
-      foam = max(foam, step(r, 2.2 * k * (0.6 + 0.7 * n)));
+    c = mix(uColor, uDeep, smoothstep(1.0, 9.0, side + 2.0 * noise(p * 0.2)));
+    c = sunWeb(c, p, uTime, 2.0);
+    float foam = max(edgeFoam(side, p, uTime, 2.0), twinkles(p, uTime, 2.0));
+    if (all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
+      c = lightBands(c, -dot(uBand * slopeOf(uHeight, uv, uTexel), uSunDir));
+      foam = max(foam, max(rippleFoam(texture2D(uHeight, uv), p), duckFoam(p, uDuck, uTime)));
     }
     c = mix(c, uFoam, foam);`);
   const sheet = new THREE.PlaneGeometry(POOL.long, 2 * POOL.half).rotateX(-Math.PI / 2), su = sheet.getAttribute("uv");
@@ -344,15 +355,29 @@ export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
   for (const [list, key] of [[shades.a, "hotTap"], [shades.b, "coldTap"]] as const) { many(shade(false), celMaterial(key), list); many(shade(true), white, list); }
   many(new THREE.BoxGeometry(3, 0.15, 6), flatMaterial("pipShirt"), shades.towel, false);
 
-  let next = 0, sum = 0;
+  let sum = 0, rippledAt = NaN;
   return {
     inPool,
     /** Which way the pool runs (radians, Blender axes). */
     turn,
-    /** Rings spreading over the pool from a splash. */
-    ripple(p: THREE.Vector3) { rippleAt[next = (next + 1) % rippleAt.length].set(p.x, p.y, level.t); },
-    clear() { for (const r of rippleAt) r.z = -99; },
-    update(dt: number) {
+    /** Rings spreading over the pool from a splash, this hard (0..1). */
+    ripple(p: THREE.Vector3, hard = 0.7) { const q = laidFlat(p.x, p.y); layer?.splash(q.x, q.y, hard); },
+    clear() { layer?.clear(); rippledAt = NaN; },
+    /** Tallest live ripple (simulation units; slow, for tests). */
+    ripplePeak: () => layer?.peak() ?? 0,
+    /** `duck`: where it is over the pool and its pushes on the water (null: not on the pool); `afloat`: on the water rather than skipping over it. */
+    update(dt: number, duck: WaterInput | null = null, afloat = false) {
+      const at = duck && laidFlat(duck.pos.x, duck.pos.y), swim = duck && at && afloat ? { ...duck, pos: at, vel: spun(duck.vel.clone()), heading: duck.heading + quarter } : null;
+      showDuck(poolLook, swim);
+      if (layer && at) {
+        // The stretch keeps up with the duck
+        if (Math.abs(at.y - rippledAt) > POOL_RIPPLES.behind) { layer.clear(); rippledAt = NaN; }
+        const from = at.y - POOL_RIPPLES.behind;
+        if (layer.due(dt) > 0 && (Number.isNaN(rippledAt) || Math.abs(from - layer.box.minY) > 1)) { layer.scrollTo(from); poolLook.uBox.value.y = layer.box.minY; }
+        rippledAt = at.y;
+        layer.step(dt, swim);
+        poolLook.uHeight.value = layer.texture;
+      }
       clock.value = level.t;
       sum += dt;
       balloons.forEach((g, i) => { g.position.y += 0.6 * Math.sin(sum * 0.4 + 2 * i) * dt; });

@@ -5,16 +5,18 @@
 import * as THREE from "three";
 import type { KitchenLevel } from "./kitchen";
 import { FLOOR, FLOOR_BOUNDS, FLOOR_BOXES, FLOOR_POSTS } from "./kitchenFloor";
-import { boxUniform, CELL, noise, rippleLayer, sheetUniforms, SwellTextures, waterVertex, type WaterOptions } from "./kitchenWater";
-import { HULL_CALM, WATER, type RippleLayer, type WaterInput } from "./ripples";
+import { boxUniform, rippleLayer, sheetUniforms, showDuck, SwellTextures, waterVertex, type WaterOptions } from "./kitchenWater";
+import { gridOver, HULL_CALM, type RippleLayer, type WaterInput } from "./ripples";
+import { CELL, noise, waterLook } from "./waterLook";
 
 const B = FLOOR_BOUNDS, LENGTH = B.maxX - B.minX, WIDTH = B.maxY - B.minY;
 /** The floor's ripples are a little coarser than the bath's: it's four times as big. */
 const FLOOR_CELL = CELL * 1.25;
 
 const fragment = /* glsl */ `
-  uniform vec3 uColor, uDeep, uFoam, uSunColor;
-  uniform float uAmbient, uSun, uTime, uReach, uPour, uGush;
+  uniform vec3 uSunColor;
+  uniform vec4 uDuck;
+  uniform float uAmbient, uSun, uTime, uBand, uReach, uPour, uGush;
   uniform vec2 uSunDir, uTexel, uSwellTexel, uFrom;
   uniform sampler2D uSwell, uHeight;
   uniform vec4 uBox, uSwellBox, uBoxes[${FLOOR_BOXES.length}];
@@ -29,6 +31,7 @@ const fragment = /* glsl */ `
   #include <shadowmask_pars_fragment>
   varying vec2 vP;
   ${noise}
+  ${waterLook}
   void main() {
     vec2 p = vP;
     float ragged = uReach - length(p - uFrom) + 0.9 * noise(p * 1.1 + uTime * 0.4) - 0.5;
@@ -42,13 +45,9 @@ const fragment = /* glsl */ `
 
     vec2 suv = (p - uSwellBox.xy) / uSwellBox.zw, sd = uSwellTexel / uSwellBox.zw, uv = (p - uBox.xy) / uBox.zw;
     float swell = texture2D(uSwell, suv).r;
-    vec2 grad = 0.35 * vec2(
-      texture2D(uSwell, suv + vec2(sd.x, 0.0)).r - texture2D(uSwell, suv - vec2(sd.x, 0.0)).r,
-      texture2D(uSwell, suv + vec2(0.0, sd.y)).r - texture2D(uSwell, suv - vec2(0.0, sd.y)).r) / (2.0 * uSwellTexel);
+    vec2 grad = 0.35 * slopeOf(uSwell, suv, sd) / (2.0 * uSwellTexel);
     vec4 ripple = texture2D(uHeight, uv);
-    grad += 1.2 * vec2(
-      texture2D(uHeight, uv + vec2(uTexel.x, 0.0)).r - texture2D(uHeight, uv - vec2(uTexel.x, 0.0)).r,
-      texture2D(uHeight, uv + vec2(0.0, uTexel.y)).r - texture2D(uHeight, uv - vec2(0.0, uTexel.y)).r);
+    grad += uBand * slopeOf(uHeight, uv, uTexel);
 
     // Shallow enough to see the floor's tiles through it, wobbling
     vec2 seen = p + 0.12 * vec2(noise(p * 1.5 + uTime * 0.5), noise(p * 1.5 - uTime * 0.5)) + 1.5 * grad;
@@ -56,20 +55,17 @@ const fragment = /* glsl */ `
     vec2 square = floor(seen / 3.0);
     vec3 c = uColor * (mod(square.x + square.y, 2.0) < 0.5 ? 1.0 : 0.955);
     c = mix(c, uColor * 1.08 + 0.03, smoothstep(0.478, 0.488, max(tile.x, tile.y)));
-    float s = -dot(grad, uSunDir);
-    c = mix(c, uColor * 1.12 + 0.05, smoothstep(0.04, 0.07, s));
-    c = mix(c, uDeep * 0.9, smoothstep(0.04, 0.07, -s));
+    c = lightBands(c, -dot(grad, uSunDir));
 
-    // Foam: crests, the front edge, the sides, round whatever stands in it, the falls' foot, the washing machine, the duck's trail
+    // Foam: crests, the front edge, the sides, round whatever stands in it, the falls' foot, the washing machine, round the duck and its trail, and sparkles
     float n = noise(p * 5.0 + uTime * 0.6);
     float foam = smoothstep(0.2, 0.25, swell) * (0.5 + 0.9 * n);
-    foam = max(foam, smoothstep(${WATER.foamCrest.toFixed(2)}, ${(WATER.foamCrest + 0.05).toFixed(2)}, ripple.r));
-    foam = max(foam, smoothstep(0.32, 0.38, ripple.b * (0.55 + 0.9 * noise(p * 9.0))));
+    foam = max(foam, max(rippleFoam(ripple, p), max(duckFoam(p, uDuck, uTime), twinkles(p, uTime, 1.0))));
     foam = max(foam, 1.0 - smoothstep(0.35, 0.6, ragged + 0.5 * (n - 0.5)));
     float side = min(min(p.y - uBox.y, uBox.y + uBox.w - p.y), min(p.x - uBox.x, uBox.x + uBox.z - p.x));
     for (int i = 0; i < ${FLOOR_POSTS.length}; i++) side = min(side, length(p - uPosts[i].xy) - uPosts[i].z);
     side = min(side, box);
-    foam = max(foam, 1.0 - smoothstep(0.05, 0.07, side - 0.09 * n));
+    foam = max(foam, edgeFoam(side, p, uTime, 1.0));
     vec2 f = vec2(p.x - uFall.x, max(0.0, abs(p.y - uFall.y) - uFall.z));
     float churn = noise(p * 2.6 + vec2(-uTime * 2.2, uTime)) * 0.9 + noise(p * 6.0 - uTime * 3.0) * 0.4;
     foam = max(foam, uPour * smoothstep(0.0, 0.08, 1.5 * churn - 0.35 - length(f) * 0.42));
@@ -89,10 +85,10 @@ export class LakeWater {
   private readonly swells = new SwellTextures();
 
   constructor(private readonly level: KitchenLevel, scene: THREE.Scene, renderer: THREE.WebGLRenderer, private readonly b: (x: number, y: number, z: number) => THREE.Vector3, opts: WaterOptions) {
-    const res = { x: Math.ceil(LENGTH / FLOOR_CELL), y: Math.ceil(WIDTH / FLOOR_CELL) };
-    this.layer = rippleLayer(renderer, B, res, opts);
+    const grid = gridOver(B, FLOOR_CELL);
+    this.layer = rippleLayer(renderer, grid, opts);
     this.uniforms = {
-      ...sheetUniforms(B, res),
+      ...sheetUniforms(B, grid.res),
       uFrom: { value: new THREE.Vector2() },
       uReach: { value: 0 },
       uPour: { value: 0 },
@@ -116,6 +112,7 @@ export class LakeWater {
     this.mesh.visible = floor.depth > 0;
     if (!this.mesh.visible) return;
     if (this.layer && (duck || this.level.onFloor)) { this.layer.step(dt, duck); u.uHeight.value = this.layer.texture; }
+    showDuck(u, duck);
     u.uTime.value = this.level.t;
     u.uFrom.value.copy(floor.from);
     u.uReach.value = floor.reach;

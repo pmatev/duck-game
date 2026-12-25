@@ -38,6 +38,7 @@ import { setupKitchen, type KitchenHooks } from "./kitchenView";
 import { setupGarden, type GardenHooks } from "./gardenView";
 import { setupPool, type PoolHooks } from "./poolView";
 import { setupSlide, type SlideHooks } from "./slideView";
+import { Splash } from "./splash";
 import { WHIRL, Whirlpool } from "./whirlpool";
 import { WhirlView } from "./whirlView";
 import { LEVELS, levelFrom } from "./levels";
@@ -84,6 +85,8 @@ let water: Water | undefined;
 /** Surfing: extra forward lean (degrees), and how much further ahead the camera may look (x the usual cap). */
 const SURF_LEAN = 6;
 const SURF_REACH = 1.6;
+/** How hard the duck has to bump a side of the tub (0..1) to throw up drops. */
+const SPLASH_FROM = 0.4;
 /** Every NPC in the scene; each is animated once per frame. */
 const npcs: Npc[] = [];
 /** &anim=twos holds each drawing for two frames at 24 fps (12 a second), like stop-motion. */
@@ -124,17 +127,17 @@ if (view === "poses") {
   update = k.update;
   camera = k.camera;
 } else if (view === "garden") {
-  const g = setupGarden(scene, b, params, blenderFov(38));
+  const g = setupGarden(scene, renderer, b, params, blenderFov(38));
   garden = g.hooks;
   update = g.update;
   camera = g.camera;
 } else if (view === "slide") {
-  const w = setupSlide(scene, b, params);
+  const w = setupSlide(scene, renderer, b, params);
   slide = w.hooks;
   update = w.update;
   camera = w.camera;
 } else if (view === "pool") {
-  const p = setupPool(scene, b, params, blenderFov(38));
+  const p = setupPool(scene, renderer, b, params, blenderFov(38));
   pool = p.hooks;
   update = p.update;
   camera = p.camera;
@@ -382,6 +385,7 @@ function setupBath(): THREE.Camera {
   foamView.update();
 
   const fl = (float = new Float());
+  const splashes = new Splash(scene, b);
 
   const rollAxis = new THREE.Vector3();
   const rollQ = new THREE.Quaternion();
@@ -427,6 +431,9 @@ function setupBath(): THREE.Camera {
       bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6, runUp: Math.max(s.runUp, riding), // spray at the beak while surfing
       tap: { x: tp.spoutX, y: tp.spoutY, level: tp.level, t },
     });
+    // A good bump against a side throws up drops
+    if (dt > 0 && bump > lastBump + 1e-6 && bump > SPLASH_FROM) splashes.at(s.pos.x, s.pos.y, TUB_WATER.z + fl.waveHeight, 0.6 * bump);
+    splashes.update(dt);
     if (squeak > lastSqueak + 1e-6) for (const npc of npcs) npc.play("notice", 0.15);
     w.showSwell(wv);
     if (dt > 0) { lastBump = bump; lastSqueak = squeak; } // like Float, only real frames count
@@ -558,8 +565,8 @@ if (params.has("test")) {
       update(0);
       return game.step(0);
     },
-    /** Largest wave height anywhere in the tub (simulation units; 0 = flat calm). */
-    waterPeak() { return water?.peak() ?? 0; },
+    /** Tallest live ripple in the tub, or on the garden's, slide's or pool's water (simulation units; 0 = flat calm). */
+    waterPeak() { return water?.peak() ?? (garden ?? slide ?? pool)?.ripplePeak() ?? 0; },
     teleport(x: number, y: number, headingDeg?: number) {
       sim?.teleport(x, y, headingDeg);
       if (sim) follow?.snap(sim.pos);
