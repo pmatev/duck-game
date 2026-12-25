@@ -309,27 +309,29 @@ describe("garden: the wave to the slide", () => {
     return g;
   };
 
-  it("comes when Mum quacks, and takes the duck and every duckling through the fence and up to the slide, wherever they are", () => {
-    for (const [x, y] of [[26, 1], [1, 0], [8, -9], [33, 5], [20, 11], [POND.pads[4].x, POND.pads[4].y]]) for (const push of [0, 1, -1]) {
-      const g = home(x, y);
-      let t = 0, was = g.z, quacks = 0;
+  it.each([[26, 1], [1, 0], [8, -9], [33, 5], [20, 11], [POND.pads[4].x, POND.pads[4].y]])("comes when Mum quacks, and takes everyone through the fence and up to the slide, from %d, %d", (x, y) => {
+    for (const push of [0, 1, -1]) {
+      const g = home(x, y), { mouth, pondZ } = g.course;
+      // (worst cases, checked once at the end: checking every step is slow)
+      let t = 0, was = g.z, quacks = 0, jolt = 0, off = 0, overNest = Infinity;
       for (; t < 30 && !g.finished; t += DT) {
         g.sim.setStick(push, 0);
         if (Math.round(t / DT) % 50 === 0) g.squeak();
         g.step(DT);
         quacks += Number(g.quacked);
-        expect(Math.abs(g.z - was), `jolt at ${g.surge.at.toFixed(1)} from ${x}, ${y}`).toBeLessThan(1);
+        jolt = Math.max(jolt, Math.abs(g.z - was));
         was = g.z;
-        // Over the top of the nest, not through it
-        if (g.mode === "carried" && Math.hypot(g.sim.pos.x - g.nest.x, g.sim.pos.y - g.nest.y) < 1.8) expect(g.z - g.course.pondZ, `nest, from ${x}, ${y}`).toBeGreaterThan(1.3);
-        const at = g.sim.pos.x - g.course.mouth.x, off = Math.abs(g.sim.pos.y - g.course.mouth.y);
-        if (at > FENCE.x - 1) expect(off).toBeLessThan(FENCE.gap - 0.5);
+        if (g.mode === "carried" && Math.hypot(g.sim.pos.x - g.nest.x, g.sim.pos.y - g.nest.y) < 1.8) overNest = Math.min(overNest, g.z - pondZ);
+        if (g.sim.pos.x - mouth.x > FENCE.x - 1) off = Math.max(off, Math.abs(g.sim.pos.y - mouth.y));
       }
       expect(g.finished).toBe(true);
       expect(quacks).toBe(1);
       expect(t).toBeLessThan(16);
-      expect(g.sim.pos.x - g.course.mouth.x).toBeGreaterThan(PARK.x - 10);
-      expect(g.z - g.course.pondZ).toBeGreaterThan(0.95 * g.surge.top);
+      expect(jolt).toBeLessThan(1);
+      expect(off, "through the gap in the fence").toBeLessThan(FENCE.gap - 0.5);
+      expect(overNest, "over the top of the nest, not through it").toBeGreaterThan(1.3);
+      expect(g.sim.pos.x - mouth.x).toBeGreaterThan(PARK.x - 10);
+      expect(g.z - pondZ).toBeGreaterThan(0.95 * g.surge.top);
       for (const k of g.ducklings) {
         expect(k.state).toBe("aboard");
         expect(k.pos.distanceTo(new THREE.Vector3(g.sim.pos.x, g.sim.pos.y, g.z))).toBeLessThan(10);
