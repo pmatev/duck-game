@@ -70,8 +70,6 @@ export const LAKE = {
   /** Each gush also sends a wave this big rolling towards the back door. */
   washerSlosh: 0.5,
   washerPush: 1.6,
-  /** The dog flap opens to a surfing duck; a wave that slipped by just before it still counts, this long (s). */
-  flapGrace: 1.5,
 };
 
 export const FLOOR_BOUNDS: Bounds = { minX: FLOOR.minX, maxX: FLOOR.maxX, minY: FLOOR.minY, maxY: FLOOR.maxY };
@@ -210,5 +208,5 @@ export class KitchenFloor {
   /** Something thumped the flap (`speed` units/s): it swings out. */
   knockFlap(speed: number) { this.flapVel += 4 * speed; }
 
-  atFlap(y: number) { return Math.abs(y - FLOOR.flap.y) < FLOOR.flap.halfWidth + 0.4; }
+  atFlap(y: number) { return Math.abs(y - FLOOR.flap.y) < FLOOR.flap.halfWidth + 0.8; }
 }
