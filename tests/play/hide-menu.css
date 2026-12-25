@@ -1,0 +1,2 @@
+/* The approved pictures are of the game's art, so the level menu's button stays out of them. */
+#levels-button { visibility: hidden !important; }
