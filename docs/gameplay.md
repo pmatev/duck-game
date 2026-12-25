@@ -17,9 +17,15 @@ You're a rubber duck floating in a bathtub. There is no failure and no timer yet
 | Touch | Put a finger down anywhere and drag. A thumbstick appears under the finger, and a longer drag pushes harder | Quick tap, with the same finger or a second one while paddling |
 | Gamepad | Left stick (a gentle tilt is slow) or d-pad | A |
 
+The level menu opens with the Levels button in the top right corner, M, Esc or Start on a gamepad. Pick a level with a click or tap, the arrows and Enter, its number, or the d-pad and A.
+
 In the kitchen, squeaking out of the sink is also a hop. R starts the pipe ride or the kitchen again.
 
 Directions are screen directions: up paddles away from the camera, whatever way the duck is facing. Held keys are released when the window loses focus, so the duck never paddles on by itself.
+
+## The level menu
+
+Every level can be chosen at any time, from any other; nothing has to be unlocked. The menu shows a picture card for each level. The game stands still while it is open, and "Keep playing" (or the same key again) goes back to where you were. A chosen level always starts from its beginning, including the one you're in. The list of levels is in `src/levels.ts`, and `node scripts/level-pictures.mjs` retakes the pictures.
 
 ## Mechanics
 
@@ -55,7 +61,7 @@ Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squa
 - **The burst.** Water shoots up through the plughole and throws the duck into a sink of floating washing-up.
 - **Filling the sink.** Push the sponge over the plughole (the drain draws it in slowly by itself), then bump the back of the sink by the tap, or lean on it. The sink fills in about 10 s and spills over.
 - **The counter river.** A big wave leads the flood along the counter, and another rolls down it every 9 s while the tap runs. The current carries the duck and everything floating round the kettle, toaster, scales, coffee machine and herb pot to the far edge, where it pulls harder.
-- **Out of the water.** Past the sink, squeaking is also a hop, high enough to get onto the chopping board. The duck skids on wet surfaces and only shuffles on dry ones. Turn the tap off and the counter drains, stays wet for 15 s, then dries.
+- **Out of the water.** Past the sink, squeaking is also a hop, high enough to get onto the chopping board or Biscuit's bed. The duck takes its speed with it into a hop, can be steered in the air, and glides on a little when it lands. Hops are forgiving: one just after slipping off an edge still works, and one asked for just before landing happens on landing. The duck skids on wet surfaces and waddles more slowly on dry ones. It also glides further than in the bath when the player lets go in the water. Turn the tap off and the counter drains, stays wet for 15 s, then dries.
 - **The scales.** Hop into the low pan and an orange wobbles off the shelf above into the other one, which flings the duck up. Sit still and it lands on the top shelf; point somewhere and it flies that way. The oranges float off, and there's always another.
 - **Giant bubbles.** Bump or lean on the washing-up liquid bottle and it blows a bubble. Paddle into the bubble to ride it up: it climbs slowly, can be steered, and pops on a squeak or after 14 s.
 - **The top shelf.** Over the counter, with the third magnet and the baking tray.
@@ -64,7 +70,7 @@ Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squa
 - **The floor.** A dip by the back door fills with a wide, shallow lake that stays once it's there. While the falls run, a big wave rolls across it every 7 s, to the back door, past a bar stool, a pedal bin, a child's step stool (which can be hopped up) and a mop bucket. A washing machine, cooker and fridge line the back wall.
 - **The washing machine.** Bump or lean on it and it shakes, then gushes three sets of waves. It can flood a dry floor by itself, so a duck that hopped down without the water isn't stranded.
 - **The to-do note.** It lists the goals of the part you're in: the sink, the counter, the top shelf or the floor.
-- **Biscuit's bed.** Hop on and it's springy: hops from it go more than twice as high, enough to reach the second magnet.
+- **Biscuit's bed.** Hop on and it's springy: hops from it go much higher, enough to reach the second magnet.
 - **The dog flap.** Paddle, hop, surf or sledge into it and it bangs open: the duck flies out into the light, and the garden loads. It only rattles if the duck just drifts against it.
 
 ## The garden (rough version)

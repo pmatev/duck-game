@@ -120,9 +120,9 @@ export class KitchenFloor {
     return FLOOR.z + (boxAt(x, y)?.top ?? 0);
   }
 
-  /** The still water's height at (x, y), or null where it hasn't got to. */
-  waterAt(x: number, y: number): number | null {
-    return this.depth > 0 && !boxAt(x, y) && Math.hypot(x - this.from.x, y - this.from.y) < this.reach ? this.level : null;
+  /** The still water's height at (x, y), or null where it hasn't got to, or for something at height `z` above the bin's or the bucket's top. */
+  waterAt(x: number, y: number, z = -Infinity): number | null {
+    return this.depth > 0 && this.groundAt(x, y, z) === FLOOR.z && Math.hypot(x - this.from.x, y - this.from.y) < this.reach ? this.level : null;
   }
 
   step(dt: number, pouring: boolean) {

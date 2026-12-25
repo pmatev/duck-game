@@ -160,6 +160,8 @@ export class DuckSim {
   /** Seconds since the duck stopped paddling and came to rest on the water (drifting with it still counts). */
   stillFor = 0;
   private strokePhase = 0;
+  /** Drag after letting go (per second): TUNING.settle, unless a level where nothing watches the duck lets it glide on. */
+  settle = TUNING.settle;
   readonly keys = new Set<string>();
   /** Current analog stick, after the dead zone (see setStick). */
   readonly stick = new THREE.Vector2();
@@ -251,7 +253,7 @@ export class DuckSim {
     this.swirl.copy(swirl);
     this.flow.set(flow?.flowX ?? 0, flow?.flowY ?? 0).add(this.coast);
     // Drag can only follow changing water so closely: allow for that lag when deciding the duck has come to rest
-    return dt > 0 ? (1.5 * this.flow.distanceTo(prevFlow)) / dt / TUNING.settle : 0;
+    return dt > 0 ? (1.5 * this.flow.distanceTo(prevFlow)) / dt / this.settle : 0;
   }
 
   /** The direction the player is asking for (unit length, or zero) and how hard (0..1). */
@@ -293,7 +295,7 @@ export class DuckSim {
 
   /** No input: settle quickly so the duck can freeze on cue, then float with the water like any toy. */
   private letGo(dt: number, flowLag: number, spin: number) {
-    this.dragTowardsFlow(Math.exp(-TUNING.settle * dt));
+    this.dragTowardsFlow(Math.exp(-this.settle * dt));
     if (this.vel.distanceTo(this.flow) < STOP_SPEED + flowLag) this.resting = true;
     // At rest it moves only as the water does, however the water changes or nudges it against a side
     if (this.resting) {

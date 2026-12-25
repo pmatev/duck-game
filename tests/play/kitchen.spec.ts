@@ -104,6 +104,23 @@ test("kitchen: Space hops on the counter, and holding it down is one hop", async
   await game.page.keyboard.up("Space");
 });
 
+test("kitchen: a duck on the move hops onto Biscuit's bed and keeps going after the keys are let go", async ({ game }) => {
+  await kitchen(game, "place", 44.7, -5, -90);
+  await game.seconds(2, false); // (the camera swings round to the floor)
+  await paddleTo(game, 44.7, -20, 3, (s) => s.y < -6);
+  const from = await state(game);
+  expect(from.mode).toBe("land");
+  await game.play([{ hold: await kitchenKeys(game, 0, -1), tap: "Space", seconds: 0.3 }], { draw: false });
+  const up = await state(game);
+  expect(up.mode).toBe("air");
+  await game.step(6);
+  expect((await state(game)).vy).toBeCloseTo(up.vy); // flies straight on, no keys held
+  await game.seconds(3);
+  const on = await state(game);
+  expect(on.mode).toBe("land");
+  expect(on.z).toBeCloseTo(-8.1);
+});
+
 test("kitchen: the scales fling the duck up to the top shelf, and the tray sledges it down to the floor", async ({ game }) => {
   await kitchen(game, "setLevel", -1);
   await kitchen(game, "place", 16, 0.5, 0, 1);
@@ -160,6 +177,21 @@ test.describe("kitchen showcase", () => {
     for (let i = 0; i < 6 && !(await state(game)).goalsDone.includes("bounce"); i++) {
       const s = await state(game);
       await game.play([{ hold: await kitchenKeys(game, 44.75 - s.x, -9.7 - s.y), tap: "Space", seconds: 1 }]);
+    }
+    expect((await state(game)).goalsDone).toContain("bounce");
+    await game.seconds(1.5);
+  });
+
+  test("hop about the dry floor and up onto Biscuit's bed for the magnet", async ({ game }) => {
+    test.skip(!game.recording, "only for the clips");
+    await kitchen(game, "place", 54, -11, 180);
+    await game.seconds(4, false); // (the camera swings round to the floor)
+    // Waddle, hop on the move, then hop with the keys let go: it flies and glides on
+    const left = await kitchenKeys(game, -1, 0);
+    await game.play([{ hold: left, seconds: 0.8 }, { hold: left, tap: "Space", seconds: 1 }, { tap: "Space", seconds: 1.5 }]);
+    for (let i = 0; i < 8 && !(await state(game)).goalsDone.includes("bounce"); i++) {
+      const s = await state(game);
+      await game.play([{ hold: await kitchenKeys(game, 44.75 - s.x, -9.7 - s.y), tap: "Space", seconds: 0.45 }, { seconds: 0.7 }]);
     }
     expect((await state(game)).goalsDone).toContain("bounce");
     await game.seconds(1.5);

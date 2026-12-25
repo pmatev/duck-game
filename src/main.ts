@@ -38,9 +38,11 @@ import { setupGarden, type GardenHooks } from "./gardenView";
 import { setupSlide, type SlideHooks } from "./slideView";
 import { WHIRL, Whirlpool } from "./whirlpool";
 import { WhirlView } from "./whirlView";
+import { LEVELS, levelFrom } from "./levels";
+import { LevelMenu } from "./levelMenu";
 
 const params = new URLSearchParams(location.search);
-const view = params.get("view") ?? (["pipes", "kitchen", "garden", "slide"].find((level) => level === params.get("level")) ?? "bath");
+const view = params.get("view") ?? levelFrom(params);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: params.has("shot") });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -84,7 +86,11 @@ const SURF_REACH = 1.6;
 const npcs: Npc[] = [];
 /** &anim=twos holds each drawing for two frames at 24 fps (12 a second), like stop-motion. */
 const animStep = params.get("anim") === "twos" ? 1 / 12 : 0;
+/** The level menu, on the playable levels only (not the model sheets and line-ups). The game stands still while it's open. */
+const menu = LEVELS.some((level) => level.id === view) ? new LevelMenu(view) : undefined;
 function tick(dt: number) {
+  menu?.poll();
+  if (menu?.open) return;
   update(dt);
   for (const npc of npcs) npc.update(dt);
 }
