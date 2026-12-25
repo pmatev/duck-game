@@ -7,7 +7,7 @@
  * Builds the base ref (in a temporary git worktree) and the working tree, plays the same scripted
  * sessions in both in test mode (fixed 60 Hz timestep, so runs are repeatable), and compares:
  *   - the game state after every frame (position, speed, heading, squeak, bob, ripples, camera, ...)
- *   - the picture on screen at every checkpoint, pixel for pixel
+ *   - the to-do lists and notes on screen, and the picture at every checkpoint, pixel for pixel
  *   - console errors
  * Exits 0 and prints "SAME" when everything matches; otherwise prints the first differences, saves the
  * differing pictures to playtest-output/same-behaviour/, and exits 1.
@@ -27,7 +27,7 @@ const root = resolve(import.meta.dirname, "..");
 const outDir = join(root, "playtest-output/same-behaviour");
 /** Numbers may differ by this much (float noise from reordered arithmetic); anything more is a change. */
 const TOLERANCE = 1e-9;
-/** Record the state every this many frames. Each step renders a frame, which is slow in software WebGL. */
+/** Record the state every this many frames. */
 const SAMPLE_EVERY = 4;
 
 // Seeded random numbers (same generator as tests/play/game.ts), so the wander is the same every run.
@@ -51,7 +51,11 @@ function wander(seed, steps) {
   return moves;
 }
 
-/** The sessions played on both builds. Keep these broad: they are the proof that nothing changed. */
+/**
+ * The sessions played on both builds. Keep these broad: they are the proof that nothing changed.
+ * Each move: hold these keys for some seconds, after an optional resize, key tap, click or test hook
+ * (`call`: a path in window.__game, then its arguments).
+ */
 const SESSIONS = [
   { name: "lap of the tub", moves: [
     { seconds: 0.5 }, { hold: ["ArrowLeft"], seconds: 4.5 }, { hold: ["ArrowUp"], seconds: 1.4 },
@@ -77,6 +81,31 @@ const SESSIONS = [
   { name: "resize mid-game", moves: [
     { hold: ["ArrowRight"], seconds: 0.5 }, { resize: { width: 500, height: 900 }, seconds: 0.5 }, { hold: ["ArrowLeft"], seconds: 0.5 },
   ] },
+  { name: "tap, waves and the plug", moves: [
+    { call: ["tap", true], seconds: 2 }, { hold: ["ArrowRight"], seconds: 1.5 }, { call: ["splash", 0, 3, 0.4], seconds: 1.5 },
+    { call: ["tap", true], seconds: 0.5 }, { call: ["whirl", true, true], hold: ["ArrowLeft"], seconds: 1.5 },
+  ] },
+  { name: "pipes: down the plughole", query: "level=pipes", moves: [
+    { seconds: 1 }, { seconds: 1.5 }, { hold: ["ArrowUp"], seconds: 3 }, { call: ["pipes.surge", "bath", 1], hold: ["ArrowUp"], seconds: 2 },
+    { tap: "Space", seconds: 1 }, { hold: ["ArrowDown", "ArrowLeft"], seconds: 1.5 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 2 },
+  ] },
+  { name: "pipes: the long pipe and its buttons", query: "level=pipes", moves: [
+    { call: ["pipes.place", "wind", 1], seconds: 0.5 }, { hold: ["ArrowUp"], seconds: 4 }, { hold: ["ArrowUp", "ArrowLeft"], seconds: 2 },
+    { hold: ["ArrowUp", "ArrowRight"], seconds: 2 }, { hold: ["ArrowUp"], seconds: 4 }, { call: ["pipes.caught", 4], hold: ["ArrowUp"], seconds: 6 },
+  ] },
+  { name: "pipes: the chute and the spiral", query: "level=pipes&buttons=0", moves: [
+    { call: ["pipes.place", "chute", 1], seconds: 1 }, { hold: ["ArrowLeft"], seconds: 1.5 }, { hold: ["ArrowRight"], seconds: 1.5 },
+    // (stop short of the top: the page moves on to the kitchen there)
+    { call: ["pipes.place", "spiral", 44], seconds: 0.5 },
+  ] },
+  { name: "kitchen: burst in and paddle the sink", query: "level=kitchen&from=pipes", moves: [
+    { seconds: 1.2 }, { seconds: 1.8 }, { hold: ["ArrowLeft"], seconds: 1.5 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 1.5 }, { tap: "Space", seconds: 1 },
+  ] },
+  { name: "kitchen: flood the counter and ride it", query: "level=kitchen", moves: [
+    { call: ["kitchen.placeToy", "sponge", -3, -0.5], seconds: 0.1 }, { call: ["kitchen.setLevel", -0.15], seconds: 0.1 },
+    { call: ["kitchen.place", 3, 1, 0], seconds: 0.1 }, { call: ["kitchen.turnTap"], seconds: 1 },
+    { hold: ["ArrowRight"], seconds: 6 }, { hold: ["ArrowRight", "ArrowUp"], tap: "Space", seconds: 2 }, { hold: ["ArrowRight"], seconds: 3 },
+  ] },
   { name: "pose sheet", query: "view=poses", moves: [{ seconds: 0.1 }] },
 ];
 
@@ -99,7 +128,6 @@ function serve(dir) {
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
 }
 
-/** Play one session against one build, recording the state through it and a picture per checkpoint. */
 /** Run jobs at most `limit` at a time (software WebGL is CPU-bound). */
 async function pool(jobs, limit) {
   const results = [];
@@ -110,6 +138,7 @@ async function pool(jobs, limit) {
   return results;
 }
 
+/** Play one session against one build, recording the state through it and a picture per checkpoint. */
 async function play(browser, url, s) {
   const page = await browser.newPage({ viewport: s.viewport ?? { width: 960, height: 540 }, deviceScaleFactor: 1 });
   const errors = [];
@@ -120,12 +149,27 @@ async function play(browser, url, s) {
   const extra = () => page.evaluate(() => {
     const g = window.__game;
     const pick = (f) => { try { return f(); } catch { return undefined; } };
-    return { camera: pick(() => g.camera?.()), model: pick(() => g.modelHeading?.()) };
+    return {
+      camera: pick(() => g.camera?.()), model: pick(() => g.modelHeading?.()),
+      pipes: pick(() => g.pipes.camera() && { camera: g.pipes.camera(), water: g.pipes.water(), wind: g.pipes.wind(), light: g.pipes.whiteout() }),
+      text: document.body.innerText, // the to-do lists and notes drawn over the picture
+    };
   });
   const frames = [await page.evaluate(() => window.__game.step(0))];
   const shots = [];
   for (const m of s.moves) {
-    if (m.resize) await page.setViewportSize(m.resize);
+    if (m.resize) {
+      await page.setViewportSize(m.resize);
+      // The page hears about its new size a little later: step only once the picture has it
+      await page.waitForFunction(({ width, height }) => {
+        const c = document.querySelector("canvas");
+        return c.width === width && c.height === height;
+      }, m.resize);
+    }
+    if (m.call) await page.evaluate(([path, ...args]) => {
+      const keys = path.split("."), name = keys.pop();
+      keys.reduce((o, k) => o[k], window.__game)[name](...args);
+    }, m.call);
     for (const k of m.hold ?? []) await page.keyboard.down(k);
     if (m.tap) await page.keyboard.press(m.tap);
     if (m.click) await page.mouse.click(480, 270);
@@ -133,7 +177,14 @@ async function play(browser, url, s) {
     // Step and grab the picture in one go: the canvas is only readable right after it is drawn
     const res = await page.evaluate(([n, every]) => {
       const out = [];
-      for (let left = n; left > 0; left -= every) out.push(window.__game.step(Math.min(every, left)));
+      for (let left = n; left > 0; left -= every) {
+        // Unseeded random numbers (where the pipes' foam comes back) go by the game's clock, not by how many were
+        // drawn before: three.js draws some for every object it makes, so a refactor may change how many.
+        const luck = (window.__game.frame * 0.6180339887) % 1;
+        Math.random = () => luck;
+        // (only the last frame needs drawing: drawing is the slow part, and only its picture is compared)
+        out.push(window.__game.step(Math.min(every, left), undefined, left <= every));
+      }
       if (!n) out.push(window.__game.step(0));
       return { out, shot: document.querySelector("canvas").toDataURL("image/png") };
     }, [n, SAMPLE_EVERY]);
