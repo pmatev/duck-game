@@ -234,8 +234,11 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     const lit = [...lights];
     glowAlong(last, lit);
     for (let i = level.pipeIndex(last.spec.next); i >= 0; i = level.pipeIndex(level.pipes[i].spec.next)) {
-      undraw(fixedDrawn[i]);
-      fixedDrawn[i] = drawPipe(level.pipes[i], lit);
+      // (only the first one's walls are near enough to catch the new light)
+      if (level.pipes[i].spec.name === last.spec.next) {
+        undraw(fixedDrawn[i]);
+        fixedDrawn[i] = drawPipe(level.pipes[i], lit);
+      }
       water.removePipe(i);
       water.addPipe(i, lit);
     }

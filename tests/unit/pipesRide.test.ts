@@ -108,6 +108,17 @@ describe("pipes: soap foam along the ride", () => {
     expect(soap.atEnd()).toBeLessThan(0.4);
   });
 
+  it("stays as thick in fast water as in slow, and a long pause doesn't bring a pile of it", () => {
+    const soap = new PipeSoap(20, reach), near = (y: number) => soap.foam.puffs.filter((p) => p.y > y && p.y < y + 20).length;
+    const slow = near(20);
+    let y = 20, thick = 0, n = 0;
+    for (; y < 350; y += 7 / 60) { soap.step(1 / 60, y, reach, undefined, () => 4.2); if (y > 120) { thick += near(y); n++; } }
+    expect(thick / n).toBeGreaterThan(slow * 0.75);
+    const before = soap.foam.puffs.length;
+    soap.step(30, y, reach, undefined, () => 1.5);
+    expect(soap.foam.puffs.length - before).toBeLessThan(3);
+  });
+
   it("starts afresh only when the duck is put somewhere new", () => {
     const soap = new PipeSoap(20, reach), foam = soap.foam;
     soap.step(1 / 60, 120, reach, undefined, () => 1.5);

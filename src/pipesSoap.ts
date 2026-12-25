@@ -5,7 +5,7 @@
  *
  * Plain code (no drawing), so unit tests can check it.
  */
-import { Foam } from "./foam";
+import { Foam, FOAM } from "./foam";
 import { FLOW, SHEET_HALF } from "./pipesFlow";
 
 export const SOAP = {
@@ -50,6 +50,8 @@ export class PipeSoap {
     if (!(Math.abs(y - this.y) <= SOAP.jump)) this.fresh(y, reach);
     this.y = y;
     if (!(dt > 0)) return;
+    dt = Math.min(dt, 0.05); // (as the duck and the foam do after a long pause)
+    const driftAt = (at: number) => Math.min(flowAt(at), FOAM.maxSpeed);
     const { foam } = this, { lo, hi } = this.stretch(y, reach), was = { lo: this.lo, hi: this.hi };
     this.lo = lo;
     this.hi = hi;
@@ -59,12 +61,12 @@ export class PipeSoap {
     // Gone: left behind, or carried past the end of the water drawn
     for (let i = foam.puffs.length - 1; i >= 0; i--) if (foam.puffs[i].y < lo - 0.01 || foam.puffs[i].y > reach.to - 0.6) foam.puffs.splice(i, 1);
     // The stretch reaches further than the foam at its far end has drifted: a new clump for each bare bit
-    this.bareAhead = Math.max(0, this.bareAhead + hi - was.hi - flowAt(hi) * dt);
+    this.bareAhead = Math.max(0, this.bareAhead + hi - was.hi - driftAt(hi) * dt);
     for (; this.bareAhead >= SOAP.clump; this.bareAhead -= SOAP.clump) {
       this.froth(Math.round(SOAP.clump * FLOW.pipeFoam), hi - this.bareAhead + SOAP.clump / 2);
     }
     // Water flowing in from upstream (while the duck is slower than the foam) brings foam with it
-    this.owed = Math.max(0, this.owed + (flowAt(lo) * dt - (lo - was.lo)) * FLOW.pipeFoam);
+    this.owed = Math.max(0, this.owed + (driftAt(lo) * dt - (lo - was.lo)) * FLOW.pipeFoam);
     for (; this.owed >= 1; this.owed--) this.froth(1, lo + 1.3);
   }
 
