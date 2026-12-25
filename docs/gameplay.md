@@ -54,12 +54,12 @@ Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squa
 - **The burst.** Water shoots up through the plughole and throws the duck into a sink of floating washing-up.
 - **Filling the sink.** Push the sponge over the plughole (the drain draws it in slowly by itself), then bump the back of the sink by the tap, or lean on it. The sink fills in about 10 s and spills over.
 - **The counter river.** A big wave leads the flood along the counter, and another rolls down it every 9 s while the tap runs. The current carries the duck and everything floating round the jars to the far edge, where it pulls harder.
-- **Out of the water.** Past the sink, squeaking is also a hop, high enough to get onto the chopping board. The duck skids on wet surfaces and only shuffles on dry ones. Turn the tap off and the counter drains, stays wet for 15 s, then dries.
+- **Out of the water.** Past the sink, squeaking is also a hop, high enough to get onto the chopping board or Biscuit's bed. The duck takes its speed with it into a hop, can be steered in the air, and glides on a little when it lands. Hops are forgiving: one just after slipping off an edge still works, and one asked for just before landing happens on landing. The duck skids on wet surfaces and waddles more slowly on dry ones. It also glides further than in the bath when the player lets go in the water. Turn the tap off and the counter drains, stays wet for 15 s, then dries.
 - **The waterfall.** Past the counter's far edge the flood falls to the floor, and the duck goes with it. Whatever was floating comes down too. The camera swings round to look towards the back door. There is no way back up; R starts again any time.
 - **The floor.** A dip by the back door fills with a wide, shallow lake that stays once it's there. While the falls run, a big wave rolls across it every 7 s, past the stools, to the back door.
 - **The washing machine.** Bump or lean on it and it shakes, then gushes three sets of waves. It can flood a dry floor by itself, so a duck that hopped down without the water isn't stranded.
 - **The to-do note.** It lists the goals of the part you're in: the sink and counter, or the floor.
-- **Biscuit's bed.** Hop on and it's springy: hops from it go more than twice as high, enough to reach the second magnet.
+- **Biscuit's bed.** Hop on and it's springy: hops from it go much higher, enough to reach the second magnet.
 - **The dog flap.** Surf a wave into it and it bangs open: the duck flies out into the garden, and the finale card offers "Play again" (the kitchen) or another ride down the pipes. Paddling into it only rattles it.
 
 ## Views and test mode

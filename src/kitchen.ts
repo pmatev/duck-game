@@ -69,16 +69,28 @@ export const KITCHEN = {
   burstUp: 9,
   burstAcross: 1.5,
   burstSpin: 9,
-  /** Hopping: speed up and along, and gravity. */
-  hopUp: 4.6,
+  /** Hopping: speed up and along (a duck already going faster keeps its speed), and gravity. High enough for Biscuit's bed from a dry floor. */
+  hopUp: 5.4,
   hopAlong: 2.8,
   gravity: 12,
-  /** Skidding on the wet counter: push, drag and turning (degrees/s). On the dry it only shuffles. */
+  /** Steering in the air: how fast the duck's speed can change (units/s per s). Without steering it flies on as it was going. */
+  airAccel: 10,
+  /** Forgiving hops: this long (s) after slipping off an edge the duck can still hop, and a hop asked for this long before landing happens as it lands. */
+  coyote: 0.15,
+  hopEarly: 0.15,
+  /** A hop that comes down this little (units) short of the top of a step still makes it. */
+  ledge: 0.2,
+  /** Share of its speed the duck keeps on landing, and on each bounce of Biscuit's bed. */
+  landKeep: 0.8,
+  bounceKeep: 0.6,
+  /** Drag afloat after letting go (the bath's is TUNING.settle): a longer glide, so there's still way on for a hop. It still stops within about a second. */
+  settle: 4,
+  /** Skidding on the wet counter: push, drag and turning (degrees/s). On the dry it waddles, slower and stopping sooner. */
   skidAccel: 4,
   skidDrag: 1.3,
   skidTurn: 260,
-  dryAccel: 4,
-  dryDrag: 8,
+  dryAccel: 5,
+  dryDrag: 3.5,
   /** Seconds the counter stays wet once the water has gone, and how far waves wet the chopping board's edge. */
   wetTime: 15,
   boardWet: 0.9,
@@ -165,12 +177,18 @@ export class KitchenLevel {
   private leaning = 0;
   private nextGlug = 0;
   private spinning = 0;
+  /** Seconds since the duck last stood on something it slipped or bounced off (Infinity after a hop), and whether that was Biscuit's bed. */
+  private sinceStood = Infinity;
+  private stoodOnBed = false;
+  /** Seconds left of a hop asked for in the air. */
+  private hopWanted = 0;
   private fresh = false;
   /** Seconds since the duck was last surfing on the floor. */
   private sinceSurf = Infinity;
 
   constructor(forward: THREE.Vector2) {
     this.sim = new DuckSim(this.bounds, forward);
+    this.sim.settle = KITCHEN.settle;
     this.restart();
   }
 
@@ -179,7 +197,8 @@ export class KitchenLevel {
     this.sim.teleport(ROOM.hole.x, ROOM.hole.y, 0);
     this.setMode("burst");
     this.z = -ROOM.sinkDepth;
-    this.vz = this.sinceBurst = this.tapLevel = this.tapWait = this.leaning = this.wetFor = this.splashed = this.hops = 0;
+    this.vz = this.sinceBurst = this.tapLevel = this.tapWait = this.leaning = this.wetFor = this.splashed = this.hops = this.hopWanted = 0;
+    this.sinceStood = Infinity;
     this.level = KITCHEN.lowLevel;
     this.front = this.wetTo = ROOM.sinkMaxX;
     this.plugged = this.tapOn = this.finished = this.hopped = this.fresh = false;
@@ -200,11 +219,13 @@ export class KitchenLevel {
   get waves() { return this.wavesAt(this.sim.pos.x); }
   wavesAt(x: number) { return x >= ROOM.edgeX ? this.floor.waves : this.flooding ? this.allWaves : this.sinkWaves; }
 
-  /** Squeak; out of the sink, that's a hop. */
+  /** Squeak; out of the sink, that's a hop (just after slipping off an edge too, and just before landing it's saved up). */
   squeak() {
     if (this.mode === "burst" || this.mode === "out") return;
     this.sim.squeakNow();
-    if (this.mode !== "air" && this.sim.pos.x > ROOM.sinkMaxX) this.hop();
+    if (this.sim.pos.x <= ROOM.sinkMaxX) return;
+    if (this.mode !== "air" || this.sinceStood <= KITCHEN.coyote) this.hop();
+    else this.hopWanted = KITCHEN.hopEarly;
   }
 
   keyDown(code: string) {
@@ -214,19 +235,32 @@ export class KitchenLevel {
   }
 
   private hop() {
-    const { wish, strength } = this.sim.wishedDirection();
-    const carried = this.mode === "water" ? this.sim.flow.clone() : new THREE.Vector2();
-    if (wish.lengthSq() > 0) this.sim.heading = Math.atan2(wish.y, wish.x);
-    this.sim.surfing = false;
-    this.sim.vel.copy(wish).multiplyScalar(KITCHEN.hopAlong * strength).add(carried);
-    this.vz = this.onBed() ? KITCHEN.bedHop : KITCHEN.hopUp;
-    this.spinning = 0;
+    const s = this.sim, { wish, strength } = s.wishedDirection();
+    // The duck takes its speed with it: off the way the player is steering, or else straight on
+    if (wish.lengthSq() > 0) {
+      const carried = this.mode === "water" ? s.flow.clone() : new THREE.Vector2();
+      const along = Math.max(KITCHEN.hopAlong * strength, s.vel.clone().sub(carried).dot(wish));
+      s.heading = Math.atan2(wish.y, wish.x);
+      s.vel.copy(wish).multiplyScalar(along).add(carried);
+    }
+    s.surfing = false;
+    const springy = this.mode === "air" ? this.stoodOnBed : this.onBed();
+    this.vz = springy ? KITCHEN.bedHop : KITCHEN.hopUp;
     this.hopped = true;
     this.hops++;
-    this.setMode("air");
+    this.takeOff();
   }
 
-  private onBed() { return this.mode === "land" && this.onFloor && this.floor.onBed(this.sim.pos.x, this.sim.pos.y); }
+  /** Into the air. `stood`: it slipped off whatever it stood on, rather than hopping, so for a moment it still can. */
+  private takeOff(stood = false) {
+    this.setMode("air");
+    this.spinning = 0;
+    this.hopWanted = 0;
+    this.sinceStood = stood ? 0 : Infinity;
+    this.stoodOnBed = false;
+  }
+
+  private onBed() { return this.onFloor && this.floor.onBed(this.sim.pos.x, this.sim.pos.y); }
 
   /** The solid ground's height at (x, y). */
   groundAt(x: number, y: number) {
@@ -392,7 +426,7 @@ export class KitchenLevel {
     this.block();
     if (this.overEdge()) return; // (shoved over it)
     const w = this.waterAt(s.pos.x, s.pos.y);
-    if (w === null) { this.z = Math.max(this.z, this.groundAt(s.pos.x, s.pos.y)); this.setMode(s.pos.x < ROOM.sinkMaxX ? "air" : "land"); this.vz = 0; this.spinning = 0; }
+    if (w === null) { this.z = Math.max(this.z, this.groundAt(s.pos.x, s.pos.y)); this.vz = 0; if (s.pos.x < ROOM.sinkMaxX) this.takeOff(); else this.setMode("land"); }
   }
 
   /** Bumping the back of the sink by the tap turns it, and so does leaning there; then not again until the duck has let go. */
@@ -453,15 +487,13 @@ export class KitchenLevel {
     if (this.tapOn) this.done.add("tap");
   }
 
-  /** On the counter with no water to float on: skids on the wet, shuffles on the dry. */
+  /** On the ground with no water to float on: skids on the wet, waddles on the dry. */
   private slide(dt: number) {
     const s = this.sim, k = KITCHEN, wet = this.wetAt(s.pos.x, s.pos.y);
     const { wish, strength } = s.wishedDirection();
     const before = s.heading;
     if (wish.lengthSq() > 0) {
-      const target = Math.atan2(wish.y, wish.x), d = Math.atan2(Math.sin(target - s.heading), Math.cos(target - s.heading));
-      const most = THREE.MathUtils.degToRad(k.skidTurn) * dt;
-      s.heading += clamp(d, -most, most);
+      this.turnTo(wish, dt);
       s.vel.addScaledVector(wish, (wet ? k.skidAccel : k.dryAccel) * strength * dt);
       s.stillFor = 0;
     } else s.stillFor = s.vel.length() < 0.05 ? s.stillFor + dt : 0;
@@ -472,18 +504,40 @@ export class KitchenLevel {
     if (this.overEdge()) return;
     const ground = this.groundAt(s.pos.x, s.pos.y), w = this.waterAt(s.pos.x, s.pos.y);
     if (w !== null && this.z <= w + 0.02) this.splashDown(0.2);
-    else if (ground < this.z - 0.02) { this.setMode("air"); this.vz = 0; this.spinning = 0; } // slid off a step
+    else if (ground < this.z - 0.02) { this.vz = 0; this.takeOff(true); } // slid off a step
+  }
+
+  /** Turn the beak towards `wish`, out of the water. */
+  private turnTo(wish: THREE.Vector2, dt: number) {
+    const s = this.sim, target = Math.atan2(wish.y, wish.x), d = Math.atan2(Math.sin(target - s.heading), Math.cos(target - s.heading));
+    const most = THREE.MathUtils.degToRad(KITCHEN.skidTurn) * dt;
+    s.heading += clamp(d, -most, most);
+  }
+
+  /** Steering in the air (not while the burst spins it): bends the duck's flight without slowing it; let go and it flies straight on. */
+  private steerInAir(dt: number) {
+    const s = this.sim, k = KITCHEN, { wish, strength } = s.wishedDirection();
+    if (this.spinning || wish.lengthSq() === 0) return;
+    this.turnTo(wish, dt);
+    const change = wish.clone().multiplyScalar(Math.max(k.hopAlong * strength, s.vel.dot(wish))).sub(s.vel);
+    s.vel.add(change.clampLength(0, k.airAccel * strength * dt));
   }
 
   private fly(dt: number) {
     const s = this.sim;
+    this.sinceStood += dt;
+    this.steerInAir(dt);
     this.vz -= KITCHEN.gravity * dt;
     this.z += this.vz * dt;
     s.heading += this.spinning * dt;
     s.turnRate = 0;
     s.stillFor = 0;
     // (land before moving on: a step's side only stops a duck that is below its top)
-    if (this.vz <= 0 && this.touchDown()) return;
+    if (this.vz <= 0 && this.touchDown()) {
+      if (this.hopWanted > 0 && s.pos.x > ROOM.sinkMaxX) this.hop();
+      return;
+    }
+    this.hopWanted = Math.max(0, this.hopWanted - dt);
     this.coast(dt);
     this.overEdge();
   }
@@ -498,12 +552,15 @@ export class KitchenLevel {
     }
     if (this.z > ground) return false;
     this.z = ground;
-    if (this.onFloor && this.floor.onBed(s.pos.x, s.pos.y) && -this.vz > KITCHEN.bedStill) {
+    if (this.onBed() && -this.vz > KITCHEN.bedStill) {
       this.vz *= -KITCHEN.bedBounce;
+      s.vel.multiplyScalar(KITCHEN.bounceKeep);
+      this.sinceStood = 0; // (hopping just after the bounce counts as off the bed)
+      this.stoodOnBed = true;
       s.bump = Math.max(s.bump, 0.6);
       return true;
     }
-    s.vel.multiplyScalar(0.5); // a belly flop takes the speed out of it
+    s.vel.multiplyScalar(KITCHEN.landKeep); // a belly flop takes some of the speed out of it
     s.bump = Math.max(s.bump, Math.min(0.6, -this.vz / 10));
     this.setMode("land");
     return true;
@@ -543,9 +600,9 @@ export class KitchenLevel {
   private block() {
     const s = this.sim;
     // Hopping up beside an island, it is held at the side only until it's high enough, then carries on over
-    const rising = this.mode === "air" && this.vz > 0;
+    const flying = this.mode === "air", rising = flying && this.vz > 0;
     const posts = pushOut(s.pos, s.vel, KITCHEN.duckR, Infinity);
-    const hit = Math.max(posts, pushOut(s.pos, rising ? s.vel.clone() : s.vel, KITCHEN.duckR, this.z));
+    const hit = Math.max(posts, pushOut(s.pos, rising ? s.vel.clone() : s.vel, KITCHEN.duckR, this.z + (flying ? KITCHEN.ledge : 0)));
     if (hit > 0.4) s.bump = Math.max(s.bump, Math.min(1, hit / 2));
   }
 
@@ -558,9 +615,8 @@ export class KitchenLevel {
     s.surfing = false;
     s.vel.set(Math.max(KITCHEN.edgeSpeed, s.vel.x), s.vel.y * 0.3);
     this.vz = Math.max(this.mode === "air" ? this.vz : 0, KITCHEN.edgeUp);
-    this.spinning = 0;
     s.squeakNow();
-    this.setMode("air");
+    this.takeOff();
     return true;
   }
 
@@ -636,6 +692,7 @@ export class KitchenLevel {
     const w = this.waterAt(x, y);
     this.z = w ?? this.groundAt(x, y);
     this.setMode(w === null ? "land" : "water");
+    this.hopWanted = 0;
   }
 
   state() {

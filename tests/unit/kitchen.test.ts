@@ -146,7 +146,7 @@ describe("kitchen: the counter", () => {
     run(k, 1.5, () => { steer(k, k.sim.pos.x, -9); expect(k.z).toBeLessThan(ROOM.board.top); });
   });
 
-  it("skids on the wet and barely moves on the dry, once the water has gone", () => {
+  it("skids on the wet and glides less far on the dry, once the water has gone", () => {
     const k = flooded();
     k.turnTap();
     k.place(8, 0, 0);
@@ -165,7 +165,8 @@ describe("kitchen: the counter", () => {
     expect(k.wetAt(8, 0)).toBe(false);
     const dry = slide();
     expect(wet).toBeGreaterThan(0.6);
-    expect(dry).toBeLessThan(0.15);
+    expect(dry).toBeGreaterThan(0.2);
+    expect(dry).toBeLessThan(0.6 * wet);
   });
 
   it("stays wet where the last flood reached while a new one sets off", () => {
@@ -289,6 +290,115 @@ describe("kitchen: the floor", () => {
       k.place(x, -3);
       run(k, 20, () => { for (const l of LEGS) expect(Math.hypot(k.sim.pos.x - l.x, k.sim.pos.y - l.y)).toBeGreaterThan(l.r + 0.3); });
     }
+  });
+});
+
+describe("kitchen: hopping about", () => {
+  const b = FLOOR.bed;
+  /** On the dry floor, the water never having come. */
+  const dry = (x: number, y: number, heading = -90) => { const k = afloat(); k.place(x, y, heading); return k; };
+  const letGo = (k: KitchenLevel) => k.sim.setStick(0, 0);
+
+  it("a hop keeps the duck's speed, even with the stick let go", () => {
+    const k = dry(46, 0);
+    run(k, 1, () => steer(k, 46, -20));
+    const before = k.sim.vel.y;
+    letGo(k);
+    k.squeak();
+    run(k, 0.3);
+    expect(before).toBeLessThan(-1);
+    expect(k.sim.vel.y).toBeCloseTo(before);
+  });
+
+  it("landing doesn't stop it dead: it glides on a little, then comes to rest and counts as frozen", () => {
+    const k = dry(46, 0);
+    steer(k, 46, -20);
+    k.squeak();
+    letGo(k);
+    while (k.mode === "air") k.step(DT);
+    const y = k.sim.pos.y;
+    expect(k.sim.vel.y).toBeLessThan(-2);
+    run(k, 2);
+    expect(y - k.sim.pos.y).toBeGreaterThan(0.4);
+    expect(y - k.sim.pos.y).toBeLessThan(1);
+    expect(k.sim.isStill).toBe(true);
+  });
+
+  it("glides further than in the bath after letting go afloat, but still freezes soon", () => {
+    const k = afloat();
+    k.toys = [];
+    k.place(-4, 1.5, 0);
+    run(k, 1.5, () => steer(k, 20, 1.5));
+    const x = k.sim.pos.x;
+    letGo(k);
+    run(k, 1.6);
+    expect(k.sim.pos.x - x).toBeGreaterThan(0.3);
+    expect(k.sim.isStill).toBe(true);
+  });
+
+  it("can be steered in the air: turned round, or got going from a hop on the spot", () => {
+    const k = dry(46, 0);
+    k.squeak();
+    run(k, 0.5, () => steer(k, 60, 0));
+    expect(k.mode).toBe("air");
+    expect(k.sim.vel.x).toBeGreaterThan(2);
+    run(k, 0.3, () => steer(k, 0, 0));
+    expect(k.sim.vel.x).toBeLessThan(0);
+  });
+
+  /** Waddle off the bed's side, then squeak `late` seconds after slipping off it. */
+  const slipOff = (late: number) => {
+    const k = dry(44.7, b.maxY - 0.5, 90);
+    for (let i = 0; i < 300 && k.mode === "land"; i++) { steer(k, 44.7, 20); k.step(DT); }
+    expect(k.mode).toBe("air");
+    run(k, late);
+    k.squeak();
+    return k;
+  };
+  it("can still hop just after slipping off an edge, but only once and not much later", () => {
+    const k = slipOff(0.1);
+    expect(k.hops).toBe(1);
+    expect(k.vz).toBeGreaterThan(5);
+    k.step(DT);
+    k.squeak();
+    expect(k.hops).toBe(1);
+    expect(slipOff(0.25).hops).toBe(0);
+  });
+
+  it("a hop asked for just before landing happens on landing, but not one asked for long before", () => {
+    let airtime = 0;
+    const first = dry(46, 0);
+    first.squeak();
+    while (first.mode === "air") { first.step(DT); airtime++; }
+    const hopsAfter = (early: number) => {
+      const k = dry(46, 0);
+      k.squeak();
+      run(k, airtime * DT - early);
+      k.squeak();
+      run(k, 0.3);
+      return k.hops;
+    };
+    expect(hopsAfter(0.08)).toBe(2);
+    expect(hopsAfter(0.25)).toBe(1);
+  });
+
+  it("gets onto Biscuit's bed from a dry floor in one moving hop, from anywhere in a wide stretch, and stays on", () => {
+    for (const gap of [0.6, 0.9, 1.2, 1.5, 1.8]) {
+      const k = dry(44.7, b.maxY + gap);
+      steer(k, 44.7, -20);
+      k.squeak();
+      run(k, 1, () => { if (k.sim.pos.y < b.maxY - 0.6) letGo(k); });
+      run(k, 2);
+      expect(k.z, `from ${gap} away`).toBeCloseTo(FLOOR.z + b.top);
+    }
+  });
+
+  it("a hop from the floor doesn't reach the magnet without the bed", () => {
+    const k = dry(44.7, b.maxY + 0.7);
+    let top = -Infinity;
+    k.squeak();
+    run(k, 1, () => { top = Math.max(top, k.z); });
+    expect(top + LAKE.deep).toBeLessThan(FLOOR.z + b.top + FLOOR.magnet.above - 0.9);
   });
 });
 
