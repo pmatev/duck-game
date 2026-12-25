@@ -52,23 +52,27 @@ const vertex = /* glsl */ `
     #include <shadowmap_vertex>
   }
 `;
-const clock = { value: 0 };
+export const paintClock = { value: 0 };
 /** A material lit like the rest of the game (sun and cast shadows), its colour worked out by `body` into `c`. */
-function painted(name: string, uniforms: Record<string, THREE.IUniform>, declare: string, body: string, side: THREE.Side = THREE.FrontSide) {
+export function painted(name: string, uniforms: Record<string, THREE.IUniform>, declare: string, body: string, side: THREE.Side = THREE.FrontSide) {
   const m = new THREE.ShaderMaterial({
     name, lights: true, side, vertexShader: vertex,
     fragmentShader: `${lights}\n${declare}\nvarying vec2 vUv; varying vec3 vN; varying float vWhite; varying vec2 vP;\nvoid main() {\nvec3 c;\n${body}\ngl_FragColor = vec4(c * (uAmbient + uSun * getShadowMask() * uSunColor), 1.0);\n#include <colorspace_fragment>\n}`,
     uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...uniforms, uAmbient: { value: AMBIENT }, uSun: { value: SUN }, uSunColor: { value: new THREE.Color(1, 0.97, 0.9) } },
   });
-  m.uniforms.uTime = clock; // (one clock for them all)
+  m.uniforms.uTime = paintClock; // (one clock for them all)
   return m;
 }
-const colour = (hex: string) => ({ value: new THREE.Color(hex) });
+export const colour = (hex: string) => ({ value: new THREE.Color(hex) });
 
-export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
+type Place = { at: THREE.Vector3; size: number | THREE.Vector3; turn?: number };
+
+/**
+ * The slide itself: flume, water, whoosh arrows, legs and the tower it starts from. The garden shows it too, over the
+ * fence: `coarse` lays it in longer steps for that, as it's far away.
+ */
+export function buildFlume(scene: THREE.Object3D, b: ToThree, level: SlideLevel, coarse = 1) {
   const c = level.course, v3 = (p: THREE.Vector3) => b(p.x, p.y, p.z);
-  let seed = 5;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material, cast = true) => {
     const m = new THREE.Mesh(geo, mat);
     m.castShadow = cast;
@@ -132,7 +136,7 @@ export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
       const from = Math.max(st.from, k.from), to = Math.min(st.to, k.to);
       if (to <= from) continue;
       const parts = Math.max(1, Math.round((to - from) / 40));
-      for (let i = 0; i < parts; i++) mesh(strip(lerp(from, to, i / parts), lerp(from, to, (i + 1) / parts), 0.7, IN + RIM + OUT + RIM + 1, trough), mat);
+      for (let i = 0; i < parts; i++) mesh(strip(lerp(from, to, i / parts), lerp(from, to, (i + 1) / parts), 0.7 * coarse, IN + RIM + OUT + RIM + 1, trough), mat);
     }
   }
   /** A hoop right round the slide at `s`. */
@@ -166,7 +170,7 @@ export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
     const parts = Math.max(1, Math.round((k.to - k.from) / 40));
     for (let i = 0; i < parts; i++) {
       const from = lerp(k.from, k.to, i / parts), to = lerp(k.from, k.to, (i + 1) / parts);
-      mesh(strip(from, to, 0.7, WAVES + 1, (s, j, f) => {
+      mesh(strip(from, to, 0.7 * coarse, WAVES + 1, (s, j, f) => {
         const u = (2 * j) / WAVES - 1, a = waterLean(level, s) + u * WET, r = f.radius - lerp(FLUME.depth, 0.02, Math.abs(u) ** 5);
         // White where it's steep, and where a jump lands
         const landing = k.from > 0 && c.kindAt(k.from - 1) === "gap" ? 0.9 * (1 - (s - k.from) / 10) : 0;
@@ -195,23 +199,6 @@ export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
     return { x: r * Math.sin(a), y: -r * Math.cos(a), nx: -Math.sin(a), ny: Math.cos(a), v: u };
   }), arrows, false);
 
-  // --- The park ---
-  const mid = { x: 125, y: 100 };
-  const ground = painted("slide-lawn", { uGrass: colour(PALETTE.lawn) }, "uniform vec3 uGrass;", `
-    c = uGrass * mix(0.94, 1.0, step(0.5, fract((vP.x + vP.y * 0.4) / 44.0 + 0.03 * noise(vP * 0.08))));
-    c = mix(c, uGrass * 0.88, smoothstep(0.76, 0.78, noise(vP * 0.16)));`);
-  const lawn = new THREE.CircleGeometry(900, 64).rotateX(-Math.PI / 2);
-  lawn.setAttribute("aWhite", new THREE.Float32BufferAttribute(new Array(lawn.getAttribute("position").count).fill(0), 1));
-  mesh(lawn, ground, false).position.copy(b(mid.x, mid.y, 0));
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, uniforms: { uTop: colour("#7CC3EC"), uLow: colour("#E4F4F6") },
-    vertexShader: "varying float vH; void main() { vH = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: "uniform vec3 uTop, uLow; varying float vH; void main() { gl_FragColor = vec4(mix(uLow, uTop, smoothstep(0.0, 0.55, vH)), 1.0);\n#include <colorspace_fragment>\n}",
-  }));
-  sky.position.copy(b(mid.x, mid.y, 0));
-  scene.add(sky);
-
-  type Place = { at: THREE.Vector3; size: number | THREE.Vector3; turn?: number };
   const many = (geo: THREE.BufferGeometry, mat: THREE.Material, places: Place[], cast = true) => {
     const m = new THREE.InstancedMesh(geo, mat, places.length), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3();
     places.forEach((p, i) => { if (typeof p.size === "number") one.setScalar(p.size); else one.copy(p.size); m.setMatrixAt(i, new THREE.Matrix4().compose(p.at, q.setFromAxisAngle(up, p.turn ?? 0), one)); });
@@ -242,6 +229,42 @@ export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
   }
   many(new THREE.CylinderGeometry(0.45, 0.6, 1, 14), white, legs);
   many(new THREE.CylinderGeometry(1.6, 1.8, 0.8, 20), celMaterial("stone"), feet);
+
+  // The tower it starts from: four posts, a deck round the flume's top end and a striped roof
+  const top = c.frame(0).pos.z, deck = top - 3.2;
+  for (const [x, y] of [[-6, -6], [-6, 6], [7, -6], [7, 6]]) mesh(new THREE.CylinderGeometry(0.5, 0.7, deck + 15, 14), white).position.copy(b(x, y, (deck + 15) / 2));
+  mesh(new THREE.BoxGeometry(15, 0.6, 14), flatMaterial("boardWood")).position.copy(b(0.5, 0, deck));
+  for (let z = 25; z < deck - 10; z += 32) for (const [x, y, w, d] of [[0.5, -6, 13, 0.5], [0.5, 6, 13, 0.5], [-6, 0, 0.5, 12], [7, 0, 0.5, 12]]) mesh(new THREE.BoxGeometry(w, 0.7, d), celMaterial("sponge")).position.copy(b(x, y, z));
+  for (const odd of [false, true]) {
+    const cone = mergeGeometries(Array.from({ length: 6 }, (_, i) => new THREE.ConeGeometry(12, 7, 4, 1, true, ((2 * i + (odd ? 1 : 0)) / 12) * 2 * Math.PI, Math.PI / 6)));
+    const m = mesh(cone, odd ? white : celMaterial("hotTap"));
+    (m.material as THREE.ShaderMaterial).side = THREE.DoubleSide;
+    m.position.copy(b(0.5, 0, deck + 18.4));
+  }
+
+  return { mesh, many, white, lowest, nearPool, inPool, pool, turn };
+}
+
+export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
+  const { mesh, many, white, lowest, nearPool, inPool, pool, turn } = buildFlume(scene, b, level);
+  let seed = 5;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+  // --- The park ---
+  const mid = { x: 125, y: 100 };
+  const ground = painted("slide-lawn", { uGrass: colour(PALETTE.lawn) }, "uniform vec3 uGrass;", `
+    c = uGrass * mix(0.94, 1.0, step(0.5, fract((vP.x + vP.y * 0.4) / 44.0 + 0.03 * noise(vP * 0.08))));
+    c = mix(c, uGrass * 0.88, smoothstep(0.76, 0.78, noise(vP * 0.16)));`);
+  const lawn = new THREE.CircleGeometry(900, 64).rotateX(-Math.PI / 2);
+  lawn.setAttribute("aWhite", new THREE.Float32BufferAttribute(new Array(lawn.getAttribute("position").count).fill(0), 1));
+  mesh(lawn, ground, false).position.copy(b(mid.x, mid.y, 0));
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, uniforms: { uTop: colour("#7CC3EC"), uLow: colour("#E4F4F6") },
+    vertexShader: "varying float vH; void main() { vH = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: "uniform vec3 uTop, uLow; varying float vH; void main() { gl_FragColor = vec4(mix(uLow, uTop, smoothstep(0.0, 0.55, vH)), 1.0);\n#include <colorspace_fragment>\n}",
+  }));
+  sky.position.copy(b(mid.x, mid.y, 0));
+  scene.add(sky);
 
   // Trees and hills
   const trunks: Place[] = [], crowns: Place[] = [], apples: Place[] = [], hills: Place[] = [];
@@ -277,18 +300,6 @@ export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
     scene.add(g);
     return g;
   });
-
-  // The tower it starts from: four posts, a deck round the flume's top end and a striped roof
-  const top = c.frame(0).pos.z, deck = top - 3.2;
-  for (const [x, y] of [[-6, -6], [-6, 6], [7, -6], [7, 6]]) mesh(new THREE.CylinderGeometry(0.5, 0.7, deck + 15, 14), white).position.copy(b(x, y, (deck + 15) / 2));
-  mesh(new THREE.BoxGeometry(15, 0.6, 14), flatMaterial("boardWood")).position.copy(b(0.5, 0, deck));
-  for (let z = 25; z < deck - 10; z += 32) for (const [x, y, w, d] of [[0.5, -6, 13, 0.5], [0.5, 6, 13, 0.5], [-6, 0, 0.5, 12], [7, 0, 0.5, 12]]) mesh(new THREE.BoxGeometry(w, 0.7, d), celMaterial("sponge")).position.copy(b(x, y, z));
-  for (const odd of [false, true]) {
-    const cone = mergeGeometries(Array.from({ length: 6 }, (_, i) => new THREE.ConeGeometry(12, 7, 4, 1, true, ((2 * i + (odd ? 1 : 0)) / 12) * 2 * Math.PI, Math.PI / 6)));
-    const m = mesh(cone, odd ? white : celMaterial("hotTap"));
-    (m.material as THREE.ShaderMaterial).side = THREE.DoubleSide;
-    m.position.copy(b(0.5, 0, deck + 18.4));
-  }
 
   // The pool: three fat inflated tubes round the water
   const rim = new THREE.CurvePath<THREE.Vector3>(), corner = 14, ring: THREE.Vector3[] = [];
@@ -342,7 +353,7 @@ export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
     ripple(p: THREE.Vector3) { rippleAt[next = (next + 1) % rippleAt.length].set(p.x, p.y, level.t); },
     clear() { for (const r of rippleAt) r.z = -99; },
     update(dt: number) {
-      clock.value = level.t;
+      paintClock.value = level.t;
       sum += dt;
       balloons.forEach((g, i) => { g.position.y += 0.6 * Math.sin(sum * 0.4 + 2 * i) * dt; });
     },

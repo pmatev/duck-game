@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { GARDEN, GardenLevel } from "../../src/garden";
 import { Course, LOST, POND, STREAM } from "../../src/gardenCourse";
+import { FENCE, PARK } from "../../src/gardenWave";
 
 const DT = 1 / 60;
 const make = () => new GardenLevel(new THREE.Vector2(1, 0));
@@ -233,7 +234,7 @@ describe("garden: the ducklings", () => {
     expect(k.state).toBe("following");
   });
 
-  it("can all be found and brought home by a player who just chases them, for the finale", () => {
+  it("can all be found and brought home by a player who just chases them, then leaves for the slide", () => {
     const g = make();
     let t = 0;
     for (; t < 600 && !g.finished; t += DT) {
@@ -251,7 +252,8 @@ describe("garden: the ducklings", () => {
       }
       g.step(DT);
     }
-    expect(g.ducklings.map((k) => k.state).join()).toBe(Array(10).fill("home").join());
+    expect(g.ducklings.map((k) => k.state).join()).toBe(Array(10).fill("aboard").join());
+    expect(g.done.has("home")).toBe(true);
     expect(g.finished).toBe(true);
     expect(g.done.has("pad")).toBe(true);
     expect(t).toBeGreaterThan(100); // (and that is without a wrong turn)
@@ -292,5 +294,62 @@ describe("garden: the pond", () => {
     run(g, 2);
     expect(g.mode).toBe("water");
     expect(g.s).toBeGreaterThan(4);
+  });
+});
+
+describe("garden: the wave to the slide", () => {
+  /** Everyone home, with the duck this far from the end of the stream. */
+  const home = (x: number, y: number) => {
+    const g = make();
+    g.placeOnPond(26, 1);
+    g.ducklings.forEach((k) => { k.state = "following"; });
+    run(g, 0.1);
+    expect(g.done.has("home")).toBe(true);
+    g.placeOnPond(x, y);
+    return g;
+  };
+
+  it("comes when Mum quacks, and takes the duck and every duckling through the fence and up to the slide, wherever they are", () => {
+    for (const [x, y] of [[26, 1], [1, 0], [8, -9], [33, 5], [20, 11], [POND.pads[4].x, POND.pads[4].y]]) for (const push of [0, 1, -1]) {
+      const g = home(x, y);
+      let t = 0, was = g.z, quacks = 0;
+      for (; t < 30 && !g.finished; t += DT) {
+        g.sim.setStick(push, 0);
+        if (Math.round(t / DT) % 50 === 0) g.squeak();
+        g.step(DT);
+        quacks += Number(g.quacked);
+        expect(Math.abs(g.z - was), `jolt at ${g.surge.at.toFixed(1)} from ${x}, ${y}`).toBeLessThan(1);
+        was = g.z;
+        // Over the top of the nest, not through it
+        if (g.mode === "carried" && Math.hypot(g.sim.pos.x - g.nest.x, g.sim.pos.y - g.nest.y) < 1.8) expect(g.z - g.course.pondZ, `nest, from ${x}, ${y}`).toBeGreaterThan(1.3);
+        const at = g.sim.pos.x - g.course.mouth.x, off = Math.abs(g.sim.pos.y - g.course.mouth.y);
+        if (at > FENCE.x - 1) expect(off).toBeLessThan(FENCE.gap - 0.5);
+      }
+      expect(g.finished).toBe(true);
+      expect(quacks).toBe(1);
+      expect(t).toBeLessThan(16);
+      expect(g.sim.pos.x - g.course.mouth.x).toBeGreaterThan(PARK.x - 10);
+      expect(g.z - g.course.pondZ).toBeGreaterThan(0.95 * g.surge.top);
+      for (const k of g.ducklings) {
+        expect(k.state).toBe("aboard");
+        expect(k.pos.distanceTo(new THREE.Vector3(g.sim.pos.x, g.sim.pos.y, g.z))).toBeLessThan(10);
+      }
+    }
+  });
+
+  it("carries the duck the same on a slow screen as on a fast one", () => {
+    const times = [20, 60, 144].map((hz) => { const g = home(26, 1); let t = 0; while (!g.finished && t < 30) { g.step(1 / hz); t += 1 / hz; } return t; });
+    for (const t of times) expect(Math.abs(t - times[1])).toBeLessThan(0.3);
+  });
+
+  it("is gone again after starting afresh", () => {
+    const g = home(26, 1);
+    run(g, 7);
+    expect(g.mode).toBe("carried");
+    g.restart();
+    expect(g.surge.on).toBe(false);
+    run(g, 3);
+    expect(g.mode).toBe("water");
+    expect(g.found).toBe(0);
   });
 });

@@ -59,6 +59,7 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/kitchenWater.ts`, `src/kitchenLake.ts`, `src/kitchenFalls.ts` | The kitchen's water: sink and counter, floor, and the waterfall between them |
 | `src/garden.ts`, `src/gardenCourse.ts` | The garden (rough version): rules for the stream ride, the ducklings and the pond, and where everything lies |
 | `src/gardenView.ts`, `src/gardenScene.ts`, `src/gardenWater.ts`, `src/gardenHud.ts` | Drawing the garden: ducks and camera, plants and things, water, and on-screen notes |
+| `src/gardenWave.ts`, `src/gardenWaveView.ts` | The wave from the pond to the water slide: its rules, and drawing it, the fence it breaks and the slide next door |
 | `src/pipesWater.ts` | The pipes' flowing water, as drawn |
 | `src/pipesFlow.ts` | The pipes water's flow maths and tuning: how it runs, banks round bends, surges and foams |
 | `src/pipesCamera.ts` | The pipe ride's camera: the drop down the plughole, then the chase behind the duck |
@@ -66,8 +67,10 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/pipesButtons.ts` | The long pipe's lost buttons as drawn: their look, where each sits on the water and their slow wobble |
 | `src/pipesArt.ts` | Loads the modelled pipes art |
 | `src/slide.ts`, `src/slideCourse.ts` | The water slide (rough version): rules for the ride, and its course |
+| `src/slideDucklings.ts` | The ducklings coming down the slide behind the duck |
+| `src/shout.ts` | The big words that pop up ("QUACK!", "Loop the loop!") |
 | `src/slideView.ts`, `src/slideScene.ts`, `src/slideHud.ts` | Drawing the water slide: duck, camera and things to catch, the flume and park, and on-screen notes |
-| `src/whiteout.ts` | The light that fills the screen between the pipe ride, the kitchen and the garden |
+| `src/whiteout.ts` | The light that fills the screen between the pipe ride, the kitchen, the garden and the slide |
 | `src/floaters.ts` | What the tap and the whirlpool share: easing on and off, floating bits, a fixed-seed random |
 | `public/models/pipes.glb` | The pipes level's modelled art, exported from `art/scenes/pipes_art.py` (`npm run export:pipes`) |
 | `tests/play/` | Playwright play tests and the approved screenshots |
