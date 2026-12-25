@@ -6,7 +6,7 @@ What the game does today, as built on `main`. The nightly docs sync keeps this p
 
 ## The game so far
 
-You're a rubber duck floating in a bathtub. There is no failure and no timer yet. You paddle, squeak, make and surf big waves, run the tap and pull the plug, which takes you down into the pipes (level 2). The bathroom is laid out at real-world sizes (a 1.7 m x 0.75 m bath, 2.4 m ceiling), and the duck is a little under 15 cm long.
+You're a rubber duck floating in a bathtub. There is no failure and no timer yet. You paddle, squeak, make and surf big waves, run the tap and pull the plug, which takes you down into the pipes (level 2). The pipe ride ends in the kitchen (level 3, a rough version so far), where you flood the room and surf out of the dog flap. The bathroom is laid out at real-world sizes (a 1.7 m x 0.75 m bath, 2.4 m ceiling), and the duck is a little under 15 cm long.
 
 ## Controls
 
@@ -16,6 +16,8 @@ You're a rubber duck floating in a bathtub. There is no failure and no timer yet
 | Mouse | | Click |
 | Touch | Put a finger down anywhere and drag. A thumbstick appears under the finger, and a longer drag pushes harder | Quick tap, with the same finger or a second one while paddling |
 | Gamepad | Left stick (a gentle tilt is slow) or d-pad | A |
+
+In the kitchen, squeaking out of the sink is also a hop. R starts the pipe ride or the kitchen again.
 
 Directions are screen directions: up paddles away from the camera, whatever way the duck is facing. Held keys are released when the window loses focus, so the duck never paddles on by itself.
 
@@ -41,7 +43,6 @@ Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squa
 - **The long pipe.** After the U-bend the pipe turns into a long, winding pipe that is made up as the duck rides it: it keeps turning left and right and rolling gently up and down, and never runs into itself. It is different every ride. Lost sewing buttons lie along it; touching one with any part of the duck catches it. Every other one floats up the wall the water carries the duck away from, so it has to be steered for, and a counter at the top shows "Buttons n / 5". Once all 5 are caught ("All 5 buttons! Up to the kitchen") the water rushes and the pipe takes a short way home to the chute: from the last button to the end of the level is about 15 to 25 seconds.
 - **The spiral up to the kitchen.** The chute dives under the bath's pipe, then the water rushes round and up an iron pipe that climbs one and a half turns and ends straight up under the kitchen sink. Warm light grows ahead, fills the screen at the plughole, and the kitchen loads with the duck bursting up into the sink. The chute and the spiral take about 10 s together.
 - **Surges.** Glugs and bursts from upstairs come down the pipes as surges. Paddle on a surge's front to catch it and ride at its speed. A surge lifts the water as it passes, and its tail stays in a pipe while its front runs on into the next, so the water doesn't jump at joints. The duck sits a little down in the drawn water rather than on top of it.
-
 - **Lost things and the to-do note.** A note in the corner ticks the goals: get past the U-bend, catch the lost buttons, ride the spiral up to the kitchen, and find the lost things: Dad's razor cap (at the U-bend), a teaspoon (high on the spiral's outside wall) and Grandma's hair clip (up its inside wall, near the top). R starts the ride again any time.
 - **Water.** The pipes' water is glassy and flowing, and shallow, so the pipes feel roomy. Its edges curl up into the walls, so there is no gap under it, and from underneath it looks like deep water. Streaks ride it at its own speed and carry on across pipe joints, it banks up the outside of bends (easing to meet the next pipe at a joint), and foam hugs the walls and caps every surge. Like the bath, it has live ripples (the duck's wake, squeak rings), soap foam and bubbles, carried downstream.
 - **Lighting.** The pipes are lit by glowing water: soft aqua light from the water on the walls, dusk-blue air and fog, and glowing specks over the water. The bathroom's light falls down the plughole shaft, and the kitchen's warm light grows down the top of the spiral.
