@@ -159,11 +159,11 @@ test.describe("kitchen showcase", () => {
 
   test("hop about the dry floor and up onto Biscuit's bed for the magnet", async ({ game }) => {
     test.skip(!game.recording, "only for the clips");
-    await kitchen(game, "place", 37, -6, 0);
-    await game.seconds(2.5, false);
-    // Hopping along, steering round in the air, and a hop with the keys let go
-    await game.play([{ hold: ["ArrowRight"], seconds: 0.8 }, { hold: ["ArrowRight"], tap: "Space", seconds: 1 }, { tap: "Space", seconds: 1.4 }]);
-    await paddleTo(game, 44.7, -4.5, 4, (s) => Math.hypot(s.x - 44.7, s.y + 4.5) < 0.8, true);
+    await kitchen(game, "place", 55, -9.2, 180);
+    await game.seconds(4, false); // (the camera swings round to the floor)
+    // Waddle, hop on the move, then hop with the keys let go: it flies and glides on
+    const left = await kitchenKeys(game, -1, 0);
+    await game.play([{ hold: left, seconds: 0.8 }, { hold: left, tap: "Space", seconds: 1 }, { tap: "Space", seconds: 1.5 }]);
     for (let i = 0; i < 8 && !(await state(game)).goalsDone.includes("bounce"); i++) {
       const s = await state(game);
       await game.play([{ hold: await kitchenKeys(game, 44.75 - s.x, -9.7 - s.y), tap: "Space", seconds: 0.45 }, { seconds: 0.7 }]);
