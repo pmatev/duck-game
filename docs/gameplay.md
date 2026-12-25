@@ -17,9 +17,15 @@ You're a rubber duck floating in a bathtub. There is no failure and no timer yet
 | Touch | Put a finger down anywhere and drag. A thumbstick appears under the finger, and a longer drag pushes harder | Quick tap, with the same finger or a second one while paddling |
 | Gamepad | Left stick (a gentle tilt is slow) or d-pad | A |
 
+The level menu opens with the Levels button in the top right corner, M, Esc or Start on a gamepad. Pick a level with a click or tap, the arrows and Enter, its number, or the d-pad and A.
+
 In the kitchen, squeaking out of the sink is also a hop. R starts the pipe ride or the kitchen again.
 
 Directions are screen directions: up paddles away from the camera, whatever way the duck is facing. Held keys are released when the window loses focus, so the duck never paddles on by itself.
+
+## The level menu
+
+Every level can be chosen at any time, from any other; nothing has to be unlocked. The menu shows a picture card for each level. The game stands still while it is open, and "Keep playing" (or the same key again) goes back to where you were. A chosen level always starts from its beginning, including the one you're in. The list of levels is in `src/levels.ts`, and `node scripts/level-pictures.mjs` retakes the pictures.
 
 ## Mechanics
 
