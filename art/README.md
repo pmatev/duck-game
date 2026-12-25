@@ -22,26 +22,26 @@ A flat, cel-shaded look. Rounded objects (the duck, the tub) get two shading ban
 | `art/scenes/export_npcs.py` | The six NPCs, exported as static glTF models for the game | 2026-12-13 |
 | `art/scenes/npc_rig.py` | Rigs and animations for the NPCs (used by export_npcs.py) | 2026-12-13 |
 | `art/scenes/npc_sculpt.py` | Sculpt-style character building for the NPCs: organic, continuous surfaces instead of | 2026-12-13 |
-| `art/scenes/pipes_art.py` | The pipes level's art (level 2): pipe joints, the caps on the pipes' ends, the plughole's flange and the | 2026-12-14 |
+| `art/scenes/pipes_art.py` | The pipes level's art (level 2): pipe joints, the caps on the pipes' ends, the plughole's flange and the | 2026-12-24 |
 | `art/scenes/style.py` | Shared art style for the rubber-duck project | 2026-12-12 |
 
 **Reference renders and scenes** (`art/renders/`, Git LFS)
 
 | File | Size | File size | Last changed |
 | --- | --- | --- | --- |
-| `art/renders/duck_bathroom_toon.blend` | Blender scene | 0 KB | 2026-12-12 |
-| `art/renders/duck_bathroom_toon.png` | not a PNG | 0 KB | 2026-12-12 |
-| `art/renders/duck_closeup_toon.png` | not a PNG | 0 KB | 2026-12-12 |
-| `art/renders/duck_game_rig.blend` | Blender scene | 0 KB | 2026-12-12 |
-| `art/renders/duck_pose_sheet.blend` | Blender scene | 0 KB | 2026-12-12 |
-| `art/renders/duck_pose_sheet.png` | not a PNG | 0 KB | 2026-12-12 |
+| `art/renders/duck_bathroom_toon.blend` | Blender scene | 434 KB | 2026-12-12 |
+| `art/renders/duck_bathroom_toon.png` | 1600 x 900 px | 1667 KB | 2026-12-12 |
+| `art/renders/duck_closeup_toon.png` | 1600 x 900 px | 1424 KB | 2026-12-12 |
+| `art/renders/duck_game_rig.blend` | Blender scene | 311 KB | 2026-12-12 |
+| `art/renders/duck_pose_sheet.blend` | Blender scene | 275 KB | 2026-12-12 |
+| `art/renders/duck_pose_sheet.png` | 1600 x 900 px | 1476 KB | 2026-12-12 |
 
 **Game models** (`public/models/`)
 
 | File | Contents | File size | Last changed |
 | --- | --- | --- | --- |
 | `public/models/duck.glb` | 1 meshes, 5058 vertices, 10096 triangles; 10 bones (root, body, tail, wing_L, wing_R, neck, beak_U, beak_L, eye_L, eye_R); materials: duck, beak, eye; 0 animations | 282 KB | 2026-12-12 |
-| `public/models/pipes.glb` | 8 meshes, 4048 vertices, 2828 triangles; no skeleton; materials: paint; 0 animations | 22 KB | 2026-12-15 |
+| `public/models/pipes.glb` | 8 meshes, 4048 vertices, 2828 triangles; no skeleton; materials: paint; 0 animations | 22 KB | 2026-12-24 |
 <!-- /sync:inventory -->
 
 ## Where the game and the art differ
@@ -54,5 +54,6 @@ The renders in `art/renders/` are reference art: they set the art direction, and
 - **Big waves.** The game's water can heave up into big swells that tip the duck along their slope (`src/waves.ts`). No reference render shows this.
 - **Tap, plug and chain.** The game has a chrome spout with red and blue handles on the tap end, and a chain ring, chain and plug on the far end, all simple placeholder shapes built in code (`src/tapView.ts`, `src/whirlView.ts`). The soap bar moved to the back rim near the tap end. None of these are in `duck_flat.py` or the reference renders.
 - **The pipes (level 2).** The pipe joints, the caps at the plughole and under the kitchen sink, and the lost things are modelled by `art/scenes/pipes_art.py` (`npm run export:pipes`) into `public/models/pipes.glb`, so they match the script. Colours are vertex colours only; the game bakes its glowing-water lighting into them (`src/pipesLight.ts`). Still built in code with no Blender scene: the pipe runs themselves (including the long winding pipe, made up as the duck rides it) and the flowing water (`src/pipesWater.ts`). There are no reference renders of the pipes in `art/renders/`.
+- **The kitchen (level 3).** A rough version: the sink, counter, floor, washing machine, Biscuit's bed, dog flap and floating things are plain shapes built in code (`src/kitchenView.ts`, `src/kitchenFloorView.ts`), and so is the water (`src/kitchenWater.ts`, `src/kitchenLake.ts`). There is no Blender scene, model or reference render of it yet.
 - **NPC models.** The six NPCs in `public/models/npcs/` (Pip, Dad, Grandma, Biscuit, Duchess and the goldfish Bubbles), with their rigs and idle, walk, notice and swim clips, are exported by `art/scenes/export_npcs.py` (`npm run export:npcs`), so they match the scripts. There are no reference renders of them in `art/renders/`, and the generated inventory above doesn't list them yet.
 - **Duck model.** `public/models/duck.glb` is exported from the metaball rig by `art/scenes/export_duck.py`, so it matches `duck_rig.py`. The game's `?view=poses` sheet should match `duck_pose_sheet.png`.

@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open the URL Vite prints. Use the arrow keys or WASD to paddle and Space (or a tap) to squeak. Touch and gamepads work too; see [docs/gameplay.md](docs/gameplay.md) for all the controls. Add `?view=poses` to the URL to see the duck's model sheet, which should match `art/renders/duck_pose_sheet.png`, or `?level=pipes` to jump straight to level 2 (`?level=hub` for its chamber). All the views are listed in [docs/gameplay.md](docs/gameplay.md#views-and-test-mode).
+Open the URL Vite prints. Use the arrow keys or WASD to paddle and Space (or a tap) to squeak. Touch and gamepads work too; see [docs/gameplay.md](docs/gameplay.md) for all the controls. Add `?view=poses` to the URL to see the duck's model sheet, which should match `art/renders/duck_pose_sheet.png`, or `?level=pipes` to jump straight to level 2 and `?level=kitchen` for level 3, the kitchen. All the views are listed in [docs/gameplay.md](docs/gameplay.md#views-and-test-mode).
 
 `npm run build` type-checks the code and writes a static site to `dist/`, ready for any static host.
 
@@ -24,7 +24,7 @@ npm run test:play   # all checks, about 2 minutes
 npm run playtest    # the same, plus an MP4 of every test in playtest-output/videos/
 ```
 
-Open `playtest-output/index.html` to watch the clips. The tests cover paddling in every direction, the tub sides and corners, stuck keys, long frame gaps, five minutes of random input, squeaks, touch, the water's wake and settling, big waves and surfing, the soap foam, the tap's current, the plug's whirlpool, the NPCs' clips and head turns, the pipes level (the long pipe and its buttons, the chamber hub, the flowing water, the modelled art and its lighting), window sizes and six approved screenshots (`tests/play/__screenshots__/`).
+Open `playtest-output/index.html` to watch the clips. The tests cover paddling in every direction, the tub sides and corners, stuck keys, long frame gaps, five minutes of random input, squeaks, touch, the water's wake and settling, big waves and surfing, the soap foam, the tap's current, the plug's whirlpool, the NPCs' clips and head turns, the pipes level (the long pipe and its buttons, the spiral up to the kitchen, the flowing water and its lighting), the kitchen (the burst into the sink, the flood and waterfall, hopping, the dog flap), window sizes and six approved screenshots (`tests/play/__screenshots__/`).
 
 GitHub Actions runs `npm run test:play` (no video) on every pull request and push to `main`. Recording videos is slow on GitHub's machines, so the showcase clips are recorded nightly on `main`, on demand from the Actions tab, and on any pull request labelled `videos`. The clips are attached to the run as the `playtest-videos` artifact.
 
