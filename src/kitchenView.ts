@@ -1,6 +1,7 @@
 /**
  * Drawing the kitchen, rough version (?level=kitchen): plain shapes for the sink, the counter and what's on them,
- * the duck, the to-do note and the controls. The rules live in src/kitchen.ts, the water in src/kitchenWater.ts.
+ * the duck, the camera, the to-do note and the controls. The rules live in src/kitchen.ts, the water is drawn in
+ * src/kitchenWater.ts and src/kitchenLake.ts, and the floor and the back door in src/kitchenFloorView.ts.
  */
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -8,28 +9,46 @@ import { FollowCam } from "./camera";
 import { Duck } from "./duck";
 import { Float } from "./float";
 import { GamepadInput, TouchStick } from "./input";
-import { KitchenLevel, ROOM, type ToyKind } from "./kitchen";
+import { KitchenLevel, ROOM, type GoalName, type ToyKind } from "./kitchen";
+import { FLOOR } from "./kitchenFloor";
+import { buildFloor } from "./kitchenFloorView";
+import { LakeWater } from "./kitchenLake";
 import { KitchenWater } from "./kitchenWater";
 import { goalLines } from "./pipesHud";
-import { celMaterial, flatMaterial, makeSun, type PaletteKey } from "./style";
+import { celMaterial, flatMaterial, makeSun, sunDirection, type PaletteKey } from "./style";
 import { Whiteout } from "./whiteout";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
 /** Camera, from what it looks at (Blender axes, units): behind the sink end, so the river runs away into the picture. */
-const CAMERA = { offset: [-3.6, -10.6, 9.6] as const, zEase: 0.35, floorAbove: 1.5 };
+const CAMERA = {
+  offset: [-3.6, -10.6, 9.6] as const, zEase: 0.35,
+  /** Down on the floor it swings round to look towards the back door, higher and further off, easing over about this long (s). */
+  floor: [-9.8, -12, 15.6] as const, swing: 0.5,
+  /** ...but never further left than this (x), so the counter's end can't hide a duck beside it. */
+  floorMinX: 29.8,
+  /** Falling, it lets the duck drop this far below the middle before following. */
+  fallLag: 1.2,
+  /** The finale: from the garden, looking back at the flap, this long (s) after the duck goes through. */
+  garden: [71, -11.5, 4.6] as const, gardenAfter: 0.12,
+};
+/** Where the sun's shadows are centred, for each part (Blender axes). */
+const LIT = { counter: [13, 0, 4], floor: [44, -4, 0], garden: [66, -4, 0] } as const;
 /** How deep the duck sits in the water, as in the bath. */
 const SINK = 0.06;
 
 export interface KitchenHooks { level: KitchenLevel }
 
 export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b: ToThree, params: URLSearchParams, fov: number): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: KitchenHooks } {
-  const offset = b(...CAMERA.offset).multiplyScalar(Number(params.get("zoom")) || 1);
+  const zoom = Number(params.get("zoom")) || 1;
+  const above = b(...CAMERA.offset).multiplyScalar(zoom), floorOffset = b(...CAMERA.floor).multiplyScalar(zoom), offset = above.clone();
   const level = new KitchenLevel(new THREE.Vector2(-offset.x, offset.z));
   const s = level.sim;
-  scene.add(makeSun(26, b(13, 0, 4), 60));
-  const { magnet, toys, wet } = buildRoom(scene, b, level);
-  const water = new KitchenWater(level, scene, renderer, b, { ripples: params.get("water") !== "flat", sync: params.has("test") });
+  const sun = makeSun(26, b(...LIT.counter), 60);
+  scene.add(sun, sun.target);
+  const { magnets, toys, wet, floor } = buildRoom(scene, b, level);
+  const waterOptions = { ripples: params.get("water") !== "flat", sync: params.has("test") };
+  const water = new KitchenWater(level, scene, renderer, b, waterOptions), lake = new LakeWater(level, scene, renderer, b, waterOptions);
   const tap = buildTap(scene, b);
 
   // Up from the pipe ride: the picture fades in from the ride's white light
@@ -48,7 +67,7 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   scene.add(duck.object);
   const fl = new Float();
 
-  const restart = () => { level.restart(); water.clear(); fl.reset(); follow.snap(s.pos); focusZ = level.level; ringFor = Infinity; };
+  const restart = () => { level.restart(); water.clear(); lake.clear(); fl.reset(); follow.snap(s.pos); focusZ = level.level; down = 0; ringFor = Infinity; };
   const hud = new KitchenHud(level, restart);
   addEventListener("keydown", (e) => { if (e.code === "KeyR" || (level.finished && e.code === "Enter")) restart(); else level.keyDown(e.code); });
   addEventListener("keyup", (e) => s.keyUp(e.code));
@@ -58,17 +77,32 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") level.squeak(); });
   const hint = document.getElementById("hint");
   if (hint) Object.assign(hint.style, { background: "rgba(255,248,236,0.88)", color: "#6b5546", padding: "5px 11px", borderRadius: "8px", fontSize: "13px" });
-  if (hint) hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to paddle · Tap to squeak, and to hop on the counter"
-    : "Arrow keys or WASD to paddle · Space to squeak, and to hop on the counter · R to start again";
+  if (hint) hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to paddle · Tap to squeak, and to hop when you're out of the sink"
+    : "Arrow keys or WASD to paddle · Space to squeak, and to hop when you're out of the sink · R to start again";
 
   const cam = new THREE.PerspectiveCamera(fov, innerWidth / innerHeight, 0.1, 200);
   const follow = new FollowCam(s.pos);
   let focusZ = level.level;
+  /** 0..1: how far the camera has swung round to its view of the floor. */
+  let down = 0;
   const placeCamera = (dt: number) => {
+    const part = level.mode === "out" ? "garden" : level.onFloor ? "floor" : "counter";
+    sun.target.position.copy(b(LIT[part][0], LIT[part][1], LIT[part][2]));
+    sun.position.copy(sun.target.position).addScaledVector(sunDirection(), 60);
+    if (level.mode === "out" && level.modeFor >= CAMERA.gardenAfter) {
+      cam.position.copy(b(CAMERA.garden[0], CAMERA.garden[1], CAMERA.garden[2]));
+      cam.lookAt(b(Math.min(s.pos.x, FLOOR.maxX + 7), FLOOR.flap.y, 1.2));
+      return;
+    }
     follow.update(dt, s.pos, s.vel, s.surfing ? 1.6 : 1);
     // Up and down with the water and the counter, but not with every hop
-    const goal = level.mode === "over" ? Math.max(level.z, -3) : level.mode === "air" || level.mode === "burst" ? focusZ : level.z;
+    const flying = level.mode === "air" || level.mode === "burst";
+    const goal = flying ? Math.min(focusZ, level.z + CAMERA.fallLag) : level.z;
     focusZ += (goal - focusZ) * (1 - Math.exp(-dt / CAMERA.zEase));
+    down += ((level.onFloor ? 1 : 0) - down) * (1 - Math.exp(-dt / CAMERA.swing));
+    floorOffset.x = -THREE.MathUtils.clamp(follow.focus.x - CAMERA.floorMinX, 1, -CAMERA.floor[0]) * zoom;
+    offset.lerpVectors(above, floorOffset, down);
+    s.face(new THREE.Vector2(-offset.x, offset.z)); // (so up on the stick stays up on screen)
     const target = b(follow.focus.x, follow.focus.y, ROOM.counterZ + focusZ);
     cam.position.copy(target).add(offset);
     cam.lookAt(target);
@@ -83,15 +117,18 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
     level.step(dt);
     if (light?.show) light.show -= Math.min(dt, 0.05) / 0.6; // (the first frames can be slow: still fade, don't cut)
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
-    const afloat = level.mode === "water", flying = level.mode === "air" || level.mode === "over" || level.mode === "burst";
+    const afloat = level.mode === "water", out = level.mode === "out", flying = level.mode === "air" || level.mode === "burst" || (out && level.z > FLOOR.gardenZ);
+    const onLake = afloat && level.onFloor;
     riding += ((s.surfing ? 1 : 0) - riding) * (1 - Math.exp(-dt / 0.2));
     const through = s.vel.clone().sub(s.flow), speed = through.length();
-    fl.ride(afloat ? level.waves.hull(s.pos.x, s.pos.y, heading) : { height: 0, slopeX: 0, slopeY: 0 }, heading, water.underHull);
+    fl.ride(afloat ? level.waves.hull(s.pos.x, s.pos.y, heading) : { height: 0, slopeX: 0, slopeY: 0 }, heading, (onLake ? lake : water).underHull);
     fl.update(dt, afloat ? through : new THREE.Vector2(), heading, bump, squeak, s.isStill);
-    water.update(dt, afloat ? {
+    const input = afloat ? {
       pos: s.pos, vel: through, heading, heaveVel: fl.heaveVel, bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6,
-      runUp: Math.max(s.runUp, riding), tap: { x: ROOM.tap.x, y: ROOM.tap.y, level: level.tapLevel, t },
-    } : null);
+      runUp: Math.max(s.runUp, riding),
+    } : null;
+    water.update(dt, input && !onLake ? { ...input, tap: { x: ROOM.tap.x, y: ROOM.tap.y, level: level.tapLevel, t } } : null);
+    lake.update(dt, onLake ? input : null);
     if (dt > 0) { lastBump = bump; lastSqueak = squeak; }
 
     const sq = squeak > 0 ? Math.sin(squeak * Math.PI) : 0;
@@ -103,7 +140,7 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
       turn: THREE.MathUtils.radToDeg(heading),
       squash: 1 - 0.18 * sq * (flying ? -0.6 : 1) + 0.03 * alive * Math.sin(t * 2.1) - 0.2 * wobble, // stretches as it hops
       beak_open: 26 * sq + (flying ? 14 : 0),
-      eyes: level.mode === "over" || (flying && level.vz > 5) ? "wide" : s.surfing || sq > 0.3 ? "happy" : "open",
+      eyes: flying && (level.vz > 5 || level.vz < -5 || out) ? "wide" : s.surfing || sq > 0.3 ? "happy" : "open",
       head_pitch: -10 * sq + Math.sin(t * 1.3) * 3 * alive,
       tail_lift: 12 * sq + paddle * 10 * Math.sin(t * 14) + (s.surfing ? 15 : 0),
       lean: afloat ? Math.min(5, speed * 2.5) + 4 * s.runUp + 6 * riding + fl.pitch + fl.wavePitch : 0,
@@ -115,16 +152,14 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
 
     // The floating things sit on the water where there is some, and on the counter where there isn't
     level.toys.forEach((toy, i) => {
-      const { x, y } = toy.pos, mesh = toys[i], held = toy.kind === "sponge" && level.plugged;
+      const { x, y } = toy.pos, mesh = toys[i], held = toy.kind === "sponge" && level.plugged, round = toy.kind === "lemon" || toy.kind === "orange" || toy.kind === "ball";
       const w = level.waterAt(x, y);
-      mesh.visible = !toy.gone;
-      const z = held ? level.level - 0.35 : w !== null ? w + level.waves.heightAt(x, y) : level.groundAt(x, y);
+      const z = held ? level.level - 0.35 : w !== null && toy.z - w < 0.05 ? w + level.wavesAt(x).heightAt(x, y) : toy.z + (round ? toy.r - 0.12 : 0.3); // (sat on the ground, not in it)
       mesh.position.copy(b(x, y, ROOM.counterZ + z));
-      if (toy.kind === "lemon" || toy.kind === "orange") mesh.rotation.z -= toy.vel.x * dt * 0.8;
+      if (round) mesh.rotation.z -= toy.vel.x * dt * 0.8;
       else mesh.rotation.y += dt * (0.12 + 0.3 * toy.vel.y);
     });
-    magnet.visible = !level.done.has("magnet");
-    magnet.rotation.y += dt * 1.5;
+    for (const [goal, m] of magnets) { m.visible = !level.done.has(goal); m.rotation.y += dt * 1.5; }
     wet.update();
     tap.update(level, t);
 
@@ -138,14 +173,14 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
     jet.position.copy(b(ROOM.hole.x, ROOM.hole.y, ROOM.counterZ + (top + base) / 2));
     jetTop.scale.set(1.05 * wob, 0.4, 1.05 * wob);
     jetTop.position.copy(b(ROOM.hole.x, ROOM.hole.y, ROOM.counterZ + top));
-    if (level.splashed > 0.3) { ringFor = 0; ring.position.copy(b(s.pos.x, s.pos.y, 0)); }
+    if (level.splashed > 0.3) { ringFor = 0; ring.position.copy(b(s.pos.x, s.pos.y, ROOM.counterZ + level.z + 0.06)); }
     ringFor += dt;
-    ring.position.y = ROOM.counterZ + level.level + 0.06;
     ring.scale.setScalar(0.6 + 3 * ringFor);
     (ring.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.8 * (1 - ringFor / 0.7));
 
     hud.update();
     placeCamera(dt);
+    floor.update(dt, cam.position);
   };
   placeCamera(0);
   return { camera: cam, update, hooks: { level } };
@@ -167,10 +202,9 @@ function buildRoom(scene: THREE.Scene, b: ToThree, level: KitchenLevel) {
     scene.add(m);
     return m;
   };
-  // Floor, in tiles, and the back wall with a tiled strip and a window over the sink
-  for (let i = -8; i < 20; i++) for (let j = -7; j < 2; j++) box([i * 3 + 0.03, j * 3 + 0.03, -0.1], [i * 3 + 2.97, j * 3 + 2.97, 0], F((i + j) % 2 ? "floor" : "floor2"), 0, false);
-  box([-26, -22, -0.3], [62, 5, -0.12], F("grout"), 0, false);
-  box([-26, 4, 0], [62, 5, 26], F("wall"), 0, false);
+  // The floor and the back door, and the back wall with a tiled strip and a window over the sink
+  const floor = buildFloor({ scene, b, C, F, box }, level);
+  box([-26, 4, 0], [FLOOR.maxX + 0.6, 5, 26], F("wall"), 0, false);
   box([-9.5, 3.9, top], [x2 + 0.4, 4.05, top + 4.4], F("grout"), 0, false);
   for (let i = 0; i < 19; i++) for (let j = 0; j < 2; j++) box([-9.4 + i * 2.1, 3.8, top + 0.1 + j * 2.15], [-7.4 + i * 2.1, 4, top + 2.15 + j * 2.15], F("tile"), 0, false);
   box([-4.6, 3.75, top + 5.4], [5.6, 4.1, top + 13], F("frame"), 0, false);
@@ -223,21 +257,30 @@ function buildRoom(scene: THREE.Scene, b: ToThree, level: KitchenLevel) {
     boardWet.visible = dry.visible = level.wetFor > 0 && level.wetTo > br.minX;
   } };
 
-  // The fridge magnet: a letter Q
+  const m2 = FLOOR.magnet;
+  const magnets: [GoalName, THREE.Mesh][] = [
+    ["magnet", makeMagnet("Q", "#E8796B", b(ROOM.magnet.x, ROOM.magnet.y, top + br.top + 0.6))],
+    ["bounce", makeMagnet("U", "#5E8CCB", b(m2.x, m2.y, FLOOR.bed.top + m2.above))],
+  ];
+  for (const [, m] of magnets) scene.add(m);
+
+  const toys = level.toys.map((toy) => { const m = makeToy(toy.kind, toy.r, C); scene.add(m); return m; });
+  return { magnets, toys, wet, floor };
+}
+
+/** A fridge magnet: a letter on a square. */
+function makeMagnet(letter: string, colour: string, at: THREE.Vector3) {
   const cv = document.createElement("canvas");
   cv.width = cv.height = 128;
   const g = cv.getContext("2d")!;
-  g.fillStyle = "#E8796B"; g.fillRect(0, 0, 128, 128);
-  g.fillStyle = "#FFF8EC"; g.font = "900 104px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("Q", 64, 66);
+  g.fillStyle = colour; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = "#FFF8EC"; g.font = "900 104px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(letter, 64, 66);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   const magnet = new THREE.Mesh(new RoundedBoxGeometry(0.9, 0.9, 0.25, 3, 0.08), new THREE.MeshBasicMaterial({ map: tex }));
-  magnet.position.copy(b(ROOM.magnet.x, ROOM.magnet.y, top + br.top + 0.6));
+  magnet.position.copy(at);
   magnet.castShadow = true;
-  scene.add(magnet);
-
-  const toys = level.toys.map((toy) => { const m = makeToy(toy.kind, toy.r, C); scene.add(m); return m; });
-  return { magnet, toys, wet };
+  return magnet;
 }
 
 /** A floating thing, its origin at the waterline. */
@@ -247,14 +290,15 @@ function makeToy(kind: ToyKind, r: number, C: (k: PaletteKey) => THREE.Material)
   if (kind === "sponge") {
     add(new RoundedBoxGeometry(r * 2.1, 0.45, r * 1.5, 3, 0.12), C("sponge"), 0.1);
     add(new RoundedBoxGeometry(r * 2.1, 0.16, r * 1.5, 3, 0.07), C("spongePad"), 0.4);
-  } else if (kind === "bowl" || kind === "cup") {
-    const deep = kind === "bowl";
+  } else if (kind === "bowl" || kind === "cup" || kind === "dogBowl") {
+    const deep = kind !== "cup";
     const side = deep ? [[0.45, -0.3], [0.8, -0.1], [1, 0.4], [0.92, 0.4], [0.75, 0.14], [0, 0.12]] : [[0.7, -0.4], [0.9, -0.2], [1, 0.6], [0.88, 0.6], [0.8, 0.14], [0, 0.12]];
-    const m = add(new THREE.LatheGeometry(side.map(([x, y]) => new THREE.Vector2(x * r, y)), 36), C(deep ? "bowl" : "cup"));
+    const m = add(new THREE.LatheGeometry(side.map(([x, y]) => new THREE.Vector2(x * r, y)), 36), C(kind === "dogBowl" ? "coldTap" : kind));
     (m.material as THREE.Material).side = THREE.DoubleSide;
+    if (kind === "dogBowl") add(new THREE.CylinderGeometry(r * 0.85, r * 0.85, 0.05, 32), C("boardWood"), 0.24); // his breakfast
     if (!deep) { const h = add(new THREE.TorusGeometry(0.22, 0.07, 10, 24), C("cup"), 0.15); h.position.x = r + 0.1; }
   } else {
-    const m = add(new THREE.SphereGeometry(r, 28, 18), C(kind), 0.12);
+    const m = add(new THREE.SphereGeometry(r, 28, 18), C(kind === "ball" ? "hotTap" : kind), 0.12);
     if (kind === "lemon") m.scale.x = 1.25;
   }
   return g;
@@ -304,15 +348,20 @@ class KitchenHud {
     this.card.id = "finale";
     Object.assign(this.card.style, paper, { left: "50%", top: "50%", transform: "translate(-50%, -50%)", padding: "18px 26px", font: "600 15px/1.6 system-ui, sans-serif", textAlign: "center", display: "none" });
     const title = document.createElement("div"), body = document.createElement("div"), button = document.createElement("button");
-    title.textContent = "Over the edge!";
+    title.textContent = "Out into the garden!";
     title.style.font = "700 22px/1.4 system-ui, sans-serif";
-    body.textContent = "The kitchen floor comes next.";
+    body.textContent = "You flooded the whole kitchen.";
     button.id = "play-again";
     button.textContent = "Play again";
     Object.assign(button.style, { marginTop: "12px", padding: "8px 22px", border: "none", borderRadius: "20px", background: "#F2C94C", color: "#5a4636", font: "700 16px system-ui, sans-serif", cursor: "pointer" });
     // (pointerdown, so the click doesn't also squeak)
     button.addEventListener("pointerdown", (e) => { e.stopPropagation(); again(); });
-    this.card.append(title, body, button);
+    const ride = document.createElement("button");
+    ride.id = "ride-again";
+    ride.textContent = "Ride the pipes again";
+    Object.assign(ride.style, { display: "block", margin: "10px auto 0", border: "none", background: "none", color: "#6b5546", textDecoration: "underline", font: "600 14px system-ui, sans-serif", cursor: "pointer" });
+    ride.addEventListener("pointerdown", (e) => { e.stopPropagation(); location.search = "?level=pipes"; });
+    this.card.append(title, body, button, ride);
     document.body.append(this.note, this.card);
   }
 

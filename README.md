@@ -52,8 +52,9 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/pipes.ts`, `src/pipesView.ts`, `src/pipesLight.ts` | Level 2, the pipes: its behaviour, its drawing and its baked glowing-water lighting |
 | `src/pipesMap.ts` | The pipes level's map and tuning: the numbers that set how the pipes feel, and where the fixed pipes run |
 | `src/pipesWind.ts` | The long winding pipe, made up as the duck rides it |
-| `src/kitchen.ts` | The kitchen (rough version): rules for the sink, the flood, hopping and the floating things |
-| `src/kitchenView.ts`, `src/kitchenWater.ts` | Drawing the kitchen, and its water |
+| `src/kitchen.ts`, `src/kitchenFloor.ts` | The kitchen (rough version): rules for the sink, the flood, hopping and the floating things, and for the floor and the dog flap |
+| `src/kitchenView.ts`, `src/kitchenFloorView.ts` | Drawing the kitchen, its floor and back door |
+| `src/kitchenWater.ts`, `src/kitchenLake.ts` | The kitchen's water: sink and counter, and floor |
 | `src/pipesWater.ts` | The pipes' flowing water, as drawn |
 | `src/pipesFlow.ts` | The pipes water's flow maths and tuning: how it runs, banks round bends, surges and foams |
 | `src/pipesCamera.ts` | The pipe ride's camera: the drop down the plughole, then the chase behind the duck |

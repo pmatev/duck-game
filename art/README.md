@@ -22,7 +22,7 @@ A flat, cel-shaded look. Rounded objects (the duck, the tub) get two shading ban
 | `art/scenes/export_npcs.py` | The six NPCs, exported as static glTF models for the game | 2026-12-13 |
 | `art/scenes/npc_rig.py` | Rigs and animations for the NPCs (used by export_npcs.py) | 2026-12-13 |
 | `art/scenes/npc_sculpt.py` | Sculpt-style character building for the NPCs: organic, continuous surfaces instead of | 2026-12-13 |
-| `art/scenes/pipes_art.py` | The pipes level's art (level 2): the brick junction chamber, pipe joints, socks, the high ledge, | 2026-12-14 |
+| `art/scenes/pipes_art.py` | The pipes level's art (level 2): pipe joints, the caps on the pipes' ends, the plughole's flange and the | 2026-12-14 |
 | `art/scenes/style.py` | Shared art style for the rubber-duck project | 2026-12-12 |
 
 **Reference renders and scenes** (`art/renders/`, Git LFS)
@@ -41,7 +41,7 @@ A flat, cel-shaded look. Rounded objects (the duck, the tub) get two shading ban
 | File | Contents | File size | Last changed |
 | --- | --- | --- | --- |
 | `public/models/duck.glb` | 1 meshes, 5058 vertices, 10096 triangles; 10 bones (root, body, tail, wing_L, wing_R, neck, beak_U, beak_L, eye_L, eye_R); materials: duck, beak, eye; 0 animations | 282 KB | 2026-12-12 |
-| `public/models/pipes.glb` | 28 meshes, 86603 vertices, 53368 triangles; no skeleton; materials: paint; 0 animations | 266 KB | 2026-12-15 |
+| `public/models/pipes.glb` | 8 meshes, 4048 vertices, 2828 triangles; no skeleton; materials: paint; 0 animations | 22 KB | 2026-12-15 |
 <!-- /sync:inventory -->
 
 ## Where the game and the art differ

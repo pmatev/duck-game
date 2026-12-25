@@ -69,10 +69,11 @@ export class Waves {
   /** Counts finished steps, so the renderer knows when to re-upload. */
   version = 0;
 
-  constructor(readonly bounds: Bounds) {
+  /** `cell`: the grid's cell size (units); bigger is cheaper, for big stretches of water. */
+  constructor(readonly bounds: Bounds, cell = WAVES.cell) {
     const w = bounds.maxX - bounds.minX, d = bounds.maxY - bounds.minY;
-    this.nx = Math.max(2, Math.round(w / WAVES.cell));
-    this.ny = Math.max(2, Math.round(d / WAVES.cell));
+    this.nx = Math.max(2, Math.round(w / cell));
+    this.ny = Math.max(2, Math.round(d / cell));
     this.dx = w / this.nx;
     this.dy = d / this.ny;
     this.h = new Float32Array(this.nx * this.ny);
