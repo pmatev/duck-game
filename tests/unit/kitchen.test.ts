@@ -203,6 +203,32 @@ describe("kitchen: the counter", () => {
   });
 });
 
+describe("kitchen: what's in the way on the counter", () => {
+  it("lets the washing-up bowl float past, wherever it starts", () => {
+    for (const x of [6.6, 9, 14.3]) for (const y of [-2.6, -1.2, 0.5, 1.4, 2.6]) {
+      const k = flooded();
+      k.place(-4, -1);
+      const bowl = k.toys.find((t) => t.kind === "bowl")!;
+      k.toys = [bowl];
+      bowl.pos.set(x, y);
+      bowl.vel.set(0, 0);
+      for (let i = 0; i < 60 * 90 && bowl.pos.x < ROOM.edgeX; i++) k.step(DT);
+      expect(bowl.pos.x, `from ${x}, ${y}`).toBeGreaterThan(ROOM.edgeX);
+    }
+  }, 30000);
+
+  it("never moves a duck coming down on a jar or the scales by a jump", () => {
+    for (const at of [...ROOM.jars, BUBBLES.bottle, { x: SCALES.standX, y: SCALES.y }]) for (const off of [0, 0.8]) {
+      const k = afloat();
+      k.place(at.x + off, at.y);
+      k.z = 4; k.vz = 0; k.mode = "air";
+      let last = k.sim.pos.clone(), biggest = 0;
+      run(k, 3, () => { k.sim.setStick(0, 0); biggest = Math.max(biggest, last.distanceTo(k.sim.pos)); last = k.sim.pos.clone(); });
+      expect(biggest).toBeLessThan(0.2);
+    }
+  });
+});
+
 describe("kitchen: the floor", () => {
   /** Down on the flooded floor, the falls still running. */
   const lake = () => { const k = flooded(); k.place(35, -5, 0); run(k, 12, () => k.sim.setStick(0, 0)); return k; };
@@ -447,6 +473,23 @@ describe("kitchen: the bubbles", () => {
     run(k, 1.5, () => k.sim.setStick(0, 0));
     expect(k.z).toBe(SHELF.top);
     expect(k.done.has("bubble")).toBe(true);
+  });
+
+  it("doesn't pick up a magnet far below", () => {
+    const k = riding();
+    k.sim.pos.set(ROOM.magnet.x, ROOM.magnet.y);
+    k.z = 7;
+    run(k, 0.5, () => k.sim.setStick(0, 0));
+    expect(k.done.has("magnet")).toBe(false);
+  });
+
+  it("can go out over the empty sink and back", () => {
+    const k = riding();
+    while (k.z < 3) k.step(DT);
+    for (let i = 0; i < 240 && k.sim.pos.x > 3; i++) { steer(k, 0, 1); k.step(DT); }
+    expect(k.sim.pos.x).toBeLessThan(ROOM.sinkMaxX - 1);
+    for (let i = 0; i < 360 && k.sim.pos.x < 8; i++) { steer(k, 12, 1); k.step(DT); }
+    expect(k.sim.pos.x).toBeGreaterThan(ROOM.sinkMaxX + 1);
   });
 
   it("pops by itself in the end, and never drifts out over the floor", () => {

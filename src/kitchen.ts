@@ -29,7 +29,7 @@ export const ROOM = {
   /** A chopping board lying on the counter: an island above the flood, with a dry middle. */
   board: { minX: 21.5, maxX: 26.5, minY: -3.5, maxY: -0.3, top: 0.5 },
   /** Jars on the counter: against the back, or with room for the duck on both sides, so nothing wedges beside them. */
-  jars: [{ x: 11.3, y: 3, r: 0.9, top: 3.4 }, { x: 13, y: -0.9, r: 1, top: 2 }, { x: 18.8, y: 3, r: 0.8, top: 2.6 }],
+  jars: [{ x: 10.5, y: 3, r: 0.9, top: 3.4 }, { x: 12.2, y: -0.6, r: 1, top: 2 }, { x: 20, y: 3, r: 0.8, top: 2.6 }],
   magnet: { x: 24, y: -2 },
 };
 
@@ -166,6 +166,8 @@ export class KitchenLevel {
   readonly floor = new KitchenFloor();
   readonly scales = new Scales();
   readonly bubbles = new Bubbles();
+  /** The scales' oranges, used in turn. */
+  private oranges: Toy[] = [];
   /** Did a bubble bring the duck up to where it is now? */
   private bubbled = false;
   /** Seconds since the burst began to rumble (for drawing its jet of water). */
@@ -201,10 +203,10 @@ export class KitchenLevel {
     this.bubbles.reset();
     this.bubbled = false;
     this.toys = TOYS.map(([kind, r, x, y]) => ({ kind, r, pos: new THREE.Vector2(x, y), vel: new THREE.Vector2(), z: this.waterAt(x, y) ?? this.groundAt(x, y), vz: 0 }));
-    // The scales' oranges (used in turn), and the tray up on the shelf
+    // The scales' oranges, and the tray up on the shelf
     const held = (kind: ToyKind, r: number, x: number, y: number, away: boolean): Toy => ({ kind, r, pos: new THREE.Vector2(x, y), vel: new THREE.Vector2(), z: SHELF.top, vz: 0, held: true, away });
-    for (let i = 0; i < 3; i++) this.toys.push(held("orange", SCALES.orangeR, SCALES.farX, SHELF.minY, i > 0));
-    this.toys.push(held("tray", 1.15, TRAY.x, TRAY.y, false));
+    this.oranges = Array.from({ length: SCALES.oranges }, (_, i) => held("orange", SCALES.orangeR, SCALES.farX, SHELF.minY, i > 0));
+    this.toys.push(...this.oranges, held("tray", 1.15, TRAY.x, TRAY.y, false));
   }
 
   private setMode(mode: Mode) { this.mode = mode; this.modeFor = 0; }
@@ -245,10 +247,11 @@ export class KitchenLevel {
 
   private onBed() { return this.mode === "land" && this.onFloor && this.floor.onBed(this.sim.pos.x, this.sim.pos.y); }
 
-  /** The solid ground's height at (x, y): for something at height `z`, the shelf or the scales' pan if it's above them. */
+  /** The solid ground's height at (x, y): for something at height `z`, the shelf, a jar's lid or the scales' pan if it's above them. */
   groundAt(x: number, y: number, z = -Infinity) {
     if (x >= ROOM.edgeX) return this.floor.groundAt(x, y);
     if (z >= SHELF.top - 0.1 && onShelf(x, y)) return SHELF.top;
+    for (const j of ROOM.jars) if (z >= j.top - 0.1 && Math.hypot(x - j.x, y - j.y) < j.r) return j.top;
     if (z >= this.scales.panTop - 0.1 && onPan(x, y)) return this.scales.panTop;
     if (x < ROOM.sinkMaxX) return -ROOM.sinkDepth;
     const b = ROOM.board;
@@ -325,10 +328,11 @@ export class KitchenLevel {
     this.playToys(dt);
     this.moveToys(dt);
     (this.flooding ? this.allWaves : this.sinkWaves).update(dt);
-    const near = (m: { x: number; y: number }) => Math.hypot(this.sim.pos.x - m.x, this.sim.pos.y - m.y) < 0.9;
-    if (near(ROOM.magnet) && this.z >= ROOM.board.top - 0.01) this.done.add("magnet");
-    if (near(SHELF.magnet) && this.z >= SHELF.top - 0.01) this.done.add("shelf");
-    if (near(FLOOR.magnet) && this.z >= FLOOR.z + FLOOR.bed.top + FLOOR.magnet.above - 0.9) this.done.add("bounce");
+    /** Is the duck at a magnet over something `top` high (and not flying past far above it)? */
+    const near = (m: { x: number; y: number }, top: number) => Math.hypot(this.sim.pos.x - m.x, this.sim.pos.y - m.y) < 0.9 && this.z >= top - 0.01 && this.z < top + 1.5;
+    if (near(ROOM.magnet, ROOM.board.top)) this.done.add("magnet");
+    if (near(SHELF.magnet, SHELF.top)) this.done.add("shelf");
+    if (near(FLOOR.magnet, FLOOR.z + FLOOR.bed.top + FLOOR.magnet.above - 0.9)) this.done.add("bounce");
   }
 
   /** The tap fills the sink if the plughole is blocked; over the top, the flood runs off along the counter. */
@@ -380,8 +384,8 @@ export class KitchenLevel {
     if (this.onFloor) { Object.assign(this.bounds, FLOOR_BOUNDS); return; }
     this.bounds.minX = SINK.minX; this.bounds.minY = SINK.minY; this.bounds.maxY = SINK.maxY;
     const inSink = this.sim.pos.x <= ROOM.sinkMaxX;
-    // (easing in, so a duck caught over the rim slips into the sink rather than jumping there)
-    if (inSink && this.level < KITCHEN.floatDepth) this.bounds.maxX = Math.max(ROOM.sinkMaxX, Math.min(this.bounds.maxX, this.sim.pos.x + EDGE_PAD) - 3 * dt);
+    // (easing in, so a duck caught over the rim slips into the sink rather than jumping there; one brought by a bubble is well above it)
+    if (inSink && this.level < KITCHEN.floatDepth && !(this.mode === "bubble" || (this.bubbled && this.z > 0.3))) this.bounds.maxX = Math.max(ROOM.sinkMaxX, Math.min(this.bounds.maxX, this.sim.pos.x + EDGE_PAD) - 3 * dt);
     else this.bounds.maxX = ROOM.edgeX + 5;
   }
 
@@ -478,7 +482,7 @@ export class KitchenLevel {
 
   /** On the counter with no water to float on: skids on the wet, shuffles on the dry. */
   private slide(dt: number) {
-    const s = this.sim, k = KITCHEN, wet = this.z <= ROOM.board.top + 0.01 && this.wetAt(s.pos.x, s.pos.y);
+    const s = this.sim, k = KITCHEN, wet = this.z === SHELF.top || (this.z <= ROOM.board.top + 0.01 && this.wetAt(s.pos.x, s.pos.y)); // (the shelf is polished)
     const { wish, strength } = s.wishedDirection();
     const before = s.heading;
     if (wish.lengthSq() > 0) {
@@ -587,7 +591,7 @@ export class KitchenLevel {
     const s = this.sim, k = SCALES, { scales, bubbles } = this;
     const sat = this.mode === "land" && onPan(s.pos.x, s.pos.y) && this.z >= scales.panTop - 0.1 && this.z < 2;
     scales.step(dt, sat);
-    const orange = this.toys.find((o) => o.kind === "orange" && o.held && !o.away);
+    const orange = this.oranges.find((o) => o.held && !o.away);
     if (orange) { const at = scales.orange(); orange.pos.set(at.x, at.y); orange.z = at.z; }
     if (scales.landed) {
       if (orange) {
@@ -595,7 +599,7 @@ export class KitchenLevel {
         orange.held = false;
         orange.vz = 3;
         orange.vel.set(1.4, -1.6);
-        const next = this.toys.find((o) => o.kind === "orange" && o.held && o.away) ?? this.toys.filter((o) => o.kind === "orange" && !o.held && o !== orange).sort((p, q) => q.pos.distanceTo(s.pos) - p.pos.distanceTo(s.pos))[0];
+        const next = this.oranges.find((o) => o.held) ?? this.oranges.filter((o) => o !== orange).sort((p, q) => q.pos.distanceTo(s.pos) - p.pos.distanceTo(s.pos))[0];
         next.held = true;
         next.away = true;
       }
@@ -611,7 +615,7 @@ export class KitchenLevel {
         this.setMode("air");
       }
     }
-    if (scales.t === Infinity) { const next = this.toys.find((o) => o.kind === "orange" && o.held); if (next) next.away = false; }
+    if (scales.t === Infinity) { const next = this.oranges.find((o) => o.held); if (next) next.away = false; }
 
     const at = this.atBottle, { wish } = s.wishedDirection();
     bubbles.feel(dt, !!at, !!at && wish.x * at.x + wish.y * at.y > 0.5, at?.hit ?? 0);
@@ -818,6 +822,8 @@ export type KitchenState = ReturnType<KitchenLevel["state"]>;
 
 /** Most the board's side pushes something out in a step (units), so a duck slipping off its edge slides clear instead of jumping. */
 const BOARD_EASE = 0.06;
+/** ...and the same for the posts, for a duck that comes down on one. */
+const POST_EASE = 0.15;
 
 /** Round things in the way, up to their tops: the counter's, then the floor's. */
 const POSTS = [
@@ -860,7 +866,7 @@ function pushOffPosts(pos: THREE.Vector2, vel: THREE.Vector2, r: number, z: numb
   for (const j of POSTS) {
     if (z >= j.top) continue;
     const dx = pos.x - j.x, dy = pos.y - j.y, d = Math.hypot(dx, dy) || 1e-6;
-    if (d < j.r + r) hit = Math.max(hit, pushOff(pos, vel, dx / d, dy / d, j.r + r - d));
+    if (d < j.r + r) hit = Math.max(hit, pushOff(pos, vel, dx / d, dy / d, Math.min(j.r + r - d, POST_EASE)));
   }
   return hit;
 }

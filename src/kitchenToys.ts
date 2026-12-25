@@ -20,6 +20,8 @@ export const SCALES = {
   /** Sat on, the orange wobbles this long (s), then falls. */
   wobble: 0.7,
   orangeR: 0.5,
+  /** How many there are before the furthest one is used again. */
+  oranges: 5,
   /** The fling: speed up, and towards the shelf unless the player points somewhere. */
   up: 13.5, along: 1, steered: 2.6,
   /** The beam stays tipped, then swings back (s). */
