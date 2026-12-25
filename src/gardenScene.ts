@@ -8,6 +8,8 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { GardenLevel } from "./garden";
 import { POND, STREAM, type Course } from "./gardenCourse";
 import { strip, waterZ } from "./gardenWater";
+import { FENCE } from "./gardenWave";
+import { WaveView } from "./gardenWaveView";
 import { gushMaterial, noise } from "./kitchenWater";
 import { AMBIENT, celMaterial, flatMaterial, PALETTE, SUN, type PaletteKey } from "./style";
 
@@ -150,6 +152,11 @@ export function buildGarden(scene: THREE.Scene, b: ToThree, level: GardenLevel) 
   const around = new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2), auv = around.getAttribute("uv");
   for (let i = 0; i < auv.count; i++) auv.setXY(i, 0, 9);
   add(around, ground, new THREE.Vector3(0, pondZ + POND_BANK, 0), false);
+  // Over the fence, the park the slide stands in
+  const park = new THREE.CircleGeometry(400, 48).rotateX(-Math.PI / 2), puv = park.getAttribute("uv");
+  for (let i = 0; i < puv.count; i++) puv.setXY(i, 0, 9);
+  add(park, ground, b(mouth.x + 480, mouth.y, pondZ + POND_BANK - 0.12), false);
+  const leaving = new WaveView(level, scene, b, POND_BANK);
   const rim = pondRim(c, b), rimMesh = new THREE.Mesh(rim, new THREE.MeshBasicMaterial({ color: new THREE.Color(PALETTE.soil).multiplyScalar(0.86), side: THREE.DoubleSide }));
   scene.add(rimMesh);
 
@@ -235,7 +242,7 @@ export function buildGarden(scene: THREE.Scene, b: ToThree, level: GardenLevel) 
   add(new THREE.CylinderGeometry(st.r * 0.92, st.r * 1.1, st.top + 0.6, 28), C("bark"), stumpAt(st.top / 2 - 0.3));
   add(new THREE.CylinderGeometry(st.r * 0.8, st.r * 0.8, 0.04, 28), F("cream"), stumpAt(st.top + 0.01));
   const nest = POND.nest, nestAt = (z: number) => b(mouth.x + nest.x, mouth.y + nest.y, pondZ + z);
-  add(new THREE.CylinderGeometry(nest.r * 0.95, nest.r * 1.02, 0.7, 36), C("hedge"), nestAt(-0.1));
+  add(new THREE.CylinderGeometry(nest.r * 0.95, nest.r * 1.02, 0.7, 36), C("hedge"), nestAt(-0.1)); // (the big wave rolls over it)
   for (const [r, z, k] of [[1.35, 0.45, "boardWood"], [1.25, 0.7, "frame"], [1.35, 0.9, "boardWood"]] as const) add(new THREE.TorusGeometry(r, 0.22, 10, 36).rotateX(Math.PI / 2), C(k), nestAt(z));
   const reeds: Place[] = [], heads: Place[] = [];
   for (let i = 0; i < 90; i++) {
@@ -314,16 +321,24 @@ export function buildGarden(scene: THREE.Scene, b: ToThree, level: GardenLevel) 
     for (const [x, y, z, r] of [[0, 14, 0, 5.5], [3.6, 11.5, 1, 4], [-3.4, 11.8, -1.2, 4.2]]) crowns.push({ at: at.clone().add(new THREE.Vector3(x * k, y * k, z * k)), size: r * k });
   };
   for (let s = 14; s < c.length; s += 26) for (const side of [-1, 1]) { const d = side * (c.half(s) + 25 + 16 * rnd()); tree(place(s + 9 * rnd(), d, lawnZ(c, s) - 0.5), 0.8 + 0.5 * rnd()); }
-  for (let i = 0; i < 9; i++) tree(b(mouth.x + 50 + 14 * rnd(), mouth.y - 60 + 15 * i, pondZ), 0.9 + 0.5 * rnd());
+  for (let i = 0; i < 9; i++) {
+    const at = b(mouth.x + 50 + 14 * rnd(), mouth.y - 60 + 15 * i, pondZ), k = 0.9 + 0.5 * rnd();
+    if (i !== 4) tree(at, k); // (the middle is kept clear, for the wave to the slide)
+  }
   for (const side of [-1, 1]) for (let x = 0; x < mouth.x + 60; x += 6) hedges.push({ at: b(x, (x < mouth.x ? c.toWorld(sAtX(c, x), 0).y : mouth.y) + side * 56, (x < mouth.x ? lawnZ(c, sAtX(c, x)) : pondZ) + 2), size: new THREE.Vector3(4.6, 4.5, 3) });
   many(new THREE.CylinderGeometry(0.8, 1.1, 10, 16), C("bark"), trunks, true, true);
   many(new THREE.IcosahedronGeometry(1, 3), C("hedge"), crowns, true, true);
   many(new THREE.SphereGeometry(1, 20, 14), C("hedge"), hedges, false, true);
-  for (let y = -62; y <= 62; y += 2.1) box([mouth.x + 44, mouth.y + y - 0.9, pondZ], [mouth.x + 44.3, mouth.y + y + 0.9, pondZ + 8 + 0.5 * Math.sin(y)], F(Math.round(y / 2.1) % 2 ? "boardWood" : "bark"));
+  for (let y = -62; y <= 62; y += 2.1) {
+    const plank = box([mouth.x + FENCE.x, mouth.y + y - 0.9, pondZ], [mouth.x + FENCE.x + 0.3, mouth.y + y + 0.9, pondZ + 8 + 0.5 * Math.sin(y)], F(Math.round(y / 2.1) % 2 ? "boardWood" : "bark"));
+    if (Math.abs(y) < FENCE.gap) leaving.addPlank(plank);
+  }
 
   let press = 0;
   return {
+    clear() { leaving.clear(); },
     update(dt: number) {
+      leaving.update(dt);
       gush.uniforms.uTime.value = level.t;
       for (const k of chunks) { const x = k.x - level.sim.pos.x; k.mesh.visible = x < AHEAD && (x > -BEHIND || level.onPond); }
       jets.forEach((m, i) => { const k = level.jetAt(i); m.visible = k > 0.02; m.scale.set(0.7 + 0.3 * k + 0.05 * Math.sin(level.t * 27), 2.7 * k, 0.7 + 0.3 * k); });
@@ -334,7 +349,7 @@ export function buildGarden(scene: THREE.Scene, b: ToThree, level: GardenLevel) 
       POND.pads.forEach((pad, i) => {
         const on = level.onPond && Math.hypot(p.x - mouth.x - pad.x, p.y - mouth.y - pad.y) < pad.r + 0.6;
         if (on && level.mode === "air" && level.modeFor < 0.05) press = 1;
-        pads[i].position.y = pondZ + 0.06 - (on ? 0.3 * press * Math.cos(press * 9) : 0) + 0.02 * Math.sin(level.t * 1.7 + i) + Math.max(0, 1.1 * level.waves.heightAt(mouth.x + pad.x, mouth.y + pad.y));
+        pads[i].position.y = pondZ + 0.06 - (on ? 0.3 * press * Math.cos(press * 9) : 0) + 0.02 * Math.sin(level.t * 1.7 + i) + Math.max(0, 1.1 * level.waves.heightAt(mouth.x + pad.x, mouth.y + pad.y)) + level.surgeAt(mouth.x + pad.x, mouth.y + pad.y) - pondZ;
       });
     },
   };

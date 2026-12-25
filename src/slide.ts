@@ -9,6 +9,7 @@
  */
 import * as THREE from "three";
 import { SlideCourse, slideThings, type Frame, type Spot } from "./slideCourse";
+import { Brood } from "./slideDucklings";
 
 export const SLIDE = {
   /** The water's speed on the level, how much steepness adds or takes, and its limits (units/s). */
@@ -33,8 +34,10 @@ export const SLIDE = {
   skip: 0.78, goodSkip: 0.9, bounce: 0.3, highSkip: 7.5, slow: 8, timing: 0.22,
   /** How close counts: along and across for bubbles, rings and the rest. */
   reach: { bubble: 1.15, ring: 1.75, ball: 1.35, whoosh: 1.3, noodle: 0.75 },
+  /** Dropped in by the wave from the garden: how high, and how fast along. */
+  dropped: { h: 5, v: 12 },
   /** Seconds after it comes to rest before the card shows. */
-  cardAfter: 1,
+  cardAfter: 2.5,
   points: { bubble: 10, ring: 100, flip: 50, skip: 25, ball: 20 },
 } as const;
 
@@ -53,6 +56,8 @@ export class SlideLevel {
   s = 2; v = 0; a = 0; av = 0; h = 0; vh = 0;
   /** Extra speed from whooshes. */
   extra = 0;
+  /** The ducklings from the garden, coming down behind. */
+  readonly brood = new Brood(this.course.length);
   popped = new Set<number>();
   threaded = new Set<number>();
   balls: Ball[] = [];
@@ -67,6 +72,8 @@ export class SlideLevel {
   /** Set for one step, for the view: how hard the duck hit the water, and something to cheer about. */
   splashed = 0;
   cheer = "";
+  /** What to cheer in the first step. */
+  private opening = "";
   readonly done = new Set<string>();
   private asked = Infinity;
   private flipAsked = false;
@@ -74,9 +81,10 @@ export class SlideLevel {
   private readonly stick = new THREE.Vector2();
   private readonly f: Frame = this.course.frame(0);
 
-  constructor() { this.restart(); }
+  /** `dropped`: start by falling in at the top, off the garden's wave. */
+  constructor(dropped = false) { this.restart(dropped); }
 
-  restart() {
+  restart(dropped = false) {
     this.s = 2; this.v = 6; this.a = this.av = this.h = this.vh = this.extra = 0;
     this.popped.clear(); this.threaded.clear();
     this.balls = this.things.balls.map((spot) => ({ spot, hit: -1, from: new THREE.Vector3(), fly: new THREE.Vector3() }));
@@ -84,6 +92,9 @@ export class SlideLevel {
     this.flipping = this.rest = -1;
     this.asked = Infinity;
     this.flipAsked = false;
+    if (dropped) { this.h = SLIDE.dropped.h; this.v = SLIDE.dropped.v; }
+    this.opening = dropped ? "Wheee!" : "";
+    this.brood.reset(this);
   }
 
   keyDown(code: string, repeat = false) { this.keys.add(code); if (code === "Space" && !repeat) this.press(); }
@@ -134,9 +145,15 @@ export class SlideLevel {
 
   step(dt: number) {
     this.splashed = 0;
-    this.cheer = "";
+    this.cheer = this.opening;
+    this.opening = "";
     // In small steps, so a slow screen plays the same game as a fast one
-    for (let left = clamp(dt, 0, 0.1); left > 1e-6; left -= 1 / 60) this.move(Math.min(left, 1 / 60));
+    this.brood.clearSplashes();
+    for (let left = clamp(dt, 0, 0.1); left > 1e-6; left -= 1 / 60) {
+      const part = Math.min(left, 1 / 60);
+      this.move(part);
+      this.brood.step(part, this, (s) => this.course.kindAt(s));
+    }
   }
 
   private move(dt: number) {
@@ -280,7 +297,7 @@ export class SlideLevel {
   }
 
   /** Put the duck somewhere on the slide, at the water's speed (for tests). */
-  place(s: number, a = 0) { this.s = s; this.a = a; this.av = this.h = this.vh = this.extra = 0; this.v = this.flowAt(s); this.rest = this.flipping = -1; }
+  place(s: number, a = 0) { this.s = s; this.a = a; this.av = this.h = this.vh = this.extra = 0; this.v = this.flowAt(s); this.rest = this.flipping = -1; this.brood.reset(this); }
 
   state(): SlideState {
     const p = this.course.place(this);
