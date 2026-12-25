@@ -53,8 +53,10 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/pipesMap.ts` | The pipes level's map and tuning: the numbers that set how the pipes feel, and where the fixed pipes run |
 | `src/pipesWind.ts` | The long winding pipe, made up as the duck rides it |
 | `src/kitchen.ts`, `src/kitchenFloor.ts` | The kitchen (rough version): rules for the sink, the flood, hopping and the floating things, and for the floor and the dog flap |
+| `src/kitchenToys.ts`, `src/kitchenToysView.ts` | The kitchen's toys (top shelf, scales, bubbles, baking tray): their rules, and drawing them |
 | `src/kitchenView.ts`, `src/kitchenFloorView.ts` | Drawing the kitchen, its floor and back door |
-| `src/kitchenWater.ts`, `src/kitchenLake.ts` | The kitchen's water: sink and counter, and floor |
+| `src/kitchenFurnitureView.ts` | Drawing the kitchen's appliances and furniture |
+| `src/kitchenWater.ts`, `src/kitchenLake.ts`, `src/kitchenFalls.ts` | The kitchen's water: sink and counter, floor, and the waterfall between them |
 | `src/garden.ts`, `src/gardenCourse.ts` | The garden (rough version): rules for the stream ride, the ducklings and the pond, and where everything lies |
 | `src/gardenView.ts`, `src/gardenScene.ts`, `src/gardenWater.ts`, `src/gardenHud.ts` | Drawing the garden: ducks and camera, plants and things, water, and on-screen notes |
 | `src/pipesWater.ts` | The pipes' flowing water, as drawn |

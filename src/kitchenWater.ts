@@ -1,11 +1,12 @@
 /**
  * Drawing the kitchen's water (rough version): one sheet over the sink and the counter, shown only as far as the
- * flood has run, plus the fall off the counter's far edge. It shows the big waves (src/waves.ts), the river's
- * streaks, foam round the jars and along the sides, and the duck's live ripples (src/ripples.ts), as in the bath.
+ * flood has run, plus the fall off the counter's far edge (src/kitchenFalls.ts). It shows the big waves (src/waves.ts), the river's
+ * streaks, foam round the appliances and along the sides, and the duck's live ripples (src/ripples.ts), as in the bath.
  */
 import * as THREE from "three";
 import { AMBIENT, PALETTE, SUN, sunDirection } from "./style";
-import { KITCHEN, ROOM, type KitchenLevel } from "./kitchen";
+import { COUNTER_BOXES, COUNTER_POSTS, KITCHEN, ROOM, type KitchenLevel } from "./kitchen";
+import { Falls } from "./kitchenFalls";
 import { canRenderHalfFloat, HULL_CALM, RippleLayer, WATER, type WaterInput } from "./ripples";
 import type { Bounds } from "./sim";
 import type { Waves } from "./waves";
@@ -57,7 +58,8 @@ const fragment = /* glsl */ `
   uniform vec2 uSunDir, uTexel, uSwellTexel;
   uniform sampler2D uSwell, uHeight;
   uniform vec4 uBox, uSwellBox, uBoard;
-  uniform vec3 uJars[${ROOM.jars.length}];
+  uniform vec3 uPosts[${COUNTER_POSTS.length}];
+  uniform vec4 uBoxes[${COUNTER_BOXES.length}];
   uniform vec3 uTap;       // x, y, how fully it runs
   uniform vec4 uHole;      // the plughole: x, y, radius, how open (0 = the sponge is on it)
   #include <common>
@@ -100,7 +102,7 @@ const fragment = /* glsl */ `
     float streak = noise(vec2((p.x - uFlowed) * 0.55, p.y * 4.5)) * noise(vec2((p.x - uFlowed) * 0.8 + 7.0, p.y * 2.2));
     c = mix(c, uColor * 1.15 + 0.06, on * smoothstep(0.36, 0.42, streak));
 
-    // Foam: crests, the front edge, the sides, round the jars and the board, the tap's landing and the duck's trail
+    // Foam: crests, the front edge, the sides, round the appliances and the board, the tap's landing and the duck's trail
     float n = noise(p * 5.0 + uTime * 0.6);
     float foam = smoothstep(0.24, 0.29, swell) * (0.5 + 0.9 * n);
     foam = max(foam, smoothstep(${WATER.foamCrest.toFixed(2)}, ${(WATER.foamCrest + 0.05).toFixed(2)}, ripple.r));
@@ -109,7 +111,8 @@ const fragment = /* glsl */ `
     float side = min(p.y - uBox.y, uBox.y + uBox.w - p.y);
     side = min(side, p.x - uBox.x);
     if (uLevel <= 0.0) side = min(side, uRimX - p.x);
-    for (int i = 0; i < ${ROOM.jars.length}; i++) side = min(side, length(p - uJars[i].xy) - uJars[i].z);
+    for (int i = 0; i < ${COUNTER_POSTS.length}; i++) side = min(side, length(p - uPosts[i].xy) - uPosts[i].z);
+    for (int i = 0; i < ${COUNTER_BOXES.length}; i++) side = min(side, length(max(abs(p - uBoxes[i].xy) - uBoxes[i].zw, 0.0)));
     side = min(side, board);
     foam = max(foam, 1.0 - smoothstep(0.05, 0.07, side - 0.09 * n));
     float land = length(p - uTap.xy);
@@ -123,21 +126,6 @@ const fragment = /* glsl */ `
     c = mix(c, uFoam, clamp(foam, 0.0, 1.0));
 
     gl_FragColor = vec4(c * (uAmbient + uSun * getShadowMask() * uSunColor), 1.0);
-    #include <colorspace_fragment>
-  }
-`;
-
-const fallFragment = /* glsl */ `
-  uniform vec3 uColor, uFoam;
-  uniform float uTime, uTop, uFoot; // how far down (0..1) its last and first drops are
-  varying vec2 vUv;
-  ${noise}
-  void main() {
-    float down = 1.0 - vUv.y, ragged = 0.12 * noise(vec2(vUv.x * 14.0, uTime * 3.0));
-    if (down < uTop - ragged || down > uFoot + 0.12 - ragged) discard;
-    float streak = noise(vec2(vUv.x * 22.0, vUv.y * 3.0 + uTime * 2.2));
-    vec3 c = mix(uColor, uFoam, smoothstep(0.55, 0.62, streak + 0.35 * smoothstep(0.25, 0.0, vUv.y)));
-    gl_FragColor = vec4(c, 1.0);
     #include <colorspace_fragment>
   }
 `;
@@ -191,6 +179,9 @@ export class SwellTextures {
   }
 }
 
+/** A box for a shader: its middle, and half its size each way. */
+export const boxUniform = (o: Bounds) => new THREE.Vector4((o.minX + o.maxX) / 2, (o.minY + o.maxY) / 2, (o.maxX - o.minX) / 2, (o.maxY - o.minY) / 2);
+
 /** The uniforms every kitchen water sheet shares: its box, waves, ripples, colours and light. */
 export function sheetUniforms(box: Bounds, res: { x: number; y: number }): Record<string, THREE.IUniform> {
   const none = new THREE.DataTexture(new Uint8Array(4), 1, 1);
@@ -228,9 +219,8 @@ export interface WaterOptions { ripples: boolean; sync: boolean }
 
 export class KitchenWater {
   private readonly mesh: THREE.Mesh;
-  private readonly fall: THREE.Mesh;
   private readonly uniforms: Record<string, THREE.IUniform>;
-  private readonly fallUniforms: Record<string, THREE.IUniform>;
+  private readonly falls = new Falls({ width: WIDTH, out: FALL_OUT });
   private readonly layer?: RippleLayer;
   private readonly swells = new SwellTextures();
   /** How far the river has flowed (units), for its streaks. */
@@ -247,8 +237,9 @@ export class KitchenWater {
       uFront: { value: 0 },
       uLevel: { value: 0 },
       uRimX: { value: ROOM.sinkMaxX },
-      uBoard: { value: new THREE.Vector4((br.minX + br.maxX) / 2, (br.minY + br.maxY) / 2, (br.maxX - br.minX) / 2, (br.maxY - br.minY) / 2) },
-      uJars: { value: ROOM.jars.map((j) => new THREE.Vector3(j.x, j.y, j.r)) },
+      uBoard: { value: boxUniform(br) },
+      uPosts: { value: COUNTER_POSTS.map((o) => new THREE.Vector3(o.x, o.y, o.r)) },
+      uBoxes: { value: COUNTER_BOXES.map(boxUniform) },
       uHole: { value: new THREE.Vector4(ROOM.hole.x, ROOM.hole.y, ROOM.hole.r, 1) },
       uTap: { value: new THREE.Vector3(ROOM.tap.x, ROOM.tap.y, 0) },
     };
@@ -260,17 +251,8 @@ export class KitchenWater {
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
 
-    // The fall off the counter's far edge, curving out and down to the floor
-    this.fallUniforms = { uColor: { value: this.uniforms.uColor.value.clone().multiplyScalar(0.98) }, uFoam: this.uniforms.uFoam, uTime: this.uniforms.uTime, uTop: { value: 1 }, uFoot: { value: 1 } };
-    const sheet = new THREE.PlaneGeometry(WIDTH, 1, 1, 24).translate(0, -0.5, 0), pos = sheet.getAttribute("position");
-    for (let i = 0; i < pos.count; i++) pos.setZ(i, FALL_OUT * Math.sqrt(-pos.getY(i)));
-    this.fall = new THREE.Mesh(sheet, new THREE.ShaderMaterial({
-      name: "kitchen-fall", side: THREE.DoubleSide, uniforms: this.fallUniforms, fragmentShader: fallFragment,
-      vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    }));
-    this.fall.rotation.y = Math.PI / 2;
-    this.fall.frustumCulled = false;
-    scene.add(this.fall);
+    this.falls.object.rotation.y = Math.PI / 2;
+    scene.add(this.falls.object);
   }
 
   /** Advance the ripples (`duck`: its pushes, or null while it isn't afloat) and show the water as it now is. */
@@ -286,18 +268,12 @@ export class KitchenWater {
     u.uHole.value.w += ((k.plugged ? 0 : 1) - u.uHole.value.w) * (1 - Math.exp(-6 * dt));
     this.swells.show(k.flooding ? k.allWaves : k.sinkWaves, u);
     this.mesh.position.copy(this.b((ROOM.sinkMinX + ROOM.edgeX) / 2, 0, ROOM.counterZ + k.level));
-    // The water tips over the edge once the flood gets there, and its last drops fall when it stops
-    const pouring = k.floor.pouring, f = this.fallUniforms;
-    f.uFoot.value = pouring && f.uTop.value > 0 ? 0 : f.uFoot.value;
-    f.uTop.value = pouring ? 0 : Math.min(1, f.uTop.value + 1.3 * dt);
-    f.uFoot.value = pouring ? Math.min(1, f.uFoot.value + 1.3 * dt) : f.uFoot.value;
-    this.fall.visible = f.uTop.value < 1;
-    this.fall.position.copy(this.b(ROOM.edgeX, 0, ROOM.counterZ + Math.max(0, k.level)));
-    this.fall.scale.y = Math.max(0, k.level) - k.floor.level;
+    this.falls.object.position.copy(this.b(ROOM.edgeX - 0.1, 0, ROOM.counterZ + Math.max(0, k.level)));
+    this.falls.update(dt, k.t, k.floor.pouring, Math.max(0, k.level) - k.floor.level);
   }
 
   /** The duck's own ripples, for it to bob on. */
   get underHull() { return this.layer?.hull ?? HULL_CALM; }
 
-  clear() { this.layer?.clear(); this.fallUniforms.uTop.value = 1; }
+  clear() { this.layer?.clear(); this.falls.stop(); }
 }

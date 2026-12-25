@@ -121,6 +121,34 @@ test("kitchen: a duck on the move hops onto Biscuit's bed and keeps going after 
   expect(on.z).toBeCloseTo(-8.1);
 });
 
+test("kitchen: the scales fling the duck up to the top shelf, and the tray sledges it down to the floor", async ({ game }) => {
+  await kitchen(game, "setLevel", -1);
+  await kitchen(game, "place", 16, 0.5, 0, 1);
+  await game.seconds(4);
+  let s = await state(game);
+  expect(s.goalsDone).toContain("scales");
+  expect(s.z).toBe(6);
+  expect(await todo(game)).toContain("☐ Sledge off the shelf on the baking tray");
+  await paddleTo(game, 23.7, 2.1, 30, (s) => s.mode === "tray");
+  await game.seconds(4);
+  s = await state(game);
+  expect(s.goalsDone).toContain("tray");
+  expect(s.onFloor).toBe(true);
+  expect(await todo(game)).toContain("☐ Set off the washing machine");
+});
+
+test("kitchen: leaning on the bottle blows a bubble that carries the duck up, and Space pops it over the shelf", async ({ game }) => {
+  await kitchen(game, "setLevel", -1);
+  await kitchen(game, "place", 7.7, 1.7, 90);
+  await paddleTo(game, 7.7, 3, 6, (s) => s.bubbles > 0);
+  await paddleTo(game, 9, 0.9, 10, (s) => s.mode === "bubble");
+  await paddleTo(game, 14, 2.4, 6, (s) => s.z > 7 && s.x > 11);
+  await game.play([{ tap: "Space", seconds: 1.5 }]);
+  const s = await state(game);
+  expect(s.z).toBe(6);
+  expect(s.goalsDone).toContain("bubble");
+});
+
 test.describe("kitchen showcase", () => {
   test.use({ ripples: true, viewport: { width: 1280, height: 720 } });
 
@@ -174,6 +202,32 @@ test.describe("kitchen showcase", () => {
     await flood(game, 35.5, -3, 13.5);
     expect((await paddleTo(game, 60, -3, 16, (s) => s.mode === "out", true)).mode).toBe("out");
     await game.seconds(2.9);
+  });
+
+  test("get flung by the scales, then sledge off the shelf on the tray", async ({ game }) => {
+    test.skip(!game.recording, "only for the clips");
+    await flood(game, 14, 2, 14);
+    for (let i = 0; i < 8 && !((await state(game)).z > 0.5); i++) {
+      const s = await state(game);
+      await game.play([{ hold: await kitchenKeys(game, 16 - s.x, 0.5 - s.y), tap: "Space", seconds: 0.8 }]);
+    }
+    await game.seconds(3.5);
+    await paddleTo(game, 23.7, 2.1, 15, (s) => s.mode === "tray", true);
+    await game.seconds(2);
+    await paddleTo(game, 46, 2.1, 5, (s) => s.x > 46, true);
+    await paddleTo(game, 60, -5, 6, (s) => s.mode === "out", true);
+    await game.seconds(1.5);
+  });
+
+  test("blow a giant bubble and ride it up to the top shelf", async ({ game }) => {
+    test.skip(!game.recording, "only for the clips");
+    await kitchen(game, "place", 8, 0.8, 90);
+    await paddleTo(game, 7.7, 3, 6, (s) => s.bubbles > 0, true);
+    await paddleTo(game, 9, 0.9, 10, (s) => s.mode === "bubble", true);
+    await paddleTo(game, 12, 2.4, 6, (s) => s.z > 7.2 && s.x > 11, true);
+    await game.play([{ tap: "Space", seconds: 1.6 }]);
+    await paddleTo(game, 11.5, 2.2, 4, (s) => s.goalsDone.includes("shelf"), true);
+    await game.seconds(1);
   });
 
   test("the sink spills and the duck surfs the flood down the counter", async ({ game }) => {
