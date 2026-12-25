@@ -301,7 +301,7 @@ export class KitchenLevel {
 
   /** The still water's height at (x, y), or null where there is none (or too little to float on). */
   waterAt(x: number, y: number, z = -Infinity): number | null {
-    if (x >= ROOM.edgeX) return this.floor.waterAt(x, y);
+    if (x >= ROOM.edgeX) return this.floor.waterAt(x, y, z);
     if (x >= ROOM.sinkMaxX && x > this.front) return null;
     return this.level - this.groundAt(x, y, z) >= KITCHEN.floatDepth ? this.level : null;
   }

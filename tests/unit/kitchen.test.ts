@@ -25,6 +25,9 @@ const flooded = () => {
   return k;
 };
 
+/** Down on the flooded floor, the falls still running. */
+const lake = () => { const k = flooded(); k.place(35, -5, 0); run(k, 12, () => k.sim.setStick(0, 0)); return k; };
+
 describe("kitchen: the burst", () => {
   it("throws the duck up through the plughole and drops it in the sink, afloat", () => {
     const k = make();
@@ -244,8 +247,6 @@ it("kitchen: the step stool can be hopped up, one tread at a time", () => {
 });
 
 describe("kitchen: the floor", () => {
-  /** Down on the flooded floor, the falls still running. */
-  const lake = () => { const k = flooded(); k.place(35, -5, 0); run(k, 12, () => k.sim.setStick(0, 0)); return k; };
 
   it("drops the duck off the counter into the lake below, afloat and clear of the falls", () => {
     const k = flooded();
@@ -453,6 +454,32 @@ describe("kitchen: hopping about", () => {
     run(k, 0.6, () => { top = Math.max(top, k.z); });
     expect(top).toBeGreaterThan(c.top + 1);
     expect(top + KITCHEN.ledge).toBeLessThan(5.5);
+  });
+
+  it("lands on the mop bucket and the pedal bin whether the floor is dry or flooded, and floats beside them", () => {
+    for (const wet of [false, true]) for (const o of [FLOOR.bucket, FLOOR.bin]) {
+      const k = wet ? lake() : afloat();
+      k.place(o.x, o.y, 0, 0);
+      expect(k.z).toBe(FLOOR.z + o.top);
+      k.squeak();
+      run(k, 2);
+      expect(k.mode).toBe("land");
+      expect(k.z).toBe(FLOOR.z + o.top);
+      k.place(o.x, o.y - o.r - 0.8);
+      expect(k.mode).toBe(wet ? "water" : "land");
+      expect(k.z).toBeLessThan(FLOOR.z + 1);
+    }
+  });
+
+  it("hops from the step stool to the mop bucket over the flooded floor", () => {
+    const k = lake(), o = FLOOR.bucket, from = FLOOR.steps[1];
+    k.place(from.maxX - 0.1, from.minY + 0.1, -40, FLOOR.z + 2);
+    expect(k.z).toBe(FLOOR.z + from.top);
+    steer(k, o.x, o.y);
+    k.squeak();
+    for (let i = 0; i < 90 && k.mode === "air"; i++) { steer(k, o.x, o.y); k.step(DT); }
+    expect(k.mode).toBe("land");
+    expect(k.z).toBe(FLOOR.z + o.top);
   });
 
   it("a hop from the floor doesn't reach the magnet without the bed", () => {
