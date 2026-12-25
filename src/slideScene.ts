@@ -299,6 +299,7 @@ export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
   const poolWater = painted("slide-pool", { uColor: colour(PALETTE.water), uDeep: colour("#6CC3DB"), uFoam: colour(PALETTE.bubble), uRipple: { value: rippleAt }, uHalf: { value: new THREE.Vector2(POOL.long / 2, POOL.half) } }, "uniform vec3 uColor, uDeep, uFoam; uniform vec3 uRipple[8]; uniform vec2 uHalf;", `
     vec2 q = abs(vUv) - uHalf + 14.0;
     float side = 14.0 - 1.2 - (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0)), n = noise(vP * 0.7 + uTime * 0.5);
+    if (side < -0.6) discard; // (outside the rounded corners)
     c = mix(uColor, uDeep, smoothstep(1.0, 9.0, side + 2.0 * noise(vP * 0.2)));
     // Light dancing on the bottom
     float web = abs(noise(vP * 0.45 + uTime * 0.35) - noise(vP * 0.45 - uTime * 0.3 + 9.0));
