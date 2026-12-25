@@ -356,6 +356,9 @@ export class DuckSim {
     this.stillFor = 0;
   }
 
+  /** Thrown clear of the water: it's no longer resting on it, so it keeps its own speed when it comes down. */
+  leaveWater() { this.resting = this.surfing = false; }
+
   /** Slow the duck's speed through the water by `keep` (0..1); with no flow this simply slows it. */
   private dragTowardsFlow(keep: number) {
     this.vel.sub(this.flow).multiplyScalar(keep).add(this.flow);

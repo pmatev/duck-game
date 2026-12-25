@@ -106,6 +106,13 @@ const SESSIONS = [
     { call: ["kitchen.place", 3, 1, 0], seconds: 0.1 }, { call: ["kitchen.turnTap"], seconds: 1 },
     { hold: ["ArrowRight"], seconds: 6 }, { hold: ["ArrowRight", "ArrowUp"], tap: "Space", seconds: 2 }, { hold: ["ArrowRight"], seconds: 3 },
   ] },
+  { name: "garden: out of the door and down the stream", query: "level=garden&from=kitchen", moves: [
+    { seconds: 1 }, { seconds: 2 }, { hold: ["ArrowUp"], seconds: 4 }, { hold: ["ArrowUp", "ArrowLeft"], tap: "Space", seconds: 2 }, { hold: ["ArrowRight"], seconds: 1.5 },
+  ] },
+  { name: "garden: past the hose, over the falls and round the pond", query: "level=garden", moves: [
+    { call: ["garden.place", 236, -1], seconds: 1 }, { hold: ["ArrowUp"], seconds: 4 }, { call: ["garden.find", 4], seconds: 0.1 },
+    { call: ["garden.place", 440, 0], seconds: 3 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 3 }, { tap: "Space", seconds: 1.5 },
+  ] },
   { name: "pose sheet", query: "view=poses", moves: [{ seconds: 0.1 }] },
 ];
 

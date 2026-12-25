@@ -11,6 +11,7 @@
  *   index.html?fps           frame timer in the corner (checking speed on a phone or tablet)
  *   index.html?level=pipes   level 2: ride the pipes from the plughole, down the long pipe and up the spiral to the kitchen sink (src/pipes.ts)
  *   index.html?level=kitchen the kitchen, rough version: burst up into the sink, flood the counter and the floor (src/kitchen.ts)
+ *   index.html?level=garden  level 4, rough version: ride the stream down the garden to the pond, gathering ducklings (src/garden.ts)
  */
 import * as THREE from "three";
 import { Duck, loadDuckModel } from "./duck";
@@ -32,11 +33,12 @@ import { Tap } from "./tap";
 import { TapView } from "./tapView";
 import { setupPipes, type PipesHooks } from "./pipesView";
 import { setupKitchen, type KitchenHooks } from "./kitchenView";
+import { setupGarden, type GardenHooks } from "./gardenView";
 import { WHIRL, Whirlpool } from "./whirlpool";
 import { WhirlView } from "./whirlView";
 
 const params = new URLSearchParams(location.search);
-const view = params.get("view") ?? (params.get("level") === "pipes" ? "pipes" : params.get("level") === "kitchen" ? "kitchen" : "bath");
+const view = params.get("view") ?? (["pipes", "kitchen", "garden"].find((level) => level === params.get("level")) ?? "bath");
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: params.has("shot") });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -88,6 +90,7 @@ let waves: Waves | undefined;
 let tap: Tap | undefined;
 let pipes: PipesHooks | undefined;
 let kitchen: KitchenHooks | undefined;
+let garden: GardenHooks | undefined;
 let whirl: Whirlpool | undefined;
 
 if (view === "poses") {
@@ -108,6 +111,11 @@ if (view === "poses") {
   kitchen = k.hooks;
   update = k.update;
   camera = k.camera;
+} else if (view === "garden") {
+  const g = setupGarden(scene, b, params, blenderFov(38));
+  garden = g.hooks;
+  update = g.update;
+  camera = g.camera;
 } else {
   camera = setupBath();
 }
@@ -494,6 +502,7 @@ if (params.has("test")) {
     state() {
       if (pipes) return { ...pipes.level.state(), frame };
       if (kitchen) return { ...kitchen.level.state(), frame };
+      if (garden) return { ...garden.level.state(), frame };
       if (!sim) return { frame };
       return {
         ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0,
@@ -590,6 +599,21 @@ if (params.has("test")) {
       forward() { const f = kitchen?.level.sim.forward; return f ? { x: f.x, y: f.y } : null; },
       turnTap() { kitchen?.level.turnTap(); return game.step(0); },
       setLevel(z: number) { if (kitchen) kitchen.level.level = z; return game.step(0); },
+    },
+    /** The garden (?level=garden): put the duck along the stream or on the pond, or count ducklings as found (to film the ending). */
+    garden: {
+      place(s: number, d = 0) { garden?.level.place(s, d); return game.step(0); },
+      placeOnPond(x: number, y: number, headingDeg?: number) { garden?.level.placeOnPond(x, y, headingDeg); return game.step(0); },
+      forward() { const f = garden?.level.sim.forward; return f ? { x: f.x, y: f.y } : null; },
+      ducklings() { return garden?.level.ducklings.map((k) => ({ state: k.state, x: k.pos.x, y: k.pos.y, z: k.pos.z })) ?? []; },
+      find(n: number) { garden?.level.ducklings.slice(0, n).forEach((k) => { k.state = "following"; }); return game.step(0); },
+      /** The arrow keys that steer towards `d` units left of the stream's middle, a little way ahead. */
+      keysToLane(d: number) {
+        if (!garden) return [];
+        const g = garden.level, p = g.course.toWorld(g.s + 4, d), f = g.sim.forward, dx = p.x - g.sim.pos.x, dy = p.y - g.sim.pos.y, l = Math.hypot(dx, dy);
+        const x = (dx * f.y - dy * f.x) / l, y = (dx * f.x + dy * f.y) / l;
+        return [...(x > 0.2 ? ["ArrowRight"] : x < -0.2 ? ["ArrowLeft"] : []), ...(y > 0.38 ? ["ArrowUp"] : y < -0.38 ? ["ArrowDown"] : [])];
+      },
     },
     bounds: TUB_WATER,
     /** Screen-up direction in Blender xy, and the gap kept from the tub sides. */
