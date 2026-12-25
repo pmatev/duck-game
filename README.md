@@ -68,11 +68,12 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/pipesArt.ts` | Loads the modelled pipes art |
 | `src/slide.ts`, `src/slideCourse.ts` | The water slide (rough version): rules for the ride, and its course |
 | `src/slideDucklings.ts` | The ducklings coming down the slide behind the duck |
+| `src/slideWhirl.ts` | The whirlpool at the end of the slide that takes everyone down to the swimming pool |
 | `src/shout.ts` | The big words that pop up ("QUACK!", "Loop the loop!") |
 | `src/pool.ts` | The swimming pool (rough version): rules for the plugs, whirlpools, toys and bottles |
 | `src/poolView.ts`, `src/poolScene.ts`, `src/poolHud.ts` | Drawing the swimming pool: duck, toys and camera, the water and poolside, and on-screen notes |
 | `src/slideView.ts`, `src/slideScene.ts`, `src/slideHud.ts` | Drawing the water slide: duck, camera and things to catch, the flume and park, and on-screen notes |
-| `src/whiteout.ts` | The light that fills the screen between the pipe ride, the kitchen, the garden and the slide |
+| `src/whiteout.ts` | The light that fills the screen between the pipe ride, the kitchen, the garden, the slide and the swimming pool |
 | `src/floaters.ts` | What the tap and the whirlpool share: easing on and off, floating bits, a fixed-seed random |
 | `public/models/pipes.glb` | The pipes level's modelled art, exported from `art/scenes/pipes_art.py` (`npm run export:pipes`) |
 | `tests/play/` | Playwright play tests and the approved screenshots |

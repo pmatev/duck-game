@@ -12,6 +12,7 @@ import { PoolHud } from "./poolHud";
 import { buildPool, PLUG_COLOURS } from "./poolScene";
 import { striped } from "./slideView";
 import { celMaterial, flatMaterial, makeSun, sunDirection } from "./style";
+import { Whiteout } from "./whiteout";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -297,5 +298,8 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
     placeCamera(dt);
   };
   placeCamera(0);
-  return { camera: cam, update, hooks: { level } };
+  // In from the light, down the slide's plughole
+  const light = new Whiteout(scene, params.get("from") === "slide" ? 1 : 0);
+  const fadeIn = (dt: number) => { if (light.show) light.show -= Math.min(dt, 0.05) / 0.5; };
+  return { camera: cam, update: (dt) => { update(dt); fadeIn(dt); }, hooks: { level } };
 }

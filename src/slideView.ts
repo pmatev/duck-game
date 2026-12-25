@@ -7,8 +7,11 @@ import { Duck } from "./duck";
 import { tinted } from "./gardenView";
 import { Bits } from "./gardenWater";
 import { GamepadInput, TouchStick } from "./input";
+import { onwardSearch } from "./levels";
 import { SLIDE, SlideLevel } from "./slide";
 import { FLUME, POOL, type Spot } from "./slideCourse";
+import { PER } from "./slideDucklings";
+import { WHIRL } from "./slideWhirl";
 import { SlideHud } from "./slideHud";
 import { buildSlide } from "./slideScene";
 import { celMaterial, flatMaterial, makeSun, sunDirection } from "./style";
@@ -25,6 +28,8 @@ const CAMERA = {
   pool: { back: 12, up: 4.5 },
   /** Once it has come to rest it looks this much lower, so the family is above the score card, over this long (s). */
   restLower: 3, restEase: 1.2,
+  /** In the whirlpool it looks down into the plughole from this far back and up, taking this long to get there (s). */
+  whirl: { back: 9.5, up: 9, ease: 0.9 },
   /** Seconds it takes to follow: its height and tilt, where it looks, and its distance. */
   upEase: 0.16, lookEase: 0.1, backEase: 0.5,
   /** The lens (degrees) when slow and at full speed, and the speeds for those. */
@@ -37,6 +42,10 @@ const DUCKLING = 0.25;
 const DUCKLING_NEAR = 2.2;
 /** When the duck comes to rest, Mum paddles her rubber ring over to this far from it (units), taking about this long (s). */
 const MUM_NEAR = 6.8, MUM_EASE = 1.3;
+/** Seconds after the plug pops out before she flies on ahead to the swimming pool. */
+const MUM_OFF = 0.7;
+/** The plug popping out: how high it goes, how far off it lands (units), and how long that takes (s). */
+const PLUG = { high: 6, far: 12, time: 1.3 };
 
 export interface SlideHooks { level: SlideLevel }
 
@@ -70,6 +79,11 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   scene.add(duck.object, ...little.map((k) => k.object));
   /** In from the light at the top of the garden's wave. */
   const light = new Whiteout(scene, swept ? 1 : 0);
+  /** Down the plughole and on to the swimming pool. */
+  let leaving = false;
+  const goToPool = () => { leaving = true; location.search = onwardSearch(location.search, "pool", "slide"); };
+  // Back from the pool, the browser may bring this page back just as it was left: start the slide again
+  addEventListener("pageshow", (e) => { if (e.persisted && leaving) location.reload(); });
 
   // Mum, who flew ahead from the garden, watching from a rubber ring in the pool
   const mum = tinted(1.36, "hen"), mumRing = new THREE.Group(), mumAt = park.inPool(8, 17, POOL.z + 0.3);
@@ -80,6 +94,16 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     mumRing.position.copy(mumAt);
     scene.add(mumRing);
   }
+  // The paddling pool's plug, which pops out when it's time to go: a fat bath plug with a ring on top
+  const plug = new THREE.Group();
+  for (const [geo, key, y] of [[new THREE.CylinderGeometry(1.25, 1, 0.8, 28), "hotTap", 0], [new THREE.CylinderGeometry(1.45, 1.45, 0.22, 28), "hotTap", 0.45], [new THREE.TorusGeometry(0.45, 0.13, 10, 24), "chrome", 0.95]] as const) {
+    const m = new THREE.Mesh(geo, celMaterial(key));
+    m.position.y = y;
+    m.castShadow = true;
+    plug.add(m);
+  }
+  plug.visible = false;
+  scene.add(plug);
 
   /** Turn something to face along the slide at a spot, and put it there. */
   const basis = new THREE.Matrix4();
@@ -144,8 +168,9 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   const streaks = Array.from({ length: STREAKS }, () => ({ s: -99, turn: 0, out: 0 }));
 
   const cam = new THREE.PerspectiveCamera(CAMERA.slow, innerWidth / innerHeight, 0.1, 2200);
-  const eye = { up: new THREE.Vector3(0, 0, 1), look: new THREE.Vector3(), back: CAMERA.back, pool: 0, rest: 0, shake: 0, lens: CAMERA.slow };
+  const eye = { up: new THREE.Vector3(0, 0, 1), look: new THREE.Vector3(), back: CAMERA.back, pool: 0, rest: 0, whirl: 0, shake: 0, lens: CAMERA.slow };
   let drawnS = level.s;
+  const holeSpot = (): Spot => ({ s: level.whirl.s, a: level.whirl.y / PER, h: 0 });
   const placeCamera = (dt: number) => {
     const k = CAMERA, jump = dt <= 0 || Math.abs(level.s - drawnS) > 8, ease = (secs: number) => (jump ? 1 : 1 - Math.exp(-dt / secs)), { lerp } = THREE.MathUtils;
     drawnS = level.s;
@@ -158,6 +183,14 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     const look = ahead.pos.clone().addScaledVector(ahead.up, -1).lerp(me, lerp(lerp(k.watch, k.loopWatch, looping), 0.75, eye.pool));
     eye.rest += ((level.rest >= 0 ? 1 : 0) - eye.rest) * ease(k.restEase);
     look.z -= k.restLower * eye.rest;
+    eye.whirl += ((level.whirl.on ? 1 : 0) - eye.whirl) * ease(k.whirl.ease);
+    if (level.whirl.on) {
+      // Over the plughole, wherever the duck is carried
+      const hole = c.place(holeSpot()), from = hole.clone().addScaledVector(at.along, -k.whirl.back * zoom);
+      from.z += k.whirl.up * zoom;
+      pos.lerp(from, eye.whirl);
+      look.lerp(hole, eye.whirl);
+    }
     // (follow where it looks as an offset from the duck, so speed never drags it behind)
     look.sub(me);
     eye.look.lerp(look, ease(k.lookEase));
@@ -174,12 +207,12 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     sun.position.copy(sun.target.position).addScaledVector(sunDirection(), 60);
   };
 
-  const restart = () => { level.restart(); drops.clear(); park.clear(); for (const r of rings) r.since = -1; mumRing.position.copy(mumAt); placeCamera(0); };
+  const restart = () => { level.restart(); drops.clear(); park.clear(); for (const r of rings) r.since = -1; mumRing.position.copy(mumAt); mum.object.position.set(0, 0, 0); light.show = 0; placeCamera(0); };
   const hud = new SlideHud(level, restart);
-  addEventListener("keydown", (e) => { if (e.code === "KeyR" || (level.finished && e.code === "Enter")) restart(); else level.keyDown(e.code, e.repeat); });
+  addEventListener("keydown", (e) => { if (e.code === "KeyR" || (level.carded && e.code === "Enter")) { if (!leaving) restart(); } else level.keyDown(e.code, e.repeat); });
   addEventListener("keyup", (e) => level.keyUp(e.code));
   const touch = new TouchStick(document.body, () => level.press());
-  const pad = new GamepadInput(() => (level.finished ? restart() : level.press()));
+  const pad = new GamepadInput(() => (level.carded ? restart() : level.press()));
   addEventListener("blur", () => { level.releaseAll(); touch.release(); });
   addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") level.press(); });
   const hint = document.getElementById("hint");
@@ -189,7 +222,7 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   }
 
   const spin = new THREE.Quaternion(), m4 = new THREE.Matrix4(), one = new THREE.Vector3(), popped = new Set<number>();
-  let lean = 0, sway = 0, spray = 0;
+  let lean = 0, sway = 0, spray = 0, glugs = 0, wasOn = false, landed = false;
   /** Sit a duck on the slide, `sink` deep, turned from straight ahead by `turn` and part of the way through any flip (about `middle` up it). */
   const seat = (o: THREE.Object3D, at: Spot & { flipping: number; flipSide: number }, sink: number, middle: number, turn: number) => {
     const f = c.frame(at.s), round = at.s >= c.length ? 0 : at.a, fwd = f.along;
@@ -207,6 +240,14 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     }
     return { up, round };
   };
+  /** Shrink someone away down the plughole, spinning. */
+  const gulp = (o: THREE.Object3D, size: THREE.Vector3, down: number) => {
+    o.scale.copy(size).multiplyScalar(Math.max(0.001, 1 - down));
+    if (down > 0) { o.rotateY(9 * down); o.position.y -= 1.2 * down; }
+  };
+  const duckSize = duck.object.scale.clone(), littleSize = little.map((k) => k.object.scale.clone());
+  /** Where the duck rested, before the whirlpool took it. */
+  const beside = new THREE.Vector3();
   const update = (dt: number) => {
     pad.poll();
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
@@ -223,8 +264,10 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
       head_pitch: -8 * sq + 3 * Math.sin(t * 1.3), tail_lift: 12 * sq + 6 * Math.sin(t * 15), lean,
       wing_flap: flying ? 50 + 25 * Math.sin(t * 28) : level.extra > 3 ? 30 + 12 * Math.sin(t * 22) : 22 * sq,
     });
-    const { up, round } = seat(duck.object, level, flying ? 0 : SINK, 0.55, -sway);
-    if (swept && light.show) light.show -= Math.min(dt, 0.05) / 0.5;
+    const { up, round } = seat(duck.object, level, flying ? 0 : SINK, 0.55, level.turn - sway);
+    gulp(duck.object, duckSize, level.down);
+    if (level.whirl.light) light.show = level.whirl.light;
+    else if (light.show) light.show -= Math.min(dt, 0.05) / 0.5;
 
     // The ducklings behind it
     level.brood.list.forEach((k, i) => {
@@ -233,6 +276,7 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
       // (each weaving a little of its own way)
       const weave = resting ? 0 : 0.06 * Math.sin(2.3 * t + 1.9 * i);
       seat(o.object, { ...k, a: k.a + weave }, air ? 0 : 0.04, 0.28, k.turn);
+      gulp(o.object, littleSize[i], k.down);
       o.object.visible = o.object.position.distanceTo(cam.position) > DUCKLING_NEAR;
       if (!k.splashed) return;
       const p = c.place(k), g = c.frame(k.s);
@@ -290,20 +334,50 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     wind.instanceMatrix.needsUpdate = true;
     wind.visible = gust > 0.02;
 
-    // Mum, cheering as they skim by, then coming over to them
+    // The plughole: it glugs, the plug pops out, and everyone goes round and down
+    const { whirl } = level;
+    plug.visible = whirl.since >= 0;
+    if (whirl.on) {
+      const hole = c.place(holeSpot()), still = new THREE.Vector3(), up3 = new THREE.Vector3(0, 0, 1);
+      if (!wasOn) park.open(hole);
+      if (whirl.since < 0) {
+        glugs += dt / 0.22;
+        if (glugs > 1) { glugs = 0; burst(hole, up3, still, 7, 0.4 + 0.5 * (whirl.t / WHIRL.glug), 0.14); park.ripple(hole); }
+      }
+      if (whirl.popped) { burst(hole, up3, still, 60, 1.5, 0.2); park.ripple(hole); eye.shake = 1; }
+      for (const i of whirl.gone) burst(hole, up3, still, i < little.length ? 9 : 40, i < little.length ? 0.6 : 1.3, 0.13);
+      // Up it goes, over and over, to float beyond the whirlpool
+      const k = Math.max(0, whirl.since), u = Math.min(1, k / PLUG.time), go = PLUG.far * u;
+      const p = hole.clone().addScaledVector(f.along, 0.6 * go).addScaledVector(f.right, 0.8 * go);
+      p.z += 4 * PLUG.high * u * (1 - u) + (u < 1 ? 0 : 0.1 * Math.sin(t * 2) - 0.1);
+      plug.position.copy(v3(p));
+      plug.rotation.set(0.25 * Math.sin(t * 1.4), 0, 0.2 * Math.cos(t * 1.7) + 4 * Math.PI * u);
+      if (u >= 1 && !landed) { burst(p, up3, still, 24, 0.9, 0.16); park.ripple(p); landed = true; }
+    } else {
+      landed = false;
+      beside.copy(duck.object.position);
+    }
+    wasOn = whirl.on;
+
+    // Mum, cheering as they skim by, then coming over to them, and flying on ahead once the plug is out
     {
       const to = duck.object.position, p = mumRing.position, near = level.kind === "pool", joy = near ? Math.max(0, Math.sin(t * 9)) : 0;
       if (resting) {
-        const side = v3(f.right).multiplyScalar(-MUM_NEAR).add(to), k = 1 - Math.exp(-dt / MUM_EASE);
+        // (without her the ring drifts off, out of the way)
+        const side = v3(f.right).multiplyScalar(-MUM_NEAR - (whirl.since > MUM_OFF ? 6 : 0)).add(whirl.on ? beside : to), k = 1 - Math.exp(-dt / MUM_EASE);
         p.x += (side.x - p.x) * k;
         p.z += (side.z - p.z) * k;
       }
       p.y = mumAt.y + 0.12 * Math.sin(t * 1.8) + 0.5 * joy;
-      mum.setPose({ turn: THREE.MathUtils.radToDeg(Math.atan2(-(to.z - p.z), to.x - p.x)), beak_open: 26 * joy, wing_flap: 50 * joy, eyes: near ? "happy" : "open" });
+      const off = Math.max(0, whirl.since - MUM_OFF), fly = Math.min(1, off / 0.5), ahead = v3(f.along);
+      mum.object.position.copy(ahead).multiplyScalar(7 * off * off).setY(5 * off + 1.5 * off * off);
+      const look = Math.atan2(-(to.z - p.z), to.x - p.x), on = Math.atan2(-ahead.z, ahead.x), swing = Math.atan2(Math.sin(on - look), Math.cos(on - look));
+      mum.setPose({ turn: THREE.MathUtils.radToDeg(look + swing * fly), beak_open: 26 * joy, wing_flap: fly ? 50 + 35 * Math.sin(t * 16) : 50 * joy, eyes: near ? "happy" : "open" });
     }
     park.update(dt);
     hud.update(dt);
     placeCamera(dt);
+    if (level.finished && !leaving && dt > 0) goToPool();
   };
   placeCamera(0);
   return { camera: cam, update, hooks: { level } };

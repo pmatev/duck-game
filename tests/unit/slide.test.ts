@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SLIDE, SlideLevel } from "../../src/slide";
 import { BROOD } from "../../src/slideDucklings";
+import { WHIRL } from "../../src/slideWhirl";
 import { FLUME, POOL, SlideCourse, slideThings } from "../../src/slideCourse";
 
 const DT = 1 / 60;
@@ -181,7 +182,7 @@ describe("water slide: the ducklings", () => {
     for (const side of [-1, 1]) {
       const g = new SlideLevel();
       g.place(g.course.at.jump3.from - 10);
-      until(g, () => g.rest > 5, () => {
+      until(g, () => g.whirl.on, () => {
         g.setStick(side, 0);
         const was = g.brood.list.map((k) => k.a);
         g.step(DT);
@@ -194,7 +195,7 @@ describe("water slide: the ducklings", () => {
   it("gather round the duck when it stops", () => {
     const g = new SlideLevel();
     g.place(g.course.at.jump3.from - 10);
-    until(g, () => g.rest > 7);
+    until(g, () => g.whirl.on);
     g.brood.list.forEach((k, i) => {
       expect(off(g, i)).toBeCloseTo(BROOD.ring, 0);
       for (const o of g.brood.list) if (o !== k) expect(g.course.place(o).distanceTo(g.course.place(k))).toBeGreaterThan(0.8);
@@ -210,5 +211,58 @@ describe("water slide: the ducklings", () => {
     expect(g.afloat).toBe(true);
     g.restart();
     expect(g.h).toBe(0);
+  });
+});
+
+describe("water slide: down the plughole", () => {
+  /** The duck at rest at (s, a), with the plug about to go. */
+  const settled = (s?: number, a = 0) => {
+    const g = new SlideLevel();
+    if (s === undefined) g.place(g.course.at.jump3.from - 10);
+    else { g.place(s, a); g.v = 1; }
+    until(g, () => g.whirl.on);
+    return g;
+  };
+
+  it("shows the card first, then takes the ducklings down one by one and the duck last", () => {
+    const g = new SlideLevel(), order: number[] = [];
+    g.place(g.course.at.jump3.from - 10);
+    let carded = 0;
+    until(g, () => g.finished, () => { if (g.carded) carded += DT; order.push(...g.whirl.gone); });
+    expect(carded).toBeGreaterThan(3);
+    expect(g.carded).toBe(false);
+    expect(g.finished).toBe(true);
+    expect(order[order.length - 1]).toBe(BROOD.count);
+    expect(new Set(order).size).toBe(BROOD.count + 1);
+    for (const k of [...g.brood.list, g]) expect(k.down).toBe(1);
+  });
+
+  it.each([["the middle", 60, 0], ["the left side", 60, -7], ["the far end", 145, 0], ["the far corner", 145, 7]])("carries everyone round smoothly from %s, inside the pool", (_, along, a) => {
+    const g = settled(new SlideLevel().course.length + along, a), c = g.course, all = [...g.brood.list, g];
+    expect(g.whirl.s).toBeLessThanOrEqual(c.end - WHIRL.clear);
+    expect(Math.abs(g.whirl.y)).toBeLessThanOrEqual(POOL.half - WHIRL.clear);
+    until(g, () => g.finished, () => {
+      const was = all.map((k) => c.place(k));
+      g.step(DT);
+      all.forEach((k, i) => { expect(c.place(k).distanceTo(was[i]) / DT, `rider ${i}`).toBeLessThan(16); });
+    });
+    expect(g.finished).toBe(true);
+  });
+
+  it("takes the same time on any screen, whatever is pressed", () => {
+    const times = [20, 60, 144].map((hz) => { const g = settled(); let t = 0; while (!g.finished && t < 20) { g.press(); g.setStick(1, 1); g.step(1 / hz); t += 1 / hz; } return t; });
+    for (const t of times) expect(t).toBeCloseTo(times[1], 0);
+    expect(times[1]).toBeLessThan(8);
+  });
+
+  it("starts afresh from the middle of the whirlpool", () => {
+    const g = settled();
+    until(g, () => g.brood.list.some((k) => k.down === 1));
+    g.restart();
+    expect(g.whirl.on).toBe(false);
+    expect(g.down).toBe(0);
+    for (const k of g.brood.list) expect(k).toMatchObject({ down: 0, turn: 0 });
+    for (let i = 0; i < 60; i++) g.step(DT);
+    expect(g.s).toBeGreaterThan(8);
   });
 });
