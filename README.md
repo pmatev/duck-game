@@ -67,6 +67,7 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/pipesArt.ts` | Loads the modelled pipes art |
 | `src/slide.ts`, `src/slideCourse.ts` | The water slide (rough version): rules for the ride, and its course |
 | `src/pool.ts` | The swimming pool (rough version): rules for the plugs, whirlpools, toys and bottles |
+| `src/poolDucklings.ts`, `src/poolTrips.ts` | The pool's green plug (the ten ducklings) and blue plug (the three places it leads to) |
 | `src/poolView.ts`, `src/poolScene.ts`, `src/poolHud.ts` | Drawing the swimming pool: duck, toys and camera, the water and poolside, and on-screen notes |
 | `src/slideView.ts`, `src/slideScene.ts`, `src/slideHud.ts` | Drawing the water slide: duck, camera and things to catch, the flume and park, and on-screen notes |
 | `src/whiteout.ts` | The light that fills the screen between the pipe ride, the kitchen and the garden |

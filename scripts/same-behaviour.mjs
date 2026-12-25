@@ -125,6 +125,12 @@ const SESSIONS = [
   { name: "pool: wind up on the slingshot and let go", query: "level=pool", moves: [
     { call: ["pool.place", 8, 8, 0], seconds: 5 }, { tap: "Space", seconds: 3 },
   ] },
+  { name: "pool: whirl the ducklings", query: "level=pool", moves: [
+    { call: ["pool.place", -18, -9, 0], seconds: 1 }, { hold: ["ArrowRight"], seconds: 2 }, { hold: ["ArrowUp"], seconds: 2 },
+  ] },
+  { name: "pool: down the blue plughole and out", query: "level=pool", moves: [
+    { call: ["pool.place", 18, -10, 0], seconds: 8 }, { tap: "Space", seconds: 4 }, { tap: "Space", seconds: 2 },
+  ] },
   { name: "pose sheet", query: "view=poses", moves: [{ seconds: 0.1 }] },
 ];
 

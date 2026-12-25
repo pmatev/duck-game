@@ -1,9 +1,9 @@
 /** The swimming pool, rough version (?level=pool): pull the plugs, feed the plughole and get flung at the bottles. */
 import type { PoolState } from "../../src/pool";
 import { expect, test, type Game } from "./game";
-import { feedKeys, letGoNow } from "./poolBot";
+import { feedKeys, letGoNow, roundUpKeys } from "./poolBot";
 
-const RED = { x: -17, y: 5.5 }, YELLOW = { x: 8, y: 9 };
+const RED = { x: -17, y: 5.5 }, YELLOW = { x: 8, y: 9 }, GREEN = { x: -18, y: -10 }, BLUE = { x: 18, y: -10 };
 const state = (game: Game) => game.state() as unknown as Promise<PoolState>;
 const place = (game: Game, x: number, y: number, heading = 0) => game.page.evaluate((a) => (window as any).__game.pool.place(...a), [x, y, heading]);
 
@@ -21,12 +21,28 @@ async function fling(game: Game, draw = false) {
   await game.page.keyboard.press("Space");
 }
 
+/** Round up the ducklings with real key presses, until `done`. */
+async function roundUp(game: Game, seconds: number, done: (s: PoolState) => boolean, draw = false) {
+  let s = await state(game);
+  for (let i = 0; i < seconds * 6 && !done(s); i++) { await game.play([{ hold: roundUpKeys(s, GREEN), seconds: 1 / 6 }], { draw }); s = await state(game); }
+  return s;
+}
+/** Down the blue plughole, and out at a place. */
+async function goTo(game: Game, name: string, draw = false) {
+  let s = await state(game);
+  for (let i = 0; i < 400 && !(s.trip?.phase === "pick" && s.trip.place === name); i++) { await game.step(4, undefined, draw); s = await state(game); }
+  expect(s.trip?.place).toBe(name);
+  await game.page.keyboard.press("Space");
+  for (let i = 0; i < 100 && s.trip?.phase !== "there"; i++) { await game.step(4, undefined, draw); s = await state(game); }
+  expect(s.trip).toEqual({ phase: "there", place: name });
+}
+
 test.use({ query: "level=pool" });
 
 test("pool: out of the slide with a splash, then paddle to the red plug and feed it", async ({ game }) => {
   await game.seconds(2);
   expect((await state(game)).air).toBe(false);
-  await expect(game.page.locator("#score")).toHaveText("Swim to the red or yellow plug");
+  await expect(game.page.locator("#score")).toHaveText("Swim to one of the coloured plugs");
   const s = await feed(game, 45, (s) => s.fed > 0);
   expect(s.fed).toBeGreaterThan(0);
   await game.step(1);
@@ -59,6 +75,52 @@ test("pool: wind up, let go and knock the bottles down", async ({ game }) => {
   await expect(game.page.locator("#score")).toContainText(`${down} of 10 down`);
   await game.seconds(5);
   expect((await state(game)).goes.down).toBe(1);
+});
+
+test("pool: round up all ten ducklings from the green whirlpool", async ({ game }) => {
+  await game.page.evaluate(() => (window as any).__game.pool.settle());
+  await place(game, GREEN.x + 6, GREEN.y + 6, 200);
+  const s = await roundUp(game, 80, (s) => s.goes.time > 0);
+  expect(s.line).toBe(10);
+  expect(s.loose).toEqual(["green"]);
+  await game.step(1);
+  await expect(game.page.locator("#score")).toContainText("ducklings in");
+  await expect(game.page.locator("#todo")).toContainText("☑ Pull the green plug and line up all ten ducklings");
+});
+
+test("pool: down the blue plughole, out over the diving board, and dive", async ({ game }) => {
+  await place(game, BLUE.x, BLUE.y);
+  await goTo(game, "board");
+  await game.step(1);
+  await expect(game.page.locator("#score")).toHaveText("Places found: 1 of 3");
+  await expect(game.page.locator("#let-go")).toHaveText("Space to bounce!");
+  for (const seconds of [1.2, 1.4, 2.2]) { await game.page.keyboard.press("Space"); await game.seconds(seconds); }
+  const s = await state(game);
+  expect(s.trip).toBe(null);
+  expect(s.x).toBeLessThan(20);
+  await expect(game.page.locator("#let-go")).toBeHidden();
+});
+
+test("pool: the light on the water never floods the whole pool", async ({ game }) => {
+  await place(game, 0, 5);
+  /** How bright a patch of open water is on average (0..255). */
+  const bright = async () => {
+    const png = (await game.page.screenshot({ clip: { x: 500, y: 60, width: 250, height: 100 } })).toString("base64");
+    return game.page.evaluate(async (png) => {
+      const img = new Image(), c = document.createElement("canvas"), g = c.getContext("2d")!;
+      img.src = `data:image/png;base64,${png}`;
+      await img.decode();
+      c.width = img.width; c.height = img.height;
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      return d.reduce((sum, v, i) => sum + (i % 4 === 3 ? 0 : v), 0) / (d.length * 0.75);
+    }, png);
+  };
+  await game.seconds(12, undefined);
+  const usual = await bright();
+  // (the two layers of light used to line up at 13.85 s)
+  await game.step(111);
+  expect(Math.abs((await bright()) - usual)).toBeLessThan(12);
 });
 
 test("pool: R starts it again", async ({ game }) => {
@@ -104,5 +166,35 @@ test.describe("pool showcase", () => {
     await game.play([{ hold: ["ArrowRight", "ArrowUp"], seconds: 1 }, { hold: ["ArrowRight"], seconds: 0.6 }]);
     await fling(game, true);
     await game.seconds(8);
+  });
+
+  test("round up the ducklings", async ({ game }) => {
+    test.skip(!game.recording, "only for the clips");
+    await game.page.evaluate(() => (window as any).__game.pool.settle());
+    await place(game, GREEN.x + 7, GREEN.y + 6, 200);
+    await roundUp(game, 45, (s) => s.goes.time > 0, true);
+    await game.play([{ hold: ["ArrowUp", "ArrowRight"], seconds: 3.5 }]);
+  });
+
+  test("down one, up another", async ({ game }) => {
+    test.skip(!game.recording, "only for the clips");
+    await place(game, BLUE.x - 5, BLUE.y + 3, -30);
+    await game.play([{ hold: ["ArrowRight", "ArrowDown"], seconds: 1.2 }]);
+    await goTo(game, "board", true);
+    await game.seconds(0.8);
+    for (const seconds of [1.1, 1.3, 2.6]) { await game.page.keyboard.press("Space"); await game.seconds(seconds); }
+    await place(game, BLUE.x - 3, BLUE.y + 1);
+    await game.play([{ hold: ["ArrowRight"], seconds: 0.6 }]);
+    await goTo(game, "baby", true);
+    await game.play([{ hold: ["ArrowRight"], seconds: 1 }, { hold: ["ArrowLeft", "ArrowUp"], seconds: 1 }]);
+    await game.page.keyboard.press("Space");
+    await game.seconds(1.8);
+    await place(game, BLUE.x - 3, BLUE.y + 1);
+    await game.play([{ hold: ["ArrowRight"], seconds: 0.6 }]);
+    await goTo(game, "lilo", true);
+    await game.seconds(0.8);
+    await game.play([{ hold: ["ArrowLeft"], seconds: 2 }, { hold: ["ArrowLeft", "ArrowUp"], seconds: 1.4 }]);
+    await game.page.keyboard.press("Space");
+    await game.seconds(1.8);
   });
 });

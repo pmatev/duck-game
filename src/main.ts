@@ -654,10 +654,11 @@ if (params.has("test")) {
         };
       },
     },
-    /** The swimming pool (?level=pool): put the duck somewhere, or have toys already down the red plughole and the burp on its way. */
+    /** The swimming pool (?level=pool): put the duck somewhere, have toys already down the red plughole and the burp on its way, or the ducklings already at the green plug. */
     pool: {
       place(x: number, y: number, headingDeg?: number) { pool?.level.place(x, y, headingDeg); update(0); return game.step(0); },
       feed(n: number) { pool?.level.stuff(n); return game.step(0); },
+      settle() { pool?.level.round.settle(); return game.step(0); },
     },
     bounds: TUB_WATER,
     /** Screen-up direction in Blender xy, and the gap kept from the tub sides. */
