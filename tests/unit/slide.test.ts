@@ -127,6 +127,14 @@ describe("water slide: riding it", () => {
     expect(far[0].skips).toBeGreaterThan(far[1].skips + 2);
   });
 
+  it("comes down onto the water before it stops at the pool's far side", () => {
+    const g = new SlideLevel();
+    g.place(g.course.end - 8);
+    g.v = 25; g.h = 1; g.vh = 6;
+    until(g, () => g.rest >= 0);
+    expect(g.h).toBe(0);
+  });
+
   it("starts afresh", () => {
     const g = new SlideLevel();
     until(g, () => g.finished);

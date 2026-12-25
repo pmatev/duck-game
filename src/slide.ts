@@ -217,7 +217,7 @@ export class SlideLevel {
       if (this.h <= 0) this.touch();
     } else this.v *= Math.exp(-0.9 * dt);
     this.pick(was);
-    if (this.v < 1.6 || this.s >= edge) { this.rest = 0; this.squeak = 1; }
+    if (this.h <= 0 && (this.v < 1.6 || this.s >= edge)) { this.rest = 0; this.squeak = 1; }
   }
 
   /** Touching the pool: a skip while it's fast enough, a better one with Space pressed just before. */
