@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LEVELS, levelFrom, levelSearch, stepPick } from "../../src/levels";
+import { LEVELS, levelFrom, levelSearch, onwardSearch, stepPick } from "../../src/levels";
 
 describe("levels", () => {
   it("every level has a picture for the menu", () => {
@@ -16,6 +16,10 @@ describe("levels", () => {
     expect(levelSearch("?level=kitchen&from=pipes", "bath")).toBe("");
     expect(levelSearch("?view=pipes", "kitchen"), "view would win over level").toBe("level=kitchen");
     expect(levelSearch("", "pipes")).toBe("level=pipes");
+  });
+  it("carries on from one level to the next, keeping the other settings", () => {
+    expect(onwardSearch("?level=garden&from=kitchen&fps=1", "slide", "garden")).toBe("level=slide&from=garden&fps=1");
+    expect(onwardSearch("?view=garden", "slide", "garden"), "view would win over level").toBe("level=slide&from=garden");
   });
 });
 

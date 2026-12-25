@@ -7,10 +7,10 @@ import { Duck } from "./duck";
 import { Float } from "./float";
 import { GardenLevel } from "./garden";
 import { GardenHud } from "./gardenHud";
-import { POND } from "./gardenCourse";
 import { buildGarden } from "./gardenScene";
 import { GardenWater, waterZ } from "./gardenWater";
 import { GamepadInput, TouchStick } from "./input";
+import { onwardSearch } from "./levels";
 import { HULL_CALM } from "./ripples";
 import { celMaterial, makeSun, PALETTE, sunDirection, type PaletteKey } from "./style";
 import { Whiteout } from "./whiteout";
@@ -28,8 +28,10 @@ const CAMERA = {
   close: 5,
   /** Seconds it takes to follow: the duck, its height, and the stream's bends. */
   ease: 0.22, zEase: 0.32, turnEase: 0.7,
-  /** The finale: closer, on the nest. */
-  home: { back: 8, up: 4, ease: 1.2 },
+  /** Everyone home: closer, on the nest, then round to the far side of it to see the wave come (after `wait` s, over `round` s). */
+  home: { back: 8.7, up: 4, ease: 1.2, wait: 1.6, round: 2.4, farBack: 10.5, farUp: 5.6 },
+  /** On the wave: behind the duck again, this long (s) after it's picked up. */
+  wave: { back: 12.5, up: 5.8, ahead: 5, after: 1.5 },
 };
 const SINK = 0.06;
 /** Ducklings and Mum, as sizes of the duck model (the duck is 0.5). */
@@ -54,7 +56,12 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
   const sun = makeSun(24, new THREE.Vector3(), 60);
   scene.add(sun, sun.target);
   const garden = buildGarden(scene, b, level), water = new GardenWater(level, scene, b);
-  const light = params.get("from") === "kitchen" ? new Whiteout(scene, 1) : undefined;
+  // In from the kitchen's light, and out into the slide's
+  const light = new Whiteout(scene, params.get("from") === "kitchen" ? 1 : 0);
+  let leaving = false;
+  const goToSlide = () => { leaving = true; location.search = onwardSearch(location.search, "slide", "garden"); };
+  // Back from the slide, the browser may bring this page back just as it was left: start the garden again
+  addEventListener("pageshow", (e) => { if (e.persisted && leaving) location.reload(); });
 
   const duck = new Duck(0.5), mum = tinted(MUM, "hen"), little = level.ducklings.map(() => tinted(DUCKLING, "duckling"));
   scene.add(duck.object, mum.object, ...little.map((k) => k.object));
@@ -67,7 +74,7 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
   });
   const fl = new Float();
 
-  const cam = new THREE.PerspectiveCamera(fov, innerWidth / innerHeight, 0.1, 400);
+  const cam = new THREE.PerspectiveCamera(fov, innerWidth / innerHeight, 0.1, 700);
   /** The camera's own state: the spot it follows (Blender axes), the way it looks (radians) and its distances. */
   const eye = { at: new THREE.Vector3(), turn: 0, pond: 0, home: 0, back: CAMERA.close, high: 0 };
   const goalTurn = () => (level.onPond ? 0 : (c.headingAt(level.s) + c.headingAt(level.s + 5) + c.headingAt(level.s + 10)) / 3);
@@ -95,23 +102,37 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
     at.z += Math.max(0, waterZ(c, c.length) + k.overFalls - at.z) * eye.high;
     if (eye.home > 0.001) {
       const n = level.nest;
-      at.lerp(new THREE.Vector3(n.x - k.home.back, n.y - 3.5, c.pondZ + k.home.up), eye.home);
-      look.lerp(new THREE.Vector3(n.x, n.y, c.pondZ + 0.6), eye.home);
+      // Round the family in one long turn: from this side of the nest to the far side, and on to behind the duck once the wave has it
+      const { smoothstep } = THREE.MathUtils, far = smoothstep(level.homeFor, k.home.wait, k.home.wait + k.home.round), up = level.mode === "carried" ? smoothstep(level.modeFor, 0, k.wave.after) : 0;
+      const around = Math.PI + 0.4 + (Math.PI - 0.8) * far + (Math.PI + 0.4) * up, out = lerp(k.home.back, k.home.farBack, far);
+      const mid = new THREE.Vector3(n.x, n.y, c.pondZ + 0.6);
+      const spot = new THREE.Vector3(n.x + out * Math.cos(around), n.y + out * Math.sin(around), c.pondZ + lerp(k.home.up, k.home.farUp, far)), see = mid.clone();
+      see.x -= 3 * far;
+      if (up > 0) {
+        // Keep above the wave, which runs downhill behind the duck
+        const x = s.pos.x + k.wave.back * zoom * Math.cos(around), y = lerp(c.mouth.y, s.pos.y, 0.7) + k.wave.back * zoom * Math.sin(around);
+        spot.lerp(new THREE.Vector3(x, y, Math.max(level.surgeAt(x, c.mouth.y), level.water - k.wave.back) + k.wave.up * zoom), smoothstep(up, 0, 0.6));
+        const slope = level.surge.crestAt(level.surge.at + 4) - level.surge.crestAt(level.surge.at - 4);
+        see.lerp(new THREE.Vector3(s.pos.x + k.wave.ahead * up, lerp(s.pos.y, c.mouth.y, 0.5 * up), level.water - 0.3 + 0.5 * slope * up), smoothstep(up, 0, 0.6));
+      }
+      at.lerp(spot, eye.home);
+      look.lerp(see, eye.home);
     }
     cam.position.copy(b(at.x, at.y, at.z));
     cam.lookAt(b(look.x, look.y, look.z));
-    s.face(new THREE.Vector2(fx, fy)); // (up on the stick is always up on screen)
+    // (up on the stick is always up on screen)
+    if (eye.home > 0.5) s.face(new THREE.Vector2(look.x - at.x, look.y - at.y)); else s.face(new THREE.Vector2(fx, fy));
     // The sun's shadows go along with the duck, in whole steps so their edges don't crawl
     sun.target.position.copy(b(Math.round(eye.at.x / 2) * 2 + 4 * fx, Math.round(eye.at.y / 2) * 2 + 4 * fy, Math.round(eye.at.z)));
     sun.position.copy(sun.target.position).addScaledVector(sunDirection(), 60);
   };
 
-  const restart = () => { level.restart(); water.clear(); fl.reset(); snap(); };
-  const hud = new GardenHud(level, restart);
-  addEventListener("keydown", (e) => { if (e.code === "KeyR" || (level.finished && e.code === "Enter")) restart(); else level.keyDown(e.code); });
+  const restart = () => { level.restart(); water.clear(); garden.clear(); light.show = 0; fl.reset(); snap(); };
+  const hud = new GardenHud(level);
+  addEventListener("keydown", (e) => { if (e.code === "KeyR") { if (!leaving) restart(); } else level.keyDown(e.code); });
   addEventListener("keyup", (e) => s.keyUp(e.code));
   const touch = new TouchStick(document.body, () => level.squeak());
-  const pad = new GamepadInput(() => (level.finished ? restart() : level.squeak()));
+  const pad = new GamepadInput(() => level.squeak());
   addEventListener("blur", () => { s.releaseAll(); touch.release(); });
   addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") level.squeak(); });
   const hint = document.getElementById("hint");
@@ -127,14 +148,16 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
     s.setStick(stick.x, stick.y);
     level.step(dt);
-    if (light?.show) light.show -= Math.min(dt, 0.05) / 0.6;
-    const { t, squeak, paddle, heading, bump, turnRate } = s, afloat = level.mode === "water";
-    riding += ((s.surfing ? 1 : 0) - riding) * (1 - Math.exp(-dt / 0.2));
+    if (level.surge.light) light.show = level.surge.light;
+    else if (light.show) light.show -= Math.min(dt, 0.05) / 0.6;
+    if (level.finished && !leaving && dt > 0) goToSlide();
+    const { t, squeak, paddle, heading, bump, turnRate } = s, carried = level.mode === "carried", afloat = level.mode === "water" || (carried && level.hopZ <= 0);
+    riding += ((s.surfing || carried ? 1 : 0) - riding) * (1 - Math.exp(-dt / 0.2));
     const through = s.vel.clone().sub(s.flow), speed = through.length();
-    fl.ride(afloat && level.onPond ? level.waves.hull(s.pos.x, s.pos.y, heading) : { height: 0, slopeX: 0, slopeY: 0 }, heading, HULL_CALM);
+    fl.ride(afloat && level.onPond && !carried ? level.waves.hull(s.pos.x, s.pos.y, heading) : { height: 0, slopeX: 0, slopeY: 0 }, heading, HULL_CALM);
     fl.update(dt, afloat ? through : new THREE.Vector2(), heading, bump, squeak, false);
     // Nose along the slope: up a ramp, down a fall, and over the top of a flight
-    const steep = afloat ? (level.onPond ? 0 : (c.zAt(level.s - 0.4) + c.rampAt(level.s - 0.4, level.d) - c.zAt(level.s + 0.4) - c.rampAt(level.s + 0.4, level.d)) / 0.8) : -level.vz / 9;
+    const steep = carried ? (level.surgeAt(s.pos.x - 0.5, c.mouth.y) - level.surgeAt(s.pos.x + 0.4, c.mouth.y)) / 0.9 : afloat ? (level.onPond ? 0 : (c.zAt(level.s - 0.4) + c.rampAt(level.s - 0.4, level.d) - c.zAt(level.s + 0.4) - c.rampAt(level.s + 0.4, level.d)) / 0.8) : -level.vz / 9;
     lean += (THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.atan(steep)), -28, 28) - lean) * (1 - Math.exp(-dt / 0.08));
     const sq = squeak > 0 ? Math.sin(squeak * Math.PI) : 0, wobble = bump * Math.sin((1 - bump) * Math.PI * 3), high = !afloat && Math.abs(level.vz) > 5.5;
     duck.object.rotation.set(0, 0, 0);
@@ -142,11 +165,11 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
       turn: THREE.MathUtils.radToDeg(heading),
       squash: 1 - 0.18 * sq * (afloat ? 1 : -0.6) + 0.03 * Math.sin(t * 2.1) - 0.2 * wobble,
       beak_open: 26 * sq + (afloat ? 0 : 14),
-      eyes: high ? "wide" : s.surfing || sq > 0.3 ? "happy" : "open",
+      eyes: high ? "wide" : s.surfing || carried || sq > 0.3 ? "happy" : "open",
       head_pitch: -10 * sq + Math.sin(t * 1.3) * 3,
       tail_lift: 12 * sq + paddle * 10 * Math.sin(t * 14),
       lean: lean + (afloat ? Math.min(5, speed * 2.5) + 6 * riding + fl.pitch + fl.wavePitch : 0),
-      wing_flap: !afloat ? 45 + 20 * Math.sin(t * 25) : s.surfing ? 25 + 10 * Math.sin(t * 12) : 22 * sq,
+      wing_flap: !afloat ? 45 + 20 * Math.sin(t * 25) : s.surfing || carried ? 25 + 10 * Math.sin(t * 12) : 22 * sq,
     });
     duck.object.position.copy(b(s.pos.x, s.pos.y, level.z + (afloat ? fl.height - SINK : 0)));
     const roll = afloat ? -THREE.MathUtils.clamp(turnRate * speed * 0.05, -0.18, 0.18) + Math.sin(t * 1.7) * 0.05 + THREE.MathUtils.degToRad(fl.waveRoll) : 0;
@@ -157,24 +180,24 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
       const d = little[i];
       d.object.visible = k.state !== "washed" && Math.hypot(k.pos.x - s.pos.x, k.pos.y - s.pos.y) < SEEN;
       if (!d.object.visible) return;
-      const wave = level.onPond && k.state !== "waiting" && k.pos.z <= c.pondZ + 0.05 ? level.waves.heightAt(k.pos.x, k.pos.y) : 0;
+      const wave = level.onPond && k.state !== "waiting" && k.state !== "aboard" && k.pos.z <= c.pondZ + 0.05 ? level.waves.heightAt(k.pos.x, k.pos.y) : 0;
       const flying = k.state === "following" ? k.since < 0.5 || (!afloat && k.pos.z > ground + 0.2) : k.high && k.state === "waiting" && !level.onPond;
-      const cheep = k.called > 0 || (k.since < 0.6 && k.state === "following") || (k.state === "waiting" && Math.sin(level.t * 1.4 + 2 * k.id) > 0.8);
+      const cheep = k.called > 0 || k.state === "aboard" || (k.since < 0.6 && k.state === "following") || (k.state === "waiting" && Math.sin(level.t * 1.4 + 2 * k.id) > 0.8);
       d.setPose({
         turn: THREE.MathUtils.radToDeg(k.state === "waiting" ? k.heading + 0.6 * Math.sin(level.t * 0.8 + k.id) : k.heading),
-        beak_open: cheep ? 24 + 14 * Math.sin(level.t * 18) : 0, eyes: k.state === "home" || k.since < 0.8 ? "happy" : "open",
+        beak_open: cheep ? 24 + 14 * Math.sin(level.t * 18) : 0, eyes: k.state === "home" || k.state === "aboard" || k.since < 0.8 ? "happy" : "open",
         wing_flap: flying || cheep ? 40 + 25 * Math.sin(level.t * 30 + k.id) : 0, tail_lift: 10 * Math.sin(level.t * 9 + k.id),
       });
       // (the ones to be jumped for bob in the air, flapping)
       d.object.position.copy(b(k.pos.x, k.pos.y, k.pos.z + wave - 0.03 + (flying && k.state === "waiting" ? 0.2 * Math.sin(level.t * 3 + k.id) : 0.03 * Math.sin(level.t * 3 + 1.7 * k.id))));
     });
 
-    // Mum, on her nest: watching the duck, and quacking for joy as each one gets home
-    const n = level.nest, toDuck = Math.atan2(s.pos.y - n.y, s.pos.x - n.x), just = level.ducklings.some((k) => k.state === "home" && k.since < 0.1);
-    mumSqueak = just ? 1 : Math.max(0, mumSqueak - 1.6 * dt);
-    const joy = level.done.has("home") ? 0.5 + 0.5 * Math.sin(level.t * 9) : mumSqueak;
-    mum.setPose({ turn: THREE.MathUtils.radToDeg(level.onPond ? toDuck : Math.PI), beak_open: 26 * joy, eyes: joy > 0.05 || level.done.has("home") ? "happy" : "open", wing_flap: 35 * joy, squash: 1 + 0.02 * Math.sin(level.t * 2), head_pitch: -8 * joy });
-    mum.object.position.copy(b(n.x, n.y, c.pondZ + POND.nest.top + 0.5 + 0.15 * (level.done.has("home") ? joy : 0)));
+    // Mum, on her nest: watching the duck, and quacking for joy as each one gets home; then a great quack for the wave, and off she flies
+    const n = level.mum, toDuck = Math.atan2(s.pos.y - n.y, s.pos.x - n.x), just = level.ducklings.some((k) => k.state === "home" && k.since < 0.1);
+    mumSqueak = just || level.quacked ? 1 : Math.max(0, mumSqueak - 1.6 * dt);
+    const joy = level.done.has("home") && mumSqueak <= 0 ? 0.5 + 0.5 * Math.sin(level.t * 9) : mumSqueak;
+    mum.setPose({ turn: n.flying ? 180 * Math.max(0, 1 - 2 * n.flying) : THREE.MathUtils.radToDeg(level.onPond ? toDuck : Math.PI), beak_open: 26 * joy, eyes: joy > 0.05 || level.done.has("home") ? "happy" : "open", wing_flap: n.flying ? 50 + 35 * Math.sin(level.t * 16) : 35 * joy, squash: 1 + 0.02 * Math.sin(level.t * 2), head_pitch: -8 * joy });
+    mum.object.position.copy(b(n.x, n.y, n.z + 0.15 * (level.done.has("home") ? joy : 0)));
 
     level.apples.forEach((a, i) => { appleMesh[i].position.copy(b(a.pos.x, a.pos.y, a.z + 0.12)); appleMesh[i].rotation.set(0.3 * Math.sin(level.t * 2 + i), level.t * 0.4 + i, 0.3); });
     garden.update(dt);
@@ -184,5 +207,5 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
   };
   snap();
   placeCamera(0);
-  return { camera: cam, update, hooks: { level, whiteout: () => light?.show ?? 0 } };
+  return { camera: cam, update, hooks: { level, whiteout: () => light.show } };
 }

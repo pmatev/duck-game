@@ -2,14 +2,16 @@
  * The garden (?level=garden), level 4: out of the dog flap and down a stream to the pond. The water carries the
  * duck; the player steers, hops (squeaking is a hop out here), rides ramps and jets of water, and gathers lost
  * ducklings, which swim along behind in a line. Any that are missed wash down to the pond, so none is ever lost
- * for good. Mum waits there on her nest: bring all of them home.
+ * for good. Mum waits there on her nest: bring all of them home, and a big wave takes everyone on to the water slide.
  *
  * Plain logic on a fixed timestep, so tests can inspect it; src/gardenView.ts draws it. The plan is in
  * src/gardenCourse.ts. Positions are Blender xy.
  */
 import * as THREE from "three";
 import { Course, LOST, LOST_POND, POND, STREAM } from "./gardenCourse";
+import { PARK, Surge } from "./gardenWave";
 import { DuckSim, EDGE_PAD, MAX_DT, type Bounds } from "./sim";
+import { FLUME, SlideCourse } from "./slideCourse";
 import { CALM, Waves } from "./waves";
 
 const { clamp } = THREE.MathUtils;
@@ -85,12 +87,17 @@ export const GARDEN = {
   callSpeed: 1.6,
   /** This near the nest, the line of ducklings swims home. */
   homeR: 4.6,
-  /** Seconds after the last one is home until the finale. */
-  finaleAfter: 3.5,
+  /** Seconds after the last one is home until Mum quacks for the wave. */
+  quackAfter: 2.6,
+  /** Riding that wave: how far behind its crest the duck sits, how fast it steers across, a hop off it, and how long (s) the wave takes to gather anyone up. */
+  rideBack: 0.6, rideSteer: 6, rideHop: 6, gather: 0.35,
+  /** The ducklings on the wave: how far behind the duck the first two are, the gap to the next two, and how far to either side. */
+  aboard: { back: 1.5, gap: 0.95, side: 1.05 },
 };
 
-export type GardenMode = "water" | "air";
-export type DucklingState = "waiting" | "following" | "washed" | "pond" | "home";
+/** "carried": on the wave to the slide. */
+export type GardenMode = "water" | "air" | "carried";
+export type DucklingState = "waiting" | "following" | "washed" | "pond" | "home" | "aboard";
 export interface Duckling {
   id: number; state: DucklingState; shy: boolean;
   /** Up out of the water, to be jumped for. */
@@ -139,6 +146,13 @@ export class GardenLevel {
   readonly done = new Set<GardenGoal>();
   ducklings: Duckling[] = [];
   apples: Apple[] = [];
+  /** The wave that carries everyone off to the slide. */
+  readonly surge = new Surge(PARK.scale * (new SlideCourse().frame(0).pos.z - FLUME.radius + FLUME.depth) + 0.5);
+  /** Set for the one step in which Mum quacks for it, and the one in which it picks the duck up. */
+  quacked = false;
+  pickedUp = false;
+  /** How high the duck has hopped off that wave. */
+  hopZ = 0;
   readonly waves: Waves;
   readonly sim: DuckSim;
   private readonly bounds: Bounds = { ...OPEN };
@@ -151,7 +165,10 @@ export class GardenLevel {
   private overLog = false;
   private stuckFor = 0;
   private nextWave = 0;
-  private homeFor = 0;
+  homeFor = 0;
+  private hopV = 0;
+  /** How far behind the wave's crest the duck is. */
+  private back = 0;
 
   constructor(forward: THREE.Vector2) {
     this.sim = new DuckSim(this.bounds, forward);
@@ -163,8 +180,9 @@ export class GardenLevel {
     Object.assign(this.bounds, OPEN);
     this.sim.teleport(0.5, 0, 0);
     this.s = 0.5;
-    this.d = this.t = this.splashed = this.hops = this.lift = this.hopWanted = this.stuckFor = this.nextWave = this.homeFor = 0;
-    this.joined = this.finished = this.overLog = false;
+    this.d = this.t = this.splashed = this.hops = this.lift = this.hopWanted = this.stuckFor = this.nextWave = this.homeFor = this.hopZ = this.hopV = 0;
+    this.joined = this.finished = this.overLog = this.quacked = this.pickedUp = false;
+    this.surge.reset();
     this.done.clear();
     this.waves.reset();
     this.sim.vel.set(GARDEN.startAlong, 0);
@@ -183,10 +201,18 @@ export class GardenLevel {
   }
 
   get onPond() { return this.bounds.minX > OPEN.minX; }
-  /** Ducklings found so far: in the line or home. */
-  get found() { return this.ducklings.filter((k) => k.state === "following" || k.state === "home").length; }
+  /** Ducklings found so far: in the line, home or off to the slide. */
+  get found() { return this.ducklings.filter((k) => k.state === "following" || k.state === "home" || k.state === "aboard").length; }
   /** Where Mum's nest is. */
   get nest() { return { x: this.course.mouth.x + POND.nest.x, y: this.course.mouth.y + POND.nest.y }; }
+
+  /** Where Mum is: on her nest, then flying ahead of the wave to show the way. */
+  get mum() {
+    const { x, y } = this.nest, base = this.course.pondZ + POND.nest.top + 0.5, at = this.surge.at + 10 - POND.nest.x;
+    if (!this.surge.on || at <= 0) return { x, y, z: base, flying: 0 };
+    const k = THREE.MathUtils.smoothstep(at, 0, 12), ahead = this.surge.crestAt(this.surge.at + 3);
+    return { x: x + at, y: y - 4 * k, z: base + k * (3.5 + ahead), flying: k };
+  }
 
   private setMode(mode: GardenMode) { this.mode = mode; this.modeFor = 0; }
 
@@ -197,6 +223,7 @@ export class GardenLevel {
     const s = this.sim;
     s.squeakNow();
     for (const k of this.ducklings) if (k.state === "pond" && Math.hypot(k.pos.x - s.pos.x, k.pos.y - s.pos.y) < GARDEN.callR) k.called = GARDEN.callTime;
+    if (this.mode === "carried") { if (this.hopZ <= 0) this.hopV = GARDEN.rideHop; return; }
     if (this.mode === "water" || (!this.hopped && this.modeFor <= GARDEN.coyote)) this.hop();
     else this.hopWanted = GARDEN.hopEarly;
   }
@@ -231,8 +258,11 @@ export class GardenLevel {
   /** The still water's height at the duck's kind of spot: along the stream, ramps included, or on the pond. */
   private surfaceAt(s: number, d: number) { return this.onPond ? this.course.pondZ : this.course.zAt(s) + this.course.rampAt(s, d); }
 
-  /** The still water's height under the duck. */
-  get water() { return this.surfaceAt(this.s, this.d); }
+  /** The still water's height under the duck (or the big wave's). */
+  get water() { if (this.mode === "carried") return this.surgeAt(this.sim.pos.x, this.sim.pos.y); return this.surfaceAt(this.s, this.d); }
+
+  /** The height of the water with the big wave in it, on the pond and beyond. */
+  surgeAt(x: number, y: number) { const c = this.course; return c.pondZ + this.surge.heightAt(x - c.mouth.x, y - c.mouth.y); }
 
   /** Is this jet running, and how hard (0..1)? */
   jetAt(i: number) {
@@ -266,15 +296,70 @@ export class GardenLevel {
     this.t += dt;
     this.modeFor += dt;
     this.splashed = 0;
-    this.joined = false;
+    this.joined = this.quacked = this.pickedUp = false;
+    if (this.done.has("home")) this.leave(dt);
     this.hopWanted = Math.max(0, this.hopWanted - dt);
-    if (this.mode === "water") this.float(dt);
+    if (this.mode === "carried") this.ride(dt);
+    else if (this.mode === "water") this.float(dt);
     else this.fly(dt);
     this.runPond(dt);
     this.moveApples(dt);
     this.leaveTrail();
     this.moveDucklings(dt);
-    if (this.done.has("home") && (this.homeFor += dt) >= GARDEN.finaleAfter) this.finished = true;
+  }
+
+  /** Everyone's home: Mum quacks, and the wave comes for them. */
+  private leave(dt: number) {
+    this.homeFor += dt;
+    if (!this.surge.on && this.homeFor >= GARDEN.quackAfter) { this.surge.start(); this.quacked = true; }
+    this.surge.step(dt);
+    const at = this.sim.pos.x - this.course.mouth.x;
+    if (this.surge.on && this.mode !== "carried" && this.surge.foot >= at) {
+      this.back = this.surge.at - at;
+      this.hopZ = Math.max(0, this.z - this.surgeAt(this.sim.pos.x, this.sim.pos.y));
+      this.hopV = 0;
+      this.sim.leaveWater();
+      this.sim.squeakNow();
+      this.setMode("carried");
+      this.pickedUp = true;
+    }
+    if (this.surge.over) this.finished = true;
+  }
+
+  /** On the wave: it does the carrying, and the player can slide across it and hop. */
+  private ride(dt: number) {
+    const m = this.sim, g = GARDEN, c = this.course, { wish, strength } = m.wishedDirection();
+    this.stirDuck(dt);
+    this.back += (g.rideBack - this.back) * (1 - Math.exp(-dt / g.gather));
+    const x = c.mouth.x + this.surge.at - this.back, vx = (x - m.pos.x) / dt;
+    const vy = m.vel.y + (g.rideSteer * wish.y * strength - m.vel.y) * (1 - Math.exp(-5 * dt));
+    // (the wave narrows: it gathers the duck in from its sides)
+    const room = 0.8 * this.surge.halfAt(this.surge.at) - g.duckR, off = m.pos.y + vy * dt - c.mouth.y, over = Math.abs(off) - room;
+    const y = c.mouth.y + (over > 0 ? Math.sign(off) * (room + over * Math.exp(-6 * dt)) : off);
+    m.vel.set(vx, over > 0 ? 0 : vy);
+    m.flow.copy(m.vel); // (it goes along with the water)
+    m.pos.set(x, y);
+    const turn = 0.05 * m.vel.y - m.heading;
+    m.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-5 * dt));
+    if (this.hopZ > 0 || this.hopV > 0) {
+      this.hopV -= g.gravity * dt;
+      this.hopZ += this.hopV * dt;
+      if (this.hopZ <= 0) { this.splashed = clamp(-this.hopV / 9, 0.15, 1); this.hopZ = this.hopV = 0; }
+    }
+    this.z = this.water + this.hopZ;
+    this.find();
+  }
+
+  /** What the sim does for the duck on the water, for when it's in the air or on the big wave. */
+  private stirDuck(dt: number) {
+    const m = this.sim;
+    m.t += dt;
+    m.hit = null;
+    m.caught = m.surfing = false;
+    m.runUp = m.release = m.stillFor = m.turnRate = 0;
+    m.squeak = Math.max(0, m.squeak - 2.5 * dt);
+    m.bump = Math.max(0, m.bump - 3 * dt);
+    m.paddle = Math.max(0, m.paddle - 5 * dt);
   }
 
   private float(dt: number) {
@@ -323,15 +408,8 @@ export class GardenLevel {
       const d = Math.atan2(wish.y, wish.x) - m.heading;
       m.heading += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-5 * dt));
     }
-    // (the sim does all this on the water)
-    m.t += dt;
-    m.hit = null;
-    m.caught = m.surfing = false;
-    m.runUp = m.release = m.stillFor = m.turnRate = 0;
+    this.stirDuck(dt);
     m.flow.set(0, 0);
-    m.squeak = Math.max(0, m.squeak - 2.5 * dt);
-    m.bump = Math.max(0, m.bump - 3 * dt);
-    m.paddle = Math.max(0, m.paddle - 5 * dt);
     m.pos.addScaledVector(m.vel, dt);
     const b = this.bounds;
     m.pos.set(clamp(m.pos.x, b.minX + EDGE_PAD, b.maxX - EDGE_PAD), clamp(m.pos.y, b.minY + EDGE_PAD, b.maxY - EDGE_PAD));
@@ -588,6 +666,7 @@ export class GardenLevel {
         m.squeakNow();
       }
       if (k.state === "following" && atHome) this.change(k, "home");
+      if (k.state === "home" && this.surge.on && c.mouth.x + this.surge.foot >= k.pos.x) { k.from.copy(k.pos); this.change(k, "aboard"); }
       if (k.state === "following") {
         const at = this.behind(g.gap * ++line * 0.75 + 0.55), side = line % 2 ? g.files : -g.files;
         at.p.x -= Math.sin(at.h) * side;
@@ -595,6 +674,14 @@ export class GardenLevel {
         const e = Math.min(1, k.since / g.joinTime);
         k.pos.lerpVectors(k.from, at.p, e * e * (3 - 2 * e));
         k.heading = at.h;
+      } else if (k.state === "aboard") {
+        // Up on the wave behind the duck, two by two
+        const { back, gap, side } = g.aboard, e = Math.min(1, k.since / 0.9);
+        const on = this.surge.at - g.rideBack - back - gap * Math.floor(k.id / 2), room = 0.8 * this.surge.halfAt(on); // (not off its sides)
+        const at = new THREE.Vector3(c.mouth.x + on, c.mouth.y + clamp(m.pos.y - c.mouth.y + (k.id % 2 ? side : -side), -room, room), 0);
+        k.pos.lerpVectors(k.from, at, e * e * (3 - 2 * e));
+        k.pos.z = this.surgeAt(k.pos.x, k.pos.y);
+        k.heading *= Math.exp(-4 * dt);
       } else if (k.state === "pond") this.potter(k, dt);
       else if (k.state === "home") {
         // Round the nest, by Mum
@@ -665,7 +752,7 @@ export class GardenLevel {
   state() {
     return {
       ...this.sim.state(), mode: this.mode, z: this.z, s: this.s, d: this.d, onPond: this.onPond, found: this.found, hops: this.hops, finished: this.finished,
-      goalsDone: [...this.done], ducklings: this.ducklings.map((k) => k.state), nest: this.nest, water: this.water,
+      goalsDone: [...this.done], ducklings: this.ducklings.map((k) => k.state), nest: this.nest, water: this.water, surge: this.surge.on ? this.surge.at : null,
     };
   }
 }

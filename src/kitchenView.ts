@@ -5,6 +5,7 @@
  * its furniture in src/kitchenFurnitureView.ts, and the scales, bubbles, shelf and tray in src/kitchenToysView.ts.
  */
 import * as THREE from "three";
+import { onwardSearch } from "./levels";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { FollowCam } from "./camera";
 import { Duck } from "./duck";
@@ -61,12 +62,7 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   const light = new Whiteout(scene, params.get("from") === "pipes" ? 1 : 0);
   // Out of the dog flap: the picture fades out again, and the garden takes over (keeping the rest of the address: test mode, water...)
   let leaving = false;
-  const goToGarden = () => {
-    const next = new URLSearchParams(location.search);
-    next.set("level", "garden");
-    next.set("from", "kitchen");
-    location.search = next.toString();
-  };
+  const goToGarden = () => { location.search = onwardSearch(location.search, "garden", "kitchen"); };
   // Back from the garden, the browser may bring this page back just as it was left: start the kitchen again
   addEventListener("pageshow", (e) => { if (e.persisted && leaving) location.reload(); });
 

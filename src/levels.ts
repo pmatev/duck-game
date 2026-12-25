@@ -33,6 +33,15 @@ export function levelSearch(search: string, id: string): string {
   return next.toString();
 }
 
+/** The address that carries on into a level from the end of another (`from`), keeping the rest of it: test mode, water... */
+export function onwardSearch(search: string, id: string, from: string): string {
+  const next = new URLSearchParams(search);
+  next.delete("view"); // (?view= wins over ?level=)
+  next.set("level", id);
+  next.set("from", from);
+  return next.toString();
+}
+
 /** Which card is picked after a step across or down a grid `columns` wide; stays put at the edges. */
 export function stepPick(at: number, dx: number, dy: number, columns: number, count: number): number {
   if (dx) {

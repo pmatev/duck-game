@@ -6,7 +6,7 @@ What the game does today, as built on `main`. The nightly docs sync keeps this p
 
 ## The game so far
 
-You're a rubber duck floating in a bathtub. There is no failure and no timer yet. You paddle, squeak, make and surf big waves, run the tap and pull the plug, which takes you down into the pipes (level 2). The pipe ride ends in the kitchen (level 3, a rough version so far), where you flood the room and surf out of the dog flap into the garden (level 4, also a rough version), where a stream carries you down to a pond. After that comes a water slide in the park (level 5, rough too), and the swimming pool at the bottom of it (level 6, rough too). The bathroom is laid out at real-world sizes (a 1.7 m x 0.75 m bath, 2.4 m ceiling), and the duck is a little under 15 cm long.
+You're a rubber duck floating in a bathtub. There is no failure and no timer yet. You paddle, squeak, make and surf big waves, run the tap and pull the plug, which takes you down into the pipes (level 2). The pipe ride ends in the kitchen (level 3, a rough version so far), where you flood the room and surf out of the dog flap into the garden (level 4, also a rough version), where a stream carries you down to a pond. A big wave takes you from there to a water slide in the park (level 5, rough too), and the swimming pool at the bottom of it (level 6, rough too). The bathroom is laid out at real-world sizes (a 1.7 m x 0.75 m bath, 2.4 m ceiling), and the duck is a little under 15 cm long.
 
 ## Controls
 
@@ -82,15 +82,17 @@ Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squa
 - **The stretches.** A flowerbed with a log and a plank ramp, a narrow rockery with three small waterfalls, a wide stretch with a spinning sprinkler that shoves the duck and a leaky hose whose jets throw it up, a vegetable patch where an island splits the stream (a ramp on the left, stones on the right) and apples bob about, then a fast chute with two logs and a big drop into the pond.
 - **Ducklings.** Touch one and it falls in behind the duck, following its path and its hops. Some need a ramp or a jet to reach. Any missed on the stream wash down to the pond, so none is ever lost for good. A counter at the top shows "Ducklings n / 10".
 - **The pond.** Lily pads are bouncy, and a run of bounces goes higher and higher. A bounce, or a good hop right beside it, reaches the duckling on the tree stump. Two ducklings are shy and swim away, but squeaking calls them over. The falls send a wave across the pond every 6 s, to surf.
-- **The finale.** With ducklings in tow, swim up to the nest and they paddle over to Mum. When all ten are home a card offers the water slide (level 5), another ride down the garden, or the whole game again from the bath. R starts the garden again any time.
+- **The finale.** With ducklings in tow, swim up to the nest and they paddle over to Mum. R starts the garden again any time.
+- **The wave to the slide.** With all ten home, Mum quacks and a big wave rolls across the pond. It picks up the duck and the ducklings, bursts through the fence and climbs to the top of the water slide in the park next door, while Mum flies ahead. Left and right slide the duck across the wave, and Space hops. At the top the picture fades to light and the slide (level 5) begins.
 
 ## The water slide (rough version)
 
-`?level=slide` is level 5, from the button on the garden's last card. It is one long, fast ride down an open flume in a park, about a minute from top to bottom, ending in a paddling pool.
+`?level=slide` is level 5, where the garden's wave drops the duck in at the top. It is one long, fast ride down an open flume in a park, about a minute from top to bottom, ending in a paddling pool.
 
 - **Riding.** The water does the carrying. Left and right steer up the walls, up and down paddle a little faster or slower, and bends throw the duck outwards. There is no losing: every jump lands.
 - **Loops, jumps and the tunnel.** Three loops, three jumps through the air and a corkscrew tunnel.
 - **Hops and flips.** Squeaking hops off the water, and squeaking again in the air turns a flip, or a barrel roll with left or right held.
+- **The ducklings.** All ten slide down behind the duck in two files, hopping, flipping and skipping wherever it did. They splash into the pool after it and gather round it when it stops, and Mum paddles over in her rubber ring.
 - **On the way.** Bubbles to pop (every tenth gives a burst of speed), six rubber rings to fly through, orange arrows that whoosh the duck along, beach balls to knock flying, and foam noodles to hop over (hitting one slows the duck).
 - **The pool.** The duck skips over the water like a flat stone. Squeaking just before it touches down makes a better skip, so it goes further.
 - **The card.** Points for the ride, and the best so far, kept in the browser. It leads on to the swimming pool (level 6). R starts again any time.

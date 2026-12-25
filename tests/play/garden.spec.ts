@@ -1,5 +1,6 @@
 /** The garden, rough version (?level=garden): ride the stream down to the pond, gathering ducklings, and bring them home to Mum. */
 import type { GardenState } from "../../src/garden";
+import type { SlideState } from "../../src/slide";
 import { expect, test, type Game } from "./game";
 
 const state = (game: Game) => game.state() as unknown as Promise<GardenState>;
@@ -61,23 +62,44 @@ test("garden: over the lip into the pond, where missed ducklings are waiting", a
   expect(s.ducklings.filter((k) => k === "pond").length).toBeGreaterThan(7);
 });
 
-test("garden: bringing every duckling to the nest ends in the finale, with another go", async ({ game }) => {
+test("garden: with every duckling home, Mum's wave carries them all off to the water slide", async ({ game }) => {
   await garden(game, "placeOnPond", 14, 1);
   await garden(game, "find", 10);
   await game.step(1);
   expect(await text(game, "#ducklings")).toContain("Take them to Mum");
   const { nest } = await state(game);
-  const s = await paddleTo(game, async () => nest, 14, (s) => s.goalsDone.includes("home"));
-  expect(s.ducklings.every((k) => k === "home")).toBe(true);
-  await expect(game.page.locator("#finale")).toBeHidden();
-  await game.seconds(4);
-  await expect(game.page.locator("#finale")).toBeVisible();
-  await game.page.locator("#play-again").click();
-  await game.step(1);
-  const again = await state(game);
-  expect(again.onPond).toBe(false);
-  expect(again.found).toBe(0);
-  await expect(game.page.locator("#finale")).toBeHidden();
+  await paddleTo(game, async () => nest, 14, (s) => s.goalsDone.includes("home"));
+  expect((await state(game)).goalsDone).toContain("home");
+  await game.seconds(3);
+  expect(await text(game, "#ducklings")).toBe("Hold on tight!");
+  await game.seconds(5);
+  const s = await state(game);
+  expect(s.mode).toBe("carried");
+  expect(s.ducklings.every((k) => k === "aboard")).toBe(true);
+  // Up at the top of the wave the slide takes over (in the middle of a step, so that call may never answer)
+  await Promise.all([
+    game.page.waitForURL(/level=slide/),
+    game.page.evaluate(() => { const g = (window as any).__game; setTimeout(() => { for (let i = 0; i < 600 && !g.state().finished; i++) g.step(1, 1 / 60, false); }, 0); }),
+  ]);
+  await game.page.waitForFunction(() => (window as any).__ready === true && (window as any).__game?.view === "slide");
+  expect(game.page.url()).toContain("from=garden");
+  const top = await game.state() as unknown as SlideState;
+  expect(top.h).toBeGreaterThan(1);
+  await game.seconds(2);
+  expect((await game.state() as unknown as SlideState).s).toBeGreaterThan(top.s + 10);
+});
+
+test("garden: R during the wave starts the garden again, fence and all", async ({ game }) => {
+  await garden(game, "placeOnPond", 26, 1);
+  await garden(game, "find", 10);
+  await game.seconds(9);
+  expect((await state(game)).mode).toBe("carried");
+  await game.page.keyboard.press("KeyR");
+  await game.seconds(2);
+  const s = await state(game);
+  expect(s.surge).toBeNull();
+  expect(s.onPond).toBe(false);
+  expect(s.found).toBe(0);
 });
 
 test("garden: up on the stick stays downstream as the stream winds", async ({ game }) => {
@@ -112,6 +134,15 @@ test.describe("garden showcase", () => {
     await ride(game, 16, () => 0, () => false, { draw: true, hopAt: [394, 411.8], every: 0.1 });
   });
 
+  test("all home, and Mum's wave takes them to the slide", async ({ game }) => {
+    test.skip(!game.recording, "only for the clips");
+    await garden(game, "placeOnPond", 17, 2.4);
+    await garden(game, "find", 10);
+    const { nest } = await state(game);
+    await paddleTo(game, async () => ({ x: nest.x - 1, y: nest.y - 3.6 }), 8, (s) => s.goalsDone.includes("home"), true);
+    for (let i = 0; i < 40 && ((await state(game)).surge ?? 0) < 177; i++) await game.seconds(((await state(game)).surge ?? 0) > 160 ? 0.05 : 0.4);
+  });
+
   test("bounce for the last duckling, then all home to Mum", async ({ game }) => {
     test.skip(!game.recording, "only for the clips");
     await garden(game, "placeOnPond", 19.4, 8, 180);
@@ -123,6 +154,6 @@ for (let i = 0; i < 3 && (await state(game)).found < 10; i++) {
     }
     const { nest } = await state(game);
     await paddleTo(game, async () => ({ x: nest.x, y: nest.y + 0.5 }), 11, (s) => s.goalsDone.includes("home"), true);
-    await game.seconds(5);
+    await game.seconds(2);
   });
 });

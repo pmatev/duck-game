@@ -59,6 +59,21 @@ test("slide: skims over the pool to the score card, and slides again", async ({ 
 test.describe("slide showcase", () => {
   test.use({ ripples: true, viewport: { width: 1280, height: 720 } });
 
+  test.describe("from the garden", () => {
+    test.use({ query: "level=slide&from=garden" });
+    test("off the wave and down the first drop with the ducklings", async ({ game }) => {
+      test.skip(!game.recording, "only for the clips");
+      await ride(game, 12, undefined, true);
+    });
+  });
+
+  test("the ducklings splash into the pool and gather round", async ({ game }) => {
+    test.skip(!game.recording, "only for the clips");
+    await slide(game, "place", (await where(game, "bend7")).to - 10);
+    await ride(game, 25, (s) => s.finished, true);
+    await game.seconds(4);
+  });
+
   test("the first drop, the bends and over the hill", async ({ game }) => {
     test.skip(!game.recording, "only for the clips");
     await ride(game, 17, undefined, true);

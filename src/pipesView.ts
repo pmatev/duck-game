@@ -5,6 +5,7 @@
  * The rules live in src/pipes.ts; this file only draws them and wires up the controls.
  */
 import * as THREE from "three";
+import { onwardSearch } from "./levels";
 import { Duck } from "./duck";
 import { LOST, PIPES, PIPE_SPECS, PLUGHOLE, Pipe, PipesLevel } from "./pipes";
 import { PipesCamera, type CamKind } from "./pipesCamera";
@@ -62,12 +63,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   const seed = params.has("seed") ? Number(params.get("seed")) : params.has("test") ? 1 : Math.floor(Math.random() * 1e6);
   const level = new PipesLevel({ need, seed });
   /** Up into the kitchen, keeping the rest of the address (test mode, water...); it fades in from the ride's white light. */
-  const goToKitchen = () => {
-    const next = new URLSearchParams(location.search);
-    next.set("level", "kitchen");
-    next.set("from", "pipes");
-    location.search = next.toString();
-  };
+  const goToKitchen = () => { location.search = onwardSearch(location.search, "kitchen", "pipes"); };
   let leaving = false;
   // Back from the kitchen, the browser may bring this page back just as it was left (all light, the ride over): ride again
   addEventListener("pageshow", (e) => { if (e.persisted) { leaving = false; level.restart(); } });
