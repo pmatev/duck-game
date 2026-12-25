@@ -13,6 +13,7 @@ const SPOTS = {
   pipes: (g) => { g.pipes.place("bath", 6); g.step(150); },
   kitchen: (g) => { g.step(300); },
   garden: (g) => { g.garden.place(30); g.garden.find(3); g.step(150); },
+  slide: (g) => { g.slide.place(306); g.step(50); },
 };
 
 const wanted = process.argv.slice(2);

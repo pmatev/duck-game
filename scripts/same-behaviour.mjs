@@ -113,6 +113,12 @@ const SESSIONS = [
     { call: ["garden.place", 236, -1], seconds: 1 }, { hold: ["ArrowUp"], seconds: 4 }, { call: ["garden.find", 4], seconds: 0.1 },
     { call: ["garden.place", 440, 0], seconds: 3 }, { hold: ["ArrowUp", "ArrowRight"], seconds: 3 }, { tap: "Space", seconds: 1.5 },
   ] },
+  { name: "slide: down the first drop and through the bends", query: "level=slide", moves: [
+    { seconds: 3 }, { hold: ["ArrowRight"], seconds: 2 }, { hold: ["ArrowLeft"], tap: "Space", seconds: 2 },
+  ] },
+  { name: "slide: the last ramp and over the pool", query: "level=slide", moves: [
+    { call: ["slide.place", 1240, 0], seconds: 1.5 }, { tap: "Space", seconds: 1 }, { hold: ["ArrowRight"], seconds: 3 },
+  ] },
   { name: "pose sheet", query: "view=poses", moves: [{ seconds: 0.1 }] },
 ];
 

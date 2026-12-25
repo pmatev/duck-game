@@ -31,7 +31,7 @@ const STYLE = `
   #levels-menu .sheet { padding: 14px; } #levels-menu .cards { gap: 10px; }
 }
 @media (max-height: 600px) {
-  #levels-menu { padding: 8px; } #levels-menu .sheet { max-width: 920px; padding: 10px 14px 14px; } #levels-menu .cards { grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  #levels-menu { padding: 8px; } #levels-menu .sheet { max-width: 920px; padding: 10px 14px 14px; } #levels-menu .cards { grid-template-columns: repeat(5, 1fr); gap: 10px; }
 }`;
 
 /** Gamepad buttons (standard mapping). */

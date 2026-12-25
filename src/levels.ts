@@ -14,6 +14,7 @@ export const LEVELS: readonly LevelInfo[] = [
   { id: "pipes", title: "The pipes", blurb: "Ride the water, catch the buttons" },
   { id: "kitchen", title: "The kitchen", blurb: "Flood the sink and surf the counter" },
   { id: "garden", title: "The garden", blurb: "Take the ducklings home to Mum" },
+  { id: "slide", title: "The water slide", blurb: "Loops, jumps and a big splash" },
 ];
 
 /** The level an address asks for; the bath if it names none, or one that doesn't exist. */

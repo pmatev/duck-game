@@ -143,7 +143,7 @@ const streamVertex = /* glsl */ `
 `;
 
 /** Little pieces of water (drops in the air, or foam on the water), drawn as one instanced mesh. The oldest is used again first. */
-class Bits {
+export class Bits {
   readonly mesh: THREE.InstancedMesh;
   private next = 0;
   readonly list: { p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; size: number }[] = [];
