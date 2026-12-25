@@ -23,3 +23,13 @@ export function feedKeys(s: PoolState, hole: { x: number; y: number }): string[]
 
 /** On the slingshot: is this the moment to let go? */
 export const letGoNow = (s: PoolState, wound = 0.95, within = 0.12) => s.wind >= wound && Math.abs(s.aimOff) < within;
+
+/** Rounding up the ducklings: swim to where the nearest one still whirling will be in a moment. With the plug in, go and pull it. */
+export function roundUpKeys(s: PoolState, plug: { x: number; y: number }): string[] {
+  if (s.green <= 0) return keysTo(plug.x - s.x, plug.y - s.y);
+  const spots = s.ducklings.filter((k) => k.state === "whirling").map((k) => {
+    const dx = k.x - plug.x, dy = k.y - plug.y, r = Math.hypot(dx, dy), ahead = Math.min(1, Math.hypot(k.x - s.x, k.y - s.y) / 6) * (3.9 / Math.max(r, 1.4)), a = Math.atan2(dy, dx) + ahead;
+    return { x: plug.x + r * Math.cos(a), y: plug.y + r * Math.sin(a) };
+  }).sort((p, q) => Math.hypot(p.x - s.x, p.y - s.y) - Math.hypot(q.x - s.x, q.y - s.y));
+  return spots.length ? keysTo(spots[0].x - s.x, spots[0].y - s.y) : keysTo(s.x - plug.x, s.y - plug.y);
+}
