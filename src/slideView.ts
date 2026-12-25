@@ -41,7 +41,7 @@ const MUM_NEAR = 6.8, MUM_EASE = 1.3;
 export interface SlideHooks { level: SlideLevel }
 
 /** Bright wedges round and round, for beach balls and rubber rings. `along`: which way the stripes go. */
-function striped(colours: string[], along: "x" | "y", count: number) {
+export function striped(colours: string[], along: "x" | "y", count: number) {
   return new THREE.ShaderMaterial({
     name: "slide-striped",
     uniforms: { uC: { value: colours.map((c) => new THREE.Color(c)) } },

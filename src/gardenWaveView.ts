@@ -7,7 +7,7 @@ import type { GardenLevel } from "./garden";
 import { FENCE, PARK, SURGE } from "./gardenWave";
 import { Bits } from "./gardenWater";
 import { SlideLevel } from "./slide";
-import { buildFlume, colour, paintClock, painted } from "./slideScene";
+import { buildFlume, colour, clock, painted } from "./slideScene";
 import { flatMaterial, PALETTE } from "./style";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
@@ -66,7 +66,7 @@ export class WaveView {
 
   update(dt: number) {
     const { level: g } = this, w = g.surge, { mouth, pondZ } = g.course;
-    paintClock.value = g.t;
+    clock.value = g.t;
     this.park.visible = g.onPond || g.s > PARK_FROM;
     this.wave.visible = w.on;
     this.burst = !w.on || w.foot < FENCE.x ? -1 : Math.max(0, this.burst) + dt;

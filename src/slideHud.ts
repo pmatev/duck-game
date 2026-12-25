@@ -1,4 +1,5 @@
 /** The water slide's on-screen notes: the to-do list, the count, cheers and the card at the end. It only reads the level. */
+import { levelSearch } from "./levels";
 import { goalLines } from "./pipesHud";
 import { Shout } from "./shout";
 import type { SlideLevel } from "./slide";
@@ -41,7 +42,8 @@ export class SlideHud {
       return el;
     };
     this.card.append(this.title, this.lines,
-      button("play-again", "Slide again!", { marginTop: "12px", padding: "8px 22px", borderRadius: "20px", background: "#F2C94C", color: "#5a4636", font: "700 16px system-ui, sans-serif" }, again),
+      button("to-the-pool", "On to the swimming pool!", { marginTop: "12px", padding: "8px 22px", borderRadius: "20px", background: "#F2C94C", color: "#5a4636", font: "700 16px system-ui, sans-serif" }, () => { location.search = levelSearch(location.search, "pool"); }),
+      button("play-again", "Slide again!", { display: "block", margin: "10px auto 0", background: "none", color: "#6b5546", textDecoration: "underline", font: "600 14px system-ui, sans-serif" }, again),
       button("from-the-bath", "Start again from the bath", { display: "block", margin: "10px auto 0", background: "none", color: "#6b5546", textDecoration: "underline", font: "600 14px system-ui, sans-serif" }, () => { location.search = ""; }));
     document.body.append(this.note, this.counter, this.card);
   }

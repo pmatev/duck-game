@@ -52,7 +52,7 @@ const vertex = /* glsl */ `
     #include <shadowmap_vertex>
   }
 `;
-export const paintClock = { value: 0 };
+export const clock = { value: 0 };
 /** A material lit like the rest of the game (sun and cast shadows), its colour worked out by `body` into `c`. */
 export function painted(name: string, uniforms: Record<string, THREE.IUniform>, declare: string, body: string, side: THREE.Side = THREE.FrontSide) {
   const m = new THREE.ShaderMaterial({
@@ -60,7 +60,7 @@ export function painted(name: string, uniforms: Record<string, THREE.IUniform>, 
     fragmentShader: `${lights}\n${declare}\nvarying vec2 vUv; varying vec3 vN; varying float vWhite; varying vec2 vP;\nvoid main() {\nvec3 c;\n${body}\ngl_FragColor = vec4(c * (uAmbient + uSun * getShadowMask() * uSunColor), 1.0);\n#include <colorspace_fragment>\n}`,
     uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...uniforms, uAmbient: { value: AMBIENT }, uSun: { value: SUN }, uSunColor: { value: new THREE.Color(1, 0.97, 0.9) } },
   });
-  m.uniforms.uTime = paintClock; // (one clock for them all)
+  m.uniforms.uTime = clock; // (one clock for them all)
   return m;
 }
 export const colour = (hex: string) => ({ value: new THREE.Color(hex) });
@@ -353,7 +353,7 @@ export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
     ripple(p: THREE.Vector3) { rippleAt[next = (next + 1) % rippleAt.length].set(p.x, p.y, level.t); },
     clear() { for (const r of rippleAt) r.z = -99; },
     update(dt: number) {
-      paintClock.value = level.t;
+      clock.value = level.t;
       sum += dt;
       balloons.forEach((g, i) => { g.position.y += 0.6 * Math.sin(sum * 0.4 + 2 * i) * dt; });
     },
