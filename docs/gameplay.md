@@ -6,7 +6,7 @@ What the game does today, as built on `main`. The nightly docs sync keeps this p
 
 ## The game so far
 
-You're a rubber duck floating in a bathtub. There is no failure and no timer yet. You paddle, squeak, make and surf big waves, run the tap and pull the plug, which takes you down into the pipes (level 2). The pipe ride ends in the kitchen (level 3, a rough version so far), where you flood the room and surf out of the dog flap into the garden (level 4, also a rough version), where a stream carries you down to a pond. After that comes a water slide in the park (level 5, rough too). The bathroom is laid out at real-world sizes (a 1.7 m x 0.75 m bath, 2.4 m ceiling), and the duck is a little under 15 cm long.
+You're a rubber duck floating in a bathtub. There is no failure and no timer yet. You paddle, squeak, make and surf big waves, run the tap and pull the plug, which takes you down into the pipes (level 2). The pipe ride ends in the kitchen (level 3, a rough version so far), where you flood the room and surf out of the dog flap into the garden (level 4, also a rough version), where a stream carries you down to a pond. After that comes a water slide in the park (level 5, rough too), and the swimming pool at the bottom of it (level 6, rough too). The bathroom is laid out at real-world sizes (a 1.7 m x 0.75 m bath, 2.4 m ceiling), and the duck is a little under 15 cm long.
 
 ## Controls
 
@@ -86,14 +86,24 @@ Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squa
 
 ## The water slide (rough version)
 
-`?level=slide` is level 5, from the button on the garden's last card, and the end of the game for now. It is one long, fast ride down an open flume in a park, about a minute from top to bottom, ending in a paddling pool.
+`?level=slide` is level 5, from the button on the garden's last card. It is one long, fast ride down an open flume in a park, about a minute from top to bottom, ending in a paddling pool.
 
 - **Riding.** The water does the carrying. Left and right steer up the walls, up and down paddle a little faster or slower, and bends throw the duck outwards. There is no losing: every jump lands.
 - **Loops, jumps and the tunnel.** Three loops, three jumps through the air and a corkscrew tunnel.
 - **Hops and flips.** Squeaking hops off the water, and squeaking again in the air turns a flip, or a barrel roll with left or right held.
 - **On the way.** Bubbles to pop (every tenth gives a burst of speed), six rubber rings to fly through, orange arrows that whoosh the duck along, beach balls to knock flying, and foam noodles to hop over (hitting one slows the duck).
 - **The pool.** The duck skips over the water like a flat stone. Squeaking just before it touches down makes a better skip, so it goes further.
-- **The card.** Points for the ride, and the best so far, kept in the browser. R starts again any time.
+- **The card.** Points for the ride, and the best so far, kept in the browser. It leads on to the swimming pool (level 6). R starts again any time.
+
+## The swimming pool (rough version)
+
+`?level=pool` is level 6, from the button on the slide's last card, and the end of the game for now. It is a big pool with five plugs, each under a floating striped buoy. Bumping the buoy pulls the plug and starts a whirlpool with its own game. So far the red and yellow plugs work; the green, blue and giant ones bounce the duck off.
+
+- **Paddling.** The duck paddles more than twice as fast as in the bath. Squeaking is also a small hop. Going faster than it can paddle, it skims over the water, slowing gently, and bounces off the sides.
+- **Red: feed the plughole.** For 45 s the whirlpool sucks in any toy shoved near it, with a glug for each. Then the plughole hiccups and burps them all back out, and a duck close by goes up with them. A duck that gets sucked down pops straight back out.
+- **Yellow: slingshot skittles.** The whirlpool carries the duck round and winds it up, quicker when paddling with the spin. An arrow shows where it would fly, and turns green when it points at the ten floating bottles. Squeaking lets go. The aim is helped a little towards the bottles, and they stand up again after 5.5 s.
+- **The giant plug.** Four chains hold it. Feeding 3 toys in one go takes the red one off, and knocking down 7 bottles in one go the yellow one.
+- **Best scores.** Most toys fed and most bottles down in one go, kept in the browser. R starts again any time.
 
 ## Views and test mode
 
@@ -107,6 +117,7 @@ Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squa
 | `?level=kitchen` | The kitchen's rough version: the sink, the counter and the floor |
 | `?level=garden` | The garden's rough version: the stream and the pond |
 | `?level=slide` | The water slide's rough version |
+| `?level=pool` | The swimming pool's rough version |
 | `&seed=N` | With `?level=pipes`: the long pipe's twists and turns (fixed in test mode, new each visit otherwise) |
 | `&buttons=N` | With `?level=pipes`: how many lost buttons to catch before the pipe heads home (`0` goes straight home) |
 | `?foam=` | The soap foam's look: `mix` (default), `suds`, `puffs`, `bubbles`, `balls` (the old white balls) or `none` |
