@@ -127,7 +127,7 @@ export const GOALS = [
   { name: "tray", part: "shelf", label: "Sledge off the shelf on the baking tray" },
   { name: "washer", part: "floor", label: "Set off the washing machine" },
   { name: "bounce", part: "floor", label: "Bounce up for the magnet over Biscuit's bed" },
-  { name: "flap", part: "floor", label: "Surf out through the dog flap" },
+  { name: "flap", part: "floor", label: "Go out through the dog flap" },
 ] as const;
 export type GoalName = (typeof GOALS)[number]["name"];
 
@@ -186,8 +186,6 @@ export class KitchenLevel {
   private nextGlug = 0;
   private spinning = 0;
   private fresh = false;
-  /** Seconds since the duck was last surfing on the floor. */
-  private sinceSurf = Infinity;
 
   constructor(forward: THREE.Vector2) {
     this.sim = new DuckSim(this.bounds, forward);
@@ -203,7 +201,6 @@ export class KitchenLevel {
     this.level = KITCHEN.lowLevel;
     this.front = this.wetTo = ROOM.sinkMaxX;
     this.plugged = this.tapOn = this.finished = this.hopped = this.fresh = false;
-    this.sinceSurf = Infinity;
     this.done.clear();
     this.sinkWaves.reset();
     this.allWaves.reset();
@@ -419,8 +416,7 @@ export class KitchenLevel {
     if (this.overEdge()) return;
     if (this.onFloor) {
       this.feelForWasher(dt);
-      this.sinceSurf = s.surfing || s.caught ? 0 : this.sinceSurf + dt;
-      if (this.pushFlap(this.sinceSurf < LAKE.flapGrace)) return;
+      if (this.pushFlap()) return;
       this.z = this.floor.level;
     } else {
       this.feelForTap(dt);
@@ -451,11 +447,13 @@ export class KitchenLevel {
     if (this.floor.feelForWasher(dt, touching, wish.y > 0.5, !!h && h.axis === "y" && h.away === -1 && h.strength >= KITCHEN.tapHit)) this.done.add("washer");
   }
 
-  /** Against the dog flap: surfing a wave bangs it open, and out the duck goes. Anything less just rattles it. */
-  private pushFlap(surfing: boolean) {
+  /** Against the dog flap: steering at it, or riding a wave or the tray into it, bangs it open, and out the duck goes. Just drifting there only rattles it. */
+  private pushFlap() {
     const s = this.sim, f = this.floor;
-    if (!f.atFlap(s.pos.y) || s.pos.x < FLOOR.maxX - EDGE_PAD - (surfing ? 0.3 : 0.01)) return false;
-    if (!surfing || Math.cos(s.heading) < 0.3) { // (waves roll back off the door too: riding one of those is no way out)
+    if (!f.atFlap(s.pos.y) || s.pos.x < FLOOR.maxX - EDGE_PAD - 0.3) return false;
+    // (waves roll back off the door too: riding one of those is no way out)
+    const riding = (s.surfing || s.caught || this.mode === "tray") && Math.cos(s.heading) > 0.3;
+    if (!riding && s.wishedDirection().wish.x < 0.3) {
       if (s.hit && s.hit.axis === "x") f.knockFlap(s.hit.strength);
       return false;
     }
@@ -505,7 +503,7 @@ export class KitchenLevel {
     s.vel.multiplyScalar(Math.exp(-(wet ? k.skidDrag : k.dryDrag) * dt));
     this.coast(dt);
     s.turnRate = (s.heading - before) / dt;
-    if (this.onFloor) this.feelForWasher(dt);
+    if (this.onFloor) { this.feelForWasher(dt); if (this.pushFlap()) return; }
     if (this.overEdge()) return;
     const ground = this.groundAt(s.pos.x, s.pos.y, this.z), w = this.waterAt(s.pos.x, s.pos.y, this.z);
     if (w !== null && this.z <= w + 0.02) this.splashDown(0.2);
@@ -522,7 +520,7 @@ export class KitchenLevel {
     // (land before moving on: a step's side only stops a duck that is below its top)
     if (this.vz <= 0 && this.touchDown()) return;
     this.coast(dt);
-    this.overEdge();
+    if (!this.overEdge() && this.onFloor && this.z < FLOOR.z + FLOOR.flap.height) this.pushFlap();
   }
 
   /** Falling, has the duck reached the water or the ground? */
@@ -704,7 +702,7 @@ export class KitchenLevel {
       s.heading = dir;
       this.z = this.waterAt(s.pos.x, s.pos.y) ?? this.groundAt(s.pos.x, s.pos.y);
       this.coast(dt);
-      if (!this.pushFlap(true)) {
+      if (!this.pushFlap()) {
         // It glances off whatever it hits, rather than stopping dead
         const after = s.vel.length();
         if (after < speed * 0.97 && after > 1e-6) { s.vel.setLength(speed * k.bounce); s.bump = Math.max(s.bump, 0.6); }

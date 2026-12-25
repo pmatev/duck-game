@@ -65,7 +65,7 @@ Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squa
 - **The washing machine.** Bump or lean on it and it shakes, then gushes three sets of waves. It can flood a dry floor by itself, so a duck that hopped down without the water isn't stranded.
 - **The to-do note.** It lists the goals of the part you're in: the sink, the counter, the top shelf or the floor.
 - **Biscuit's bed.** Hop on and it's springy: hops from it go more than twice as high, enough to reach the second magnet.
-- **The dog flap.** Surf a wave (or the baking tray) into it and it bangs open: the duck flies out into the light, and the garden loads. Paddling into it only rattles it.
+- **The dog flap.** Paddle, hop, surf or sledge into it and it bangs open: the duck flies out into the light, and the garden loads. It only rattles if the duck just drifts against it.
 
 ## The garden (rough version)
 
