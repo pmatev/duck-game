@@ -52,9 +52,9 @@ const vertex = /* glsl */ `
     #include <shadowmap_vertex>
   }
 `;
-const clock = { value: 0 };
+export const clock = { value: 0 };
 /** A material lit like the rest of the game (sun and cast shadows), its colour worked out by `body` into `c`. */
-function painted(name: string, uniforms: Record<string, THREE.IUniform>, declare: string, body: string, side: THREE.Side = THREE.FrontSide) {
+export function painted(name: string, uniforms: Record<string, THREE.IUniform>, declare: string, body: string, side: THREE.Side = THREE.FrontSide) {
   const m = new THREE.ShaderMaterial({
     name, lights: true, side, vertexShader: vertex,
     fragmentShader: `${lights}\n${declare}\nvarying vec2 vUv; varying vec3 vN; varying float vWhite; varying vec2 vP;\nvoid main() {\nvec3 c;\n${body}\ngl_FragColor = vec4(c * (uAmbient + uSun * getShadowMask() * uSunColor), 1.0);\n#include <colorspace_fragment>\n}`,
@@ -63,7 +63,7 @@ function painted(name: string, uniforms: Record<string, THREE.IUniform>, declare
   m.uniforms.uTime = clock; // (one clock for them all)
   return m;
 }
-const colour = (hex: string) => ({ value: new THREE.Color(hex) });
+export const colour = (hex: string) => ({ value: new THREE.Color(hex) });
 
 export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
   const c = level.course, v3 = (p: THREE.Vector3) => b(p.x, p.y, p.z);

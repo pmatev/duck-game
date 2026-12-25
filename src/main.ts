@@ -13,6 +13,7 @@
  *   index.html?level=kitchen the kitchen, rough version: burst up into the sink, flood the counter and the floor (src/kitchen.ts)
  *   index.html?level=garden  level 4, rough version: ride the stream down the garden to the pond, gathering ducklings (src/garden.ts)
  *   index.html?level=slide   level 5, rough version: the water slide in the park, with loops, jumps and a pool (src/slide.ts)
+ *   index.html?level=pool    level 6, rough version: the swimming pool, whose plugs start whirlpool games (src/pool.ts)
  */
 import * as THREE from "three";
 import { Duck, loadDuckModel } from "./duck";
@@ -35,6 +36,7 @@ import { TapView } from "./tapView";
 import { setupPipes, type PipesHooks } from "./pipesView";
 import { setupKitchen, type KitchenHooks } from "./kitchenView";
 import { setupGarden, type GardenHooks } from "./gardenView";
+import { setupPool, type PoolHooks } from "./poolView";
 import { setupSlide, type SlideHooks } from "./slideView";
 import { WHIRL, Whirlpool } from "./whirlpool";
 import { WhirlView } from "./whirlView";
@@ -100,6 +102,7 @@ let pipes: PipesHooks | undefined;
 let kitchen: KitchenHooks | undefined;
 let garden: GardenHooks | undefined;
 let slide: SlideHooks | undefined;
+let pool: PoolHooks | undefined;
 let whirl: Whirlpool | undefined;
 
 if (view === "poses") {
@@ -130,6 +133,11 @@ if (view === "poses") {
   slide = w.hooks;
   update = w.update;
   camera = w.camera;
+} else if (view === "pool") {
+  const p = setupPool(scene, b, params, blenderFov(38));
+  pool = p.hooks;
+  update = p.update;
+  camera = p.camera;
 } else {
   camera = setupBath();
 }
@@ -518,6 +526,7 @@ if (params.has("test")) {
       if (kitchen) return { ...kitchen.level.state(), frame };
       if (garden) return { ...garden.level.state(), frame };
       if (slide) return { ...slide.level.state(), frame };
+      if (pool) return { ...pool.level.state(), frame };
       if (!sim) return { frame };
       return {
         ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0,
@@ -644,6 +653,11 @@ if (params.has("test")) {
           press: (g.afloat && noodle) || (g.kind === "gap" && g.flipping < 0) || (g.kind === "pool" && g.vh < 0 && g.h < 1),
         };
       },
+    },
+    /** The swimming pool (?level=pool): put the duck somewhere, or have toys already down the red plughole and the burp on its way. */
+    pool: {
+      place(x: number, y: number, headingDeg?: number) { pool?.level.place(x, y, headingDeg); update(0); return game.step(0); },
+      feed(n: number) { pool?.level.stuff(n); return game.step(0); },
     },
     bounds: TUB_WATER,
     /** Screen-up direction in Blender xy, and the gap kept from the tub sides. */

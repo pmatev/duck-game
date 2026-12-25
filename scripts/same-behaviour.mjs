@@ -119,6 +119,12 @@ const SESSIONS = [
   { name: "slide: the last ramp and over the pool", query: "level=slide", moves: [
     { call: ["slide.place", 1240, 0], seconds: 1.5 }, { tap: "Space", seconds: 1 }, { hold: ["ArrowRight"], seconds: 3 },
   ] },
+  { name: "pool: splash in, pull the red plug and paddle about", query: "level=pool", moves: [
+    { seconds: 2 }, { call: ["pool.place", -17, 3, 90], seconds: 2 }, { hold: ["ArrowRight"], seconds: 2 }, { hold: ["ArrowUp"], tap: "Space", seconds: 2 },
+  ] },
+  { name: "pool: wind up on the slingshot and let go", query: "level=pool", moves: [
+    { call: ["pool.place", 8, 8, 0], seconds: 5 }, { tap: "Space", seconds: 3 },
+  ] },
   { name: "pose sheet", query: "view=poses", moves: [{ seconds: 0.1 }] },
 ];
 

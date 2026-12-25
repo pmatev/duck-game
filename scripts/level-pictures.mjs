@@ -14,6 +14,7 @@ const SPOTS = {
   kitchen: (g) => { g.step(300); },
   garden: (g) => { g.garden.place(30); g.garden.find(3); g.step(150); },
   slide: (g) => { g.slide.place(306); g.step(50); },
+  pool: (g) => { g.pool.place(-17, 5.5); g.step(1); g.pool.place(-11, 3, 60); g.step(110); },
 };
 
 const wanted = process.argv.slice(2);

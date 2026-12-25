@@ -1,0 +1,610 @@
+/**
+ * The swimming pool (?level=pool), rough version: big coloured plugs, each with its own whirlpool game.
+ *
+ * Bump a plug's buoy and the plug pops out. The red one sucks in every toy the duck shoves its way, until its time is up
+ * and it burps the lot back out. The yellow one carries the duck round and round, winding it up, until Space lets go and
+ * flings it at ten floating bottles. Each game done takes a chain off the giant plug in the middle. The green, blue and
+ * giant plugs don't open yet. There is no losing: whatever goes down comes back up.
+ *
+ * Plain code on a fixed step (no drawing), so tests can play it. Positions are Blender axes in units of 10 cm, with the
+ * water's surface at z = 0; "up" on the screen is +y.
+ */
+import * as THREE from "three";
+import { easeLevel, seededRandom } from "./floaters";
+
+const { clamp, lerp, smoothstep } = THREE.MathUtils;
+
+/** The pool: half its length and width, and how round its corners are. */
+export const BASIN = { x: 30, y: 19, corner: 7 };
+/** Where the slide drops the duck in: the end of the flume, over the back edge. */
+export const SPOUT = { x: -3, y: 18.5, z: 4.6 };
+
+export const SWIM = {
+  /** Paddling speed (units/s), how fast the duck turns (radians/s), and how quickly it takes up speed or glides to a stop (per second). */
+  paddle: 4.6, turn: 7, pickUp: 3.2, glide: 1.5,
+  /** Going faster than it can paddle, it skims: it slows this gently (per second), and steering bends its way this much (radians/s). */
+  skim: 0.42, bend: 0.7,
+  gravity: 22, hop: 6.5,
+  /** Speed kept bouncing off the sides. */
+  bounce: 0.6,
+  /** Size of the duck, for bumping into things. */
+  size: 0.7,
+  /** Seconds the whirlpools take to spin up and to settle. */
+  ramp: 1.4,
+  /** How strongly a whirlpool takes hold of the duck (per second). */
+  grip: 5,
+  /** A plug's buoy is pulled when the duck comes this close. */
+  tug: 1.7,
+} as const;
+
+/** Feeding the plughole. */
+export const FEED = {
+  /** Seconds the plug stays out, how close to the hole a toy (or the duck) is swallowed, and how long the duck stays down. */
+  time: 45, mouth: 1.05, stuck: 0.75,
+  /** Seconds it hiccups before the burp, between toys flying out, and how near the duck has to be to go up with them. */
+  hiccup: 1.7, every: 0.09, blast: 6,
+  up: 17,
+  /** Toys to feed it for the red chain to come off. */
+  need: 3,
+} as const;
+
+/** The slingshot. */
+export const FLING = {
+  /** Seconds the plug stays out once the duck has left the whirlpool, and seconds to wind right up (paddling with the spin is quicker). */
+  time: 14, wind: 3.6, quicker: 1.9,
+  /** Round the ring: the speed at first and when wound up, and how gently the duck is held to the ring. */
+  slow: 5.2, fast: 8, hold: 2.2,
+  /** Let go: speed barely wound and fully wound (units/s), and seconds it flies free of every whirlpool. */
+  weak: 13, strong: 25, free: 1.6,
+  /** Aim help: let go within this angle of the bottles (radians) and only this share of the miss is left. */
+  help: 0.65, miss: 0.4,
+  /** A knock of this speed topples a bottle, and seconds from the first knock until they stand up again. */
+  topple: 2.2, stand: 5.5,
+  bottle: 0.5, weight: 0.22, springy: 0.85,
+  /** Bottles down in one go for the yellow chain to come off. */
+  need: 7,
+} as const;
+
+export type PlugName = "red" | "yellow" | "green" | "blue" | "giant";
+export interface Plug {
+  name: PlugName; x: number; y: number;
+  /** How far its whirlpool reaches, how wide and deep its funnel is, and how fast it spins (units/s). */
+  reach: number; wide: number; deep: number; spin: number;
+  /** 0..1, how hard it is swirling, and seconds until the plug goes back in (0 = it's in). */
+  level: number; out: number;
+}
+/** The slingshot's ring, round the yellow plug. */
+export const RING = 4;
+
+function plugs(): Plug[] {
+  const plug = (name: PlugName, x: number, y: number, reach = 0, wide = 1, deep = 0, spin = 0): Plug => ({ name, x, y, reach, wide, deep, spin, level: 0, out: 0 });
+  return [plug("red", -17, 5.5, 9.5, 1.7, 2.6, 5), plug("yellow", 8, 9, 7, 2.8, 2.6, 5.2), plug("green", -18, -10), plug("blue", 18, -10), plug("giant", 0, -5.5)];
+}
+
+export type ToyKind = "ball" | "float" | "flipflop" | "ring";
+export interface Toy {
+  kind: ToyKind; r: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; turn: number;
+  /** Where it drifts back to. */
+  homeX: number; homeY: number;
+  /** Afloat, being swallowed (seconds so far in `down`), inside the plughole, or flying back out. */
+  state: "afloat" | "swallowed" | "inside" | "flying"; down: number;
+}
+export interface Bottle { homeX: number; homeY: number; x: number; y: number; vx: number; vy: number; down: boolean; /** Radians it has toppled, and which way. */ tip: number; way: number; }
+
+const TOYS: [ToyKind, number, number][] = [
+  ["ball", -8, 9.5], ["ring", -6, 1], ["flipflop", -10, 13], ["float", -26, -2], ["ball", -11, -8], ["flipflop", -23, -5.5],
+  ["ring", -25, 14], ["float", -7, -13], ["ball", -26, -13], ["flipflop", -11.5, -2.5], ["ring", -13, -14.5], ["float", -15, 15.5],
+];
+const SIZES: Record<ToyKind, number> = { ball: 1, float: 0.95, flipflop: 0.65, ring: 1.05 };
+
+/** The ten bottles: a triangle pointing at the slingshot, on the line the duck takes from the bottom of its ring. */
+export const RACK = { x: 19, y: 5, gap: 1.45 };
+function rack(): Bottle[] {
+  const list: Bottle[] = [];
+  for (let row = 0; row < 4; row++) for (let i = 0; i <= row; i++) {
+    const x = RACK.x + row * RACK.gap * 0.87, y = RACK.y + (i - row / 2) * RACK.gap;
+    list.push({ homeX: x, homeY: y, x, y, vx: 0, vy: 0, down: false, tip: 0, way: 0 });
+  }
+  return list;
+}
+
+const KEYS = { left: ["ArrowLeft", "KeyA"], right: ["ArrowRight", "KeyD"], up: ["ArrowUp", "KeyW"], down: ["ArrowDown", "KeyS"] };
+const angleTo = (to: number, from: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
+/** Something that happened this step, for the view: splashes, glugs, burps. */
+export interface Happening { what: "splash" | "glug" | "hiccup" | "burp" | "pop" | "plug" | "knock" | "fling" | "bump" | "chain"; x: number; y: number; hard: number }
+
+export class PoolLevel {
+  readonly plugs = plugs();
+  readonly red = this.plugs[0];
+  readonly yellow = this.plugs[1];
+  toys: Toy[] = [];
+  bottles: Bottle[] = [];
+  x = 0; y = 0; h = 0; vx = 0; vy = 0; vh = 0;
+  heading = -Math.PI / 2;
+  squeak = 0; bump = 0; paddling = 0;
+  t = 0;
+  /** 0..1, how wound up the slingshot is; -1 when the duck isn't on its ring. */
+  wind = -1;
+  /** Seconds left of flying free after being let go. */
+  free = 0;
+  /** Seconds the duck has been down the red plughole (-1: it isn't). */
+  gulped = -1;
+  /** Toys swallowed this time, and seconds until the burp (-1: no hiccups). */
+  fed = 0;
+  hiccup = -1;
+  /** Bottles down this go, and seconds since the first fell (-1: all standing). */
+  down = 0;
+  since = -1;
+  /** The last finished go at each game, so the score can say how it went; and how many goes there have been. */
+  last = { fed: 0, down: 0 };
+  goes = { fed: 0, down: 0 };
+  readonly done = new Set<string>();
+  /** Chains off the giant plug. */
+  readonly loose = new Set<PlugName>();
+  happened: Happening[] = [];
+  cheer = "";
+  private burping: Toy[] = [];
+  private burpIn = 0;
+  private stuckFor = 0;
+  private readonly keys = new Set<string>();
+  private readonly stick = new THREE.Vector2();
+  private random = seededRandom(11);
+
+  constructor() { this.restart(); }
+
+  restart() {
+    this.t = 0;
+    for (const p of this.plugs) p.level = p.out = 0;
+    this.random = seededRandom(11);
+    this.toys = TOYS.map(([kind, x, y], i) => ({ kind, r: SIZES[kind], x, y, z: 0, vx: 0, vy: 0, vz: 0, turn: i * 1.3, homeX: x, homeY: y, state: "afloat", down: 0 }));
+    this.bottles = rack();
+    this.x = SPOUT.x; this.y = SPOUT.y; this.h = SPOUT.z;
+    this.vx = 0; this.vy = -9; this.vh = 3;
+    this.heading = -Math.PI / 2;
+    this.squeak = this.bump = this.free = this.fed = this.down = this.burpIn = this.stuckFor = 0;
+    this.wind = this.gulped = this.hiccup = this.since = -1;
+    this.last = { fed: 0, down: 0 };
+    this.goes = { fed: 0, down: 0 };
+    this.burping = [];
+    this.done.clear();
+    this.loose.clear();
+  }
+
+  keyDown(code: string, repeat = false) { this.keys.add(code); if (code === "Space" && !repeat) this.press(); }
+  keyUp(code: string) { this.keys.delete(code); }
+  releaseAll() { this.keys.clear(); this.stick.set(0, 0); }
+  setStick(x: number, y: number) { this.stick.set(x, y); }
+
+  get speed() { return Math.hypot(this.vx, this.vy); }
+  get afloat() { return this.h <= 0 && this.gulped < 0; }
+  /** Going faster than it can paddle: it skims over the water. */
+  get skimming() { return this.speed > 1.25 * SWIM.paddle; }
+
+  /** Space, a tap or the pad's button: let go of the slingshot, or squeak and hop. */
+  press() {
+    if (this.gulped >= 0) return;
+    this.squeak = 1;
+    if (this.wind >= 0) this.letGo();
+    else if (this.afloat) { this.vh = SWIM.hop; this.h = 0.01; }
+  }
+
+  private input() {
+    const held = (codes: string[]) => (codes.some((k) => this.keys.has(k)) ? 1 : 0);
+    const x = held(KEYS.right) - held(KEYS.left), y = held(KEYS.up) - held(KEYS.down), l = Math.hypot(x, y);
+    if (l) return { x: x / l, y: y / l, hard: 1 };
+    const s = this.stick.length();
+    return s > 0.15 ? { x: this.stick.x / s, y: this.stick.y / s, hard: Math.min(1, s) } : { x: 0, y: 0, hard: 0 };
+  }
+
+  /** The water's height at a spot: the funnels of the whirlpools, and the bulge before the burp. */
+  waterAt(x: number, y: number) {
+    let z = 0;
+    for (const p of this.plugs) {
+      if (p.level <= 0) continue;
+      const r = Math.hypot(x - p.x, y - p.y);
+      if (r < p.reach) z -= (p.deep * p.level * (1 - smoothstep(r / p.reach, 0.45, 1))) / (1 + (r / p.wide) ** 2);
+    }
+    return z + this.bulge * Math.exp(-(((x - this.red.x) ** 2 + (y - this.red.y) ** 2) / 6));
+  }
+
+  /** How far the water bulges up over the red plughole while it hiccups. */
+  get bulge() {
+    if (this.hiccup < 0) return 0;
+    const k = 1 - this.hiccup / FEED.hiccup;
+    return 1.5 * k * (0.6 + 0.4 * Math.sin(k * 26));
+  }
+
+  /** The red whirlpool's flow (units/s): round it anticlockwise and inwards. */
+  private suck(x: number, y: number) {
+    const p = this.red, dx = x - p.x, dy = y - p.y, r = Math.hypot(dx, dy);
+    if (p.level <= 0 || r >= p.reach || r < 1e-6) return { x: 0, y: 0 };
+    const v = (p.level * p.spin * Math.min(1, r / 1.6) * (1 - smoothstep(r / p.reach, 0.55, 1))) / r, pull = 0.38;
+    return { x: (-dy - pull * dx) * v, y: (dx - pull * dy) * v };
+  }
+
+  /** The way to the bottles from the duck (radians), and how far off it the duck is heading. */
+  get aim() {
+    const to = Math.atan2(RACK.y - this.y, RACK.x + RACK.gap - this.x);
+    return { to, off: angleTo(Math.atan2(this.vy, this.vx), to) };
+  }
+
+  private letGo() {
+    const F = FLING, { to, off } = this.aim, speed = lerp(F.weak, F.strong, this.wind);
+    const way = Math.abs(off) < F.help ? to + off * F.miss : to + off;
+    this.vx = Math.cos(way) * speed;
+    this.vy = Math.sin(way) * speed;
+    this.heading = way;
+    this.free = F.free;
+    this.cheer = this.wind > 0.95 ? "Super fling!" : "Wheee!";
+    this.happen("fling", this.x, this.y, 0.4 + 0.6 * this.wind);
+    this.done.add("fling");
+    this.wind = -1;
+  }
+
+  private happen(what: Happening["what"], x: number, y: number, hard = 1) { this.happened.push({ what, x, y, hard }); }
+
+  step(dt: number) {
+    this.happened = [];
+    this.cheer = "";
+    // In small steps, so a slow screen plays the same game as a fast one
+    for (let left = clamp(dt, 0, 0.1); left > 1e-6; left -= 1 / 120) this.move(Math.min(left, 1 / 120));
+  }
+
+  private move(dt: number) {
+    this.t += dt;
+    this.squeak = Math.max(0, this.squeak - 2.5 * dt);
+    this.bump = Math.max(0, this.bump - 3 * dt);
+    this.free = Math.max(0, this.free - dt);
+    this.turnPlugs(dt);
+    if (this.gulped >= 0) this.stuck(dt); else this.swim(dt);
+    this.moveToys(dt);
+    this.moveBottles(dt);
+  }
+
+  // --- The plugs ---
+
+  private turnPlugs(dt: number) {
+    for (const p of this.plugs) {
+      if (p.out <= 0 && this.afloat && Math.hypot(this.x - p.x, this.y - p.y) < SWIM.tug) this.tug(p);
+      p.level = easeLevel(p.level, p.out > 0 ? 1 : 0, dt, SWIM.ramp);
+    }
+    const { red, yellow } = this;
+    if (red.out > 0) {
+      red.out = Math.max(0, red.out - dt);
+      const all = this.toys.every((k) => k.state === "inside");
+      if (red.out <= 0 || all) {
+        red.out = 0;
+        if (this.fed > 0) { this.hiccup = FEED.hiccup; this.cheer = all ? "It ate everything!" : "Uh-oh…"; this.happen("hiccup", red.x, red.y); }
+        else this.cheer = "Still hungry!";
+      }
+    }
+    if (this.hiccup >= 0) {
+      const before = this.hiccup;
+      this.hiccup -= dt;
+      if (Math.floor(before / 0.55) !== Math.floor(this.hiccup / 0.55)) this.happen("hiccup", red.x, red.y);
+      if (this.hiccup < 0) this.burp();
+    }
+    if (yellow.out > 0) yellow.out = this.wind >= 0 ? FLING.time : Math.max(0, yellow.out - dt);
+  }
+
+  /** The duck is at a plug's buoy: pull it. */
+  private tug(p: Plug) {
+    if (p.name === "red") {
+      // (not while it's settling, hiccupping or still burping)
+      if (p.level > 0 || this.hiccup >= 0 || this.burping.length || this.toys.some((k) => k.state === "flying")) return;
+      p.out = FEED.time;
+      this.fed = 0;
+      this.cheer = "Feed the plughole!";
+    } else if (p.name === "yellow") {
+      if (p.level > 0) return;
+      p.out = FLING.time;
+      this.cheer = "Round and round!";
+    } else {
+      this.shove(p.x, p.y, 1.4);
+      if (this.bump < 0.2) this.cheer = p.name === "giant" ? `${4 - this.loose.size} chains to go!` : "Stuck tight!";
+      this.bump = 1;
+      return;
+    }
+    this.squeak = 1;
+    this.happen("plug", p.x, p.y);
+  }
+
+  /** Bounce the duck back from something round at (x, y), at `speed` or more. */
+  private shove(x: number, y: number, speed: number) {
+    const dx = this.x - x || 0.01, dy = this.y - y, r = Math.hypot(dx, dy), nx = dx / r, ny = dy / r, into = Math.max(speed, -(this.vx * nx + this.vy * ny));
+    this.x = x + nx * SWIM.tug; this.y = y + ny * SWIM.tug;
+    this.vx = nx * into * 0.7; this.vy = ny * into * 0.7;
+  }
+
+  private unhook(name: PlugName) {
+    if (this.loose.has(name)) return;
+    this.loose.add(name);
+    this.done.add("chains");
+    this.cheer = "A chain's come off!";
+    const giant = this.plugs[4];
+    this.happen("chain", giant.x, giant.y);
+  }
+
+  private burp() {
+    const { red } = this;
+    this.hiccup = -1;
+    this.burping = this.toys.filter((k) => k.state === "inside");
+    this.burpIn = 0;
+    this.cheer = "BUUURP!";
+    this.happen("burp", red.x, red.y, Math.min(1, 0.4 + this.fed / 10));
+    this.last.fed = this.fed;
+    this.goes.fed++;
+    this.done.add("burp");
+    if (this.gulped < 0 && Math.hypot(this.x - red.x, this.y - red.y) < FEED.blast) {
+      // Up goes the duck, on top of it all
+      this.vh = lerp(9, FEED.up, Math.min(1, this.fed / 8));
+      this.h = Math.max(this.h, 0.01);
+      this.vx = (this.x - red.x) * 0.5; this.vy = (this.y - red.y) * 0.5;
+      this.squeak = 1;
+    }
+    if (this.fed >= FEED.need) this.unhook("red");
+  }
+
+  // --- The duck ---
+
+  /** Down the plughole: stuck for a moment, then out it pops. */
+  private stuck(dt: number) {
+    this.gulped += dt;
+    if (this.gulped < FEED.stuck) return;
+    const way = this.random() * 2 * Math.PI;
+    this.gulped = -1;
+    this.h = 0.01; this.vh = 13;
+    this.vx = 7.5 * Math.cos(way); this.vy = 7.5 * Math.sin(way);
+    this.heading = way;
+    this.squeak = 1;
+    this.cheer = "Pop!";
+    this.happen("pop", this.red.x, this.red.y);
+  }
+
+  private swim(dt: number) {
+    const S = SWIM, input = this.input(), wish = Math.atan2(input.y, input.x);
+    this.paddling += ((input.hard && this.afloat ? 1 : 0) - this.paddling) * (1 - Math.exp(-6 * dt));
+    if (this.h > 0 || this.vh > 0) {
+      this.vh -= S.gravity * dt;
+      this.h += this.vh * dt;
+      if (input.hard) { this.vx += input.x * 5 * dt; this.vy += input.y * 5 * dt; this.heading += clamp(angleTo(wish, this.heading), -3 * dt, 3 * dt); }
+      if (this.h <= 0) { this.happen("splash", this.x, this.y, clamp(-this.vh / 15, 0.2, 1)); this.h = this.vh = 0; }
+    } else if (!this.ride(dt, input)) this.paddle(dt, input, wish);
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.sides();
+    // Sucked down
+    const { red } = this, near = this.afloat && red.level > 0.7 && red.out > 0 && Math.hypot(this.x - red.x, this.y - red.y) < FEED.mouth;
+    this.stuckFor = near ? this.stuckFor + dt : 0;
+    if (this.stuckFor > 0.15) {
+      this.gulped = this.stuckFor = 0;
+      this.x = red.x; this.y = red.y; this.vx = this.vy = 0;
+      this.happen("glug", red.x, red.y);
+    }
+  }
+
+  private paddle(dt: number, input: { x: number; y: number; hard: number }, wish: number) {
+    const S = SWIM, flow = this.free > 0 ? { x: 0, y: 0 } : this.suck(this.x, this.y), carried = Math.hypot(flow.x, flow.y);
+    if (this.skimming && carried < 0.5) {
+      // Skimming along: slowing gently, and steering only bends its way
+      const keep = Math.exp(-S.skim * dt), way = Math.atan2(this.vy, this.vx), to = input.hard ? way + clamp(angleTo(wish, way), -S.bend * dt, S.bend * dt) : way, v = this.speed * keep;
+      this.vx = Math.cos(to) * v; this.vy = Math.sin(to) * v;
+      this.heading += angleTo(to, this.heading) * (1 - Math.exp(-9 * dt));
+      return;
+    }
+    if (input.hard) this.heading += clamp(angleTo(wish, this.heading) * Math.min(1, 14 * dt), -S.turn * dt, S.turn * dt);
+    else if (carried > 0.8) this.heading += angleTo(Math.atan2(flow.y, flow.x), this.heading) * (1 - Math.exp(-3 * dt));
+    const push = S.paddle * input.hard * Math.max(0, Math.cos(angleTo(wish, this.heading))) * (1 + 0.12 * Math.sin(this.t * 19));
+    const ease = 1 - Math.exp(-dt * (carried > 0.5 ? S.grip : input.hard ? S.pickUp : S.glide));
+    this.vx += (flow.x + push * Math.cos(this.heading) - this.vx) * ease;
+    this.vy += (flow.y + push * Math.sin(this.heading) - this.vy) * ease;
+  }
+
+  /** Round the slingshot's ring, winding up. False when the duck isn't on it. */
+  private ride(dt: number, input: { x: number; y: number; hard: number }) {
+    const F = FLING, p = this.yellow, dx = this.x - p.x, dy = this.y - p.y, r = Math.hypot(dx, dy);
+    if (this.free > 0 || p.out <= 0 || p.level < 0.3 || r > (this.wind >= 0 ? p.reach + 1 : p.reach - 0.8)) { this.wind = -1; return false; }
+    const nx = r > 0.01 ? dx / r : 0, ny = r > 0.01 ? dy / r : -1, with_ = input.hard * Math.max(0, -ny * input.x + nx * input.y);
+    this.wind = Math.min(1, Math.max(0, this.wind) + (dt / F.wind) * (1 + (F.quicker - 1) * with_));
+    const v = p.level * lerp(F.slow, F.fast, this.wind), out = clamp((RING - r) * F.hold, -4, 4), ease = 1 - Math.exp(-6 * dt);
+    this.vx += (-ny * v + nx * out - this.vx) * ease;
+    this.vy += (nx * v + ny * out - this.vy) * ease;
+    this.heading += angleTo(Math.atan2(this.vy, this.vx), this.heading) * (1 - Math.exp(-12 * dt));
+    return true;
+  }
+
+  /** Keep the duck in the pool, bouncing off its sides and rounded corners. */
+  private sides() {
+    const n = this.keepIn(this, SWIM.size, SWIM.bounce);
+    if (n > 1.5 && this.h < 1) {
+      this.bump = Math.max(this.bump, Math.min(1, n / 8));
+      this.happen("bump", this.x, this.y, Math.min(1, n / 16));
+      if (n > 6) { this.squeak = 1; this.heading = Math.atan2(this.vy, this.vx); }
+    }
+  }
+
+  /** Keep something round inside the pool. Returns how hard it hit a side (units/s). */
+  private keepIn(o: { x: number; y: number; vx: number; vy: number }, r: number, bounce: number) {
+    const B = BASIN, qx = Math.abs(o.x) - (B.x - B.corner), qy = Math.abs(o.y) - (B.y - B.corner);
+    const outside = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - B.corner + r;
+    if (outside <= 0) return 0;
+    let nx = qx > 0 ? qx : 0, ny = qy > 0 ? qy : 0;
+    if (!nx && !ny) { if (qx > qy) nx = 1; else ny = 1; }
+    const l = Math.hypot(nx, ny);
+    nx = (nx / l) * Math.sign(o.x || 1); ny = (ny / l) * Math.sign(o.y || 1);
+    o.x -= nx * outside; o.y -= ny * outside;
+    const into = o.vx * nx + o.vy * ny;
+    if (into <= 0) return 0;
+    o.vx -= (1 + bounce) * into * nx; o.vy -= (1 + bounce) * into * ny;
+    return into;
+  }
+
+  // --- The toys ---
+
+  private moveToys(dt: number) {
+    const { red, yellow } = this;
+    if (this.burping.length && (this.burpIn -= dt) <= 0) {
+      this.burpIn = FEED.every;
+      const k = this.burping.shift()!, way = this.random() * 2 * Math.PI, far = 5 + 6 * this.random();
+      Object.assign(k, { state: "flying", x: red.x, y: red.y, z: 0.2, vx: far * Math.cos(way), vy: far * Math.sin(way), vz: 12 + 6 * this.random() });
+    }
+    for (const k of this.toys) {
+      if (k.state === "inside") continue;
+      if (k.state === "swallowed") {
+        k.down += dt;
+        k.turn += 14 * dt;
+        k.x = red.x + (k.x - red.x) * Math.exp(-8 * dt); k.y = red.y + (k.y - red.y) * Math.exp(-8 * dt);
+        if (k.down > 0.5) k.state = "inside";
+        continue;
+      }
+      if (k.state === "flying") {
+        k.vz -= SWIM.gravity * dt;
+        k.z += k.vz * dt;
+        k.turn += 6 * dt;
+        if (k.z <= 0 && k.vz < 0) { k.z = 0; k.vz = 0; k.state = "afloat"; this.happen("splash", k.x, k.y, 0.35); }
+      } else {
+        const flow = this.suck(k.x, k.y), swirl = Math.hypot(flow.x, flow.y), home = Math.hypot(k.homeX - k.x, k.homeY - k.y);
+        // Left alone they wander home, so they never all end up in one corner
+        if (swirl < 0.3 && home > 1) { flow.x += (0.35 * (k.homeX - k.x)) / home; flow.y += (0.35 * (k.homeY - k.y)) / home; }
+        // The slingshot spits them out
+        const sx = k.x - yellow.x, sy = k.y - yellow.y, sr = Math.hypot(sx, sy) || 1;
+        if (yellow.level > 0 && sr < yellow.reach + 1) { flow.x += (4 * yellow.level * sx) / sr; flow.y += (4 * yellow.level * sy) / sr; }
+        const ease = 1 - Math.exp(-dt * (swirl > 0.3 ? 9 : 0.65));
+        k.vx += (flow.x - k.vx) * ease; k.vy += (flow.y - k.vy) * ease;
+        k.turn += (0.08 * Math.sin(k.homeX) + 0.18 * swirl) * dt;
+        this.shoveToy(k);
+        if (red.out > 0 && red.level > 0.5 && Math.hypot(k.x - red.x, k.y - red.y) < FEED.mouth) this.swallow(k);
+      }
+      k.x += k.vx * dt; k.y += k.vy * dt;
+      this.keepIn(k, k.r, 0.5);
+    }
+    // Toys jostle each other apart
+    for (let i = 0; i < this.toys.length; i++) for (let j = i + 1; j < this.toys.length; j++) {
+      const p = this.toys[i], q = this.toys[j];
+      if (p.state !== "afloat" || q.state !== "afloat") continue;
+      const dx = q.x - p.x, dy = q.y - p.y, r = Math.hypot(dx, dy) || 0.01, over = p.r + q.r - r;
+      if (over <= 0) continue;
+      const nx = dx / r, ny = dy / r, v = Math.min(0, (q.vx - p.vx) * nx + (q.vy - p.vy) * ny);
+      for (const [o, side] of [[p, -1], [q, 1]] as const) { o.x += side * nx * over * 0.5; o.y += side * ny * over * 0.5; o.vx -= side * nx * v * 0.8; o.vy -= side * ny * v * 0.8; }
+    }
+  }
+
+  private swallow(k: Toy) {
+    k.state = "swallowed";
+    k.down = 0;
+    this.fed++;
+    this.done.add("feed");
+    this.cheer = this.fed === 1 ? "Glug!" : `Glug! ${this.fed}`;
+    this.happen("glug", this.red.x, this.red.y);
+  }
+
+  /** The duck pushes a toy along in front of it. */
+  private shoveToy(k: Toy) {
+    if (this.gulped >= 0 || this.h > 0.8) return;
+    const dx = k.x - this.x, dy = k.y - this.y, r = Math.hypot(dx, dy) || 0.01, over = k.r + SWIM.size - r;
+    if (over <= 0) return;
+    const nx = dx / r, ny = dy / r, into = (this.vx - k.vx) * nx + (this.vy - k.vy) * ny;
+    k.x += nx * over; k.y += ny * over;
+    if (into <= 0) return;
+    k.vx += 1.4 * into * nx; k.vy += 1.4 * into * ny;
+    this.vx -= 0.12 * into * nx; this.vy -= 0.12 * into * ny;
+    if (into > 5) this.happen("knock", k.x, k.y, Math.min(1, into / 18));
+  }
+
+  // --- The bottles ---
+
+  private moveBottles(dt: number) {
+    const F = FLING;
+    const topple = (b: Bottle, vx: number, vy: number) => {
+      if (b.down || Math.hypot(vx, vy) < F.topple) return;
+      b.down = true;
+      b.way = Math.atan2(vy, vx);
+      this.down++;
+      if (this.since < 0) this.since = 0;
+      this.happen("knock", b.x, b.y, Math.min(1, Math.hypot(vx, vy) / 18));
+      if (this.down === this.bottles.length) { this.cheer = "STRIKE!"; this.squeak = 1; this.done.add("strike"); }
+    };
+    if (this.gulped < 0 && this.h < 1.2) for (const b of this.bottles) {
+      const dx = b.x - this.x, dy = b.y - this.y, r = Math.hypot(dx, dy) || 0.01, over = F.bottle + SWIM.size - r;
+      if (over <= 0) continue;
+      const nx = dx / r, ny = dy / r, into = (this.vx - b.vx) * nx + (this.vy - b.vy) * ny;
+      b.x += nx * over; b.y += ny * over;
+      if (into <= 0) continue;
+      const push = ((1 + F.springy) * into) / (1 + F.weight);
+      b.vx += push * nx; b.vy += push * ny;
+      this.vx -= F.weight * push * nx; this.vy -= F.weight * push * ny;
+      // (paddling into them only nudges them along)
+      if (into > 1.2 * SWIM.paddle) topple(b, b.vx, b.vy);
+    }
+    for (let i = 0; i < this.bottles.length; i++) for (let j = i + 1; j < this.bottles.length; j++) {
+      const p = this.bottles[i], q = this.bottles[j], dx = q.x - p.x, dy = q.y - p.y, r = Math.hypot(dx, dy) || 0.01, over = 2 * F.bottle - r;
+      if (over <= 0) continue;
+      const nx = dx / r, ny = dy / r, into = (p.vx - q.vx) * nx + (p.vy - q.vy) * ny, fell = p.down || q.down;
+      p.x -= nx * over * 0.5; p.y -= ny * over * 0.5; q.x += nx * over * 0.5; q.y += ny * over * 0.5;
+      if (into <= 0) continue;
+      const push = 0.5 * (1 + F.springy) * into;
+      p.vx -= push * nx; p.vy -= push * ny; q.vx += push * nx; q.vy += push * ny;
+      if (fell) { topple(p, p.vx, p.vy); topple(q, q.vx, q.vy); }
+    }
+    for (const b of this.bottles) {
+      // Standing ones are tethered to their spot; fallen ones slide away
+      if (!b.down) { b.vx += (b.homeX - b.x) * 5 * dt; b.vy += (b.homeY - b.y) * 5 * dt; }
+      const keep = Math.exp(-(b.down ? 0.9 : 2.5) * dt);
+      b.vx *= keep; b.vy *= keep;
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      b.tip += ((b.down ? Math.PI / 2 : 0) - b.tip) * (1 - Math.exp(-9 * dt));
+      this.keepIn(b, F.bottle, 0.6);
+    }
+    if (this.since < 0) return;
+    this.since += dt;
+    if (this.since < F.stand) return;
+    // Counted: they all stand up again
+    this.last.down = this.down;
+    this.goes.down++;
+    if (this.down >= F.need) this.unhook("yellow");
+    else this.cheer = `${this.down} down!`;
+    this.down = 0;
+    this.since = -1;
+    for (const b of this.bottles) Object.assign(b, { x: b.homeX, y: b.homeY, vx: 0, vy: 0, down: false });
+    this.shoveClear();
+  }
+
+  /** If the duck is among the bottles as they stand up, it's pushed out of the way. */
+  private shoveClear() {
+    const x = RACK.x + 1.3 * RACK.gap;
+    if (Math.hypot(this.x - x, this.y - RACK.y) < 3.4) { this.y = RACK.y - 4.2; this.vh = 5; this.h = Math.max(this.h, 0.01); }
+  }
+
+  goals() {
+    const list: [string, string, string?][] = [
+      ["feed", "Pull the red plug and feed it a toy"], ["burp", "Make the plughole burp"],
+      ["fling", "Pull the yellow plug and get flung"], ["strike", "Knock down all ten bottles"],
+      ["chains", "Free the giant plug", `${this.loose.size}/4`],
+    ];
+    return list.map(([name, label, count]) => ({ name, label, done: name === "chains" ? this.loose.size >= 4 : this.done.has(name), ...(count ? { count } : {}) }));
+  }
+
+  /** Put the duck somewhere, still (for tests). */
+  place(x: number, y: number, headingDeg = 0) {
+    Object.assign(this, { x, y, h: 0, vx: 0, vy: 0, vh: 0, free: 0, wind: -1, gulped: -1, heading: THREE.MathUtils.degToRad(headingDeg) });
+  }
+
+  /** Have `n` toys down the red plughole already, about to be burped (for tests). */
+  stuff(n: number) {
+    this.toys.slice(0, n).forEach((k) => { k.state = "inside"; });
+    this.fed = n;
+    this.red.out = 0;
+    this.hiccup = FEED.hiccup;
+  }
+
+  state() {
+    return {
+      x: this.x, y: this.y, h: this.h, vx: this.vx, vy: this.vy, speed: this.speed, heading: THREE.MathUtils.radToDeg(this.heading),
+      wind: this.wind, aimOff: this.aim.off, gulped: this.gulped, fed: this.fed, hiccup: this.hiccup, down: this.down, last: { ...this.last }, goes: { ...this.goes },
+      red: this.red.out, redLevel: this.red.level, yellow: this.yellow.out, yellowLevel: this.yellow.level,
+      toys: this.toys.map((k) => ({ x: k.x, y: k.y, r: k.r, state: k.state })), loose: [...this.loose], goalsDone: [...this.done], squeak: this.squeak, t: this.t,
+    };
+  }
+}
+export type PoolState = ReturnType<PoolLevel["state"]>;
