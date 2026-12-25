@@ -6,7 +6,7 @@ What the game does today, as built on `main`. The nightly docs sync keeps this p
 
 ## The game so far
 
-You're a rubber duck floating in a bathtub. There is no failure and no timer yet. You paddle, squeak, make and surf big waves, run the tap and pull the plug, which takes you down into the pipes (level 2). The pipe ride ends in the kitchen (level 3, a rough version so far), where you flood the room and surf out of the dog flap. The bathroom is laid out at real-world sizes (a 1.7 m x 0.75 m bath, 2.4 m ceiling), and the duck is a little under 15 cm long.
+You're a rubber duck floating in a bathtub. There is no failure and no timer yet. You paddle, squeak, make and surf big waves, run the tap and pull the plug, which takes you down into the pipes (level 2). The pipe ride ends in the kitchen (level 3, a rough version so far), where you flood the room and surf out of the dog flap into the garden (level 4, also a rough version), where a stream carries you down to a pond. The bathroom is laid out at real-world sizes (a 1.7 m x 0.75 m bath, 2.4 m ceiling), and the duck is a little under 15 cm long.
 
 ## Controls
 
@@ -65,7 +65,18 @@ Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squa
 - **The washing machine.** Bump or lean on it and it shakes, then gushes three sets of waves. It can flood a dry floor by itself, so a duck that hopped down without the water isn't stranded.
 - **The to-do note.** It lists the goals of the part you're in: the sink, the counter, the top shelf or the floor.
 - **Biscuit's bed.** Hop on and it's springy: hops from it go more than twice as high, enough to reach the second magnet.
-- **The dog flap.** Surf a wave (or the baking tray) into it and it bangs open: the duck flies out into the garden, and the finale card offers "Play again" (the kitchen) or another ride down the pipes. Paddling into it only rattles it.
+- **The dog flap.** Surf a wave (or the baking tray) into it and it bangs open: the duck flies out into the light, and the garden loads. Paddling into it only rattles it.
+
+## The garden (rough version)
+
+`?level=garden` is level 4, out of the kitchen's dog flap, and the end of the game for now. It is a rough, plain-shapes version. A stream carries the duck about 450 units down the garden to a pond, and ten lost ducklings are to be brought home to Mum duck on her nest.
+
+- **Riding the stream.** The water does the carrying; steer to pick a line, and up on the stick always means downstream. A ride with no paddling at all still gets to the pond, and takes a bit over two minutes.
+- **Hopping.** Squeaking is also a hop. It keeps the duck's speed, can be steered in the air, and is forgiving: it still works just after the water drops away or just before landing.
+- **The stretches.** A flowerbed with a log and a plank ramp, a narrow rockery with three small waterfalls, a wide stretch with a spinning sprinkler that shoves the duck and a leaky hose whose jets throw it up, a vegetable patch where an island splits the stream (a ramp on the left, stones on the right) and apples bob about, then a fast chute with two logs and a big drop into the pond.
+- **Ducklings.** Touch one and it falls in behind the duck, following its path and its hops. Some need a ramp or a jet to reach. Any missed on the stream wash down to the pond, so none is ever lost for good. A counter at the top shows "Ducklings n / 10".
+- **The pond.** Lily pads are bouncy, and a run of bounces goes higher and higher. A bounce, or a good hop right beside it, reaches the duckling on the tree stump. Two ducklings are shy and swim away, but squeaking calls them over. The falls send a wave across the pond every 6 s, to surf.
+- **The finale.** With ducklings in tow, swim up to the nest and they paddle over to Mum. When all ten are home a card offers another ride down the garden, or the whole game again from the bath. R starts the garden again any time.
 
 ## Views and test mode
 
@@ -77,6 +88,7 @@ Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squa
 | `?water=flat` | Flat water without the ripple simulation, for slow GPUs and long play tests |
 | `?level=pipes` | Level 2's ride: from the plughole through the long pipe and up the spiral to the kitchen |
 | `?level=kitchen` | The kitchen's rough version: the sink, the counter and the floor |
+| `?level=garden` | The garden's rough version: the stream and the pond |
 | `&seed=N` | With `?level=pipes`: the long pipe's twists and turns (fixed in test mode, new each visit otherwise) |
 | `&buttons=N` | With `?level=pipes`: how many lost buttons to catch before the pipe heads home (`0` goes straight home) |
 | `?foam=` | The soap foam's look: `mix` (default), `suds`, `puffs`, `bubbles`, `balls` (the old white balls) or `none` |

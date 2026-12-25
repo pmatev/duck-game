@@ -10,7 +10,7 @@ import { FollowCam } from "./camera";
 import { Duck } from "./duck";
 import { Float } from "./float";
 import { GamepadInput, TouchStick } from "./input";
-import { KitchenLevel, ROOM, type GoalName, type ToyKind } from "./kitchen";
+import { KITCHEN, KitchenLevel, ROOM, type GoalName, type ToyKind } from "./kitchen";
 import { FLOOR } from "./kitchenFloor";
 import { buildFloor } from "./kitchenFloorView";
 import { buildAppliances, buildFurniture } from "./kitchenFurnitureView";
@@ -58,7 +58,17 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   const tap = buildTap(scene, b);
 
   // Up from the pipe ride: the picture fades in from the ride's white light
-  const light = params.get("from") === "pipes" ? new Whiteout(scene, 1) : undefined;
+  const light = new Whiteout(scene, params.get("from") === "pipes" ? 1 : 0);
+  // Out of the dog flap: the picture fades out again, and the garden takes over (keeping the rest of the address: test mode, water...)
+  let leaving = false;
+  const goToGarden = () => {
+    const next = new URLSearchParams(location.search);
+    next.set("level", "garden");
+    next.set("from", "kitchen");
+    location.search = next.toString();
+  };
+  // Back from the garden, the browser may bring this page back just as it was left: start the kitchen again
+  addEventListener("pageshow", (e) => { if (e.persisted && leaving) location.reload(); });
 
   // The burst: a column of water shooting up through the plughole, and the ring where the duck splashes down
   const foamPaint = flatMaterial("bubble");
@@ -74,11 +84,11 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   const fl = new Float();
 
   const restart = () => { level.restart(); water.clear(); lake.clear(); fl.reset(); follow.snap(s.pos); focusZ = level.level; down = 0; ringFor = Infinity; };
-  const hud = new KitchenHud(level, restart);
-  addEventListener("keydown", (e) => { if (e.code === "KeyR" || (level.finished && e.code === "Enter")) restart(); else level.keyDown(e.code); });
+  const hud = new KitchenHud(level);
+  addEventListener("keydown", (e) => { if (e.code === "KeyR") restart(); else level.keyDown(e.code); });
   addEventListener("keyup", (e) => s.keyUp(e.code));
   const touch = new TouchStick(document.body, () => level.squeak());
-  const pad = new GamepadInput(() => (level.finished ? restart() : level.squeak()));
+  const pad = new GamepadInput(() => level.squeak());
   addEventListener("blur", () => { s.releaseAll(); touch.release(); });
   addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") level.squeak(); });
   const hint = document.getElementById("hint");
@@ -122,7 +132,9 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
     s.setStick(stick.x, stick.y);
     level.step(dt);
-    if (light?.show) light.show -= Math.min(dt, 0.05) / 0.6; // (the first frames can be slow: still fade, don't cut)
+    if (level.mode === "out") light.show = (level.modeFor - (KITCHEN.finaleAfter - 0.7)) / 0.6;
+    else if (light.show) light.show -= Math.min(dt, 0.05) / 0.6; // (the first frames can be slow: still fade, don't cut)
+    if (level.finished && !leaving && dt > 0) { leaving = true; goToGarden(); }
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
     const afloat = level.mode === "water", out = level.mode === "out", flying = level.mode === "air" || level.mode === "burst" || (out && level.z > FLOOR.gardenZ);
     const skimming = level.skimming, onLake = (afloat && level.onFloor) || skimming, sledging = level.mode === "tray";
@@ -345,39 +357,22 @@ function buildTap(scene: THREE.Scene, b: ToThree) {
   };
 }
 
-/** The to-do note, and the card at the end of the rough version. */
+/** The to-do note. */
 class KitchenHud {
   private readonly note = document.createElement("div");
-  private readonly card = document.createElement("div");
   private text = "";
 
-  constructor(private readonly level: KitchenLevel, again: () => void) {
-    const paper = { position: "fixed", background: "rgba(255,248,236,0.92)", color: "#6b5546", borderRadius: "10px", userSelect: "none" };
+  constructor(private readonly level: KitchenLevel) {
     this.note.id = "todo";
-    Object.assign(this.note.style, paper, { top: "12px", left: "12px", padding: "8px 12px", font: "600 13px/1.45 system-ui, sans-serif", whiteSpace: "pre", pointerEvents: "none" });
-    this.card.id = "finale";
-    Object.assign(this.card.style, paper, { left: "50%", top: "50%", transform: "translate(-50%, -50%)", padding: "18px 26px", font: "600 15px/1.6 system-ui, sans-serif", textAlign: "center", display: "none" });
-    const title = document.createElement("div"), body = document.createElement("div"), button = document.createElement("button");
-    title.textContent = "Out into the garden!";
-    title.style.font = "700 22px/1.4 system-ui, sans-serif";
-    body.textContent = "You flooded the whole kitchen.";
-    button.id = "play-again";
-    button.textContent = "Play again";
-    Object.assign(button.style, { marginTop: "12px", padding: "8px 22px", border: "none", borderRadius: "20px", background: "#F2C94C", color: "#5a4636", font: "700 16px system-ui, sans-serif", cursor: "pointer" });
-    // (pointerdown, so the click doesn't also squeak)
-    button.addEventListener("pointerdown", (e) => { e.stopPropagation(); again(); });
-    const ride = document.createElement("button");
-    ride.id = "ride-again";
-    ride.textContent = "Ride the pipes again";
-    Object.assign(ride.style, { display: "block", margin: "10px auto 0", border: "none", background: "none", color: "#6b5546", textDecoration: "underline", font: "600 14px system-ui, sans-serif", cursor: "pointer" });
-    ride.addEventListener("pointerdown", (e) => { e.stopPropagation(); location.search = "?level=pipes"; });
-    this.card.append(title, body, button, ride);
-    document.body.append(this.note, this.card);
+    Object.assign(this.note.style, {
+      position: "fixed", background: "rgba(255,248,236,0.92)", color: "#6b5546", borderRadius: "10px", userSelect: "none", top: "12px", left: "12px", padding: "8px 12px",
+      font: "600 13px/1.45 system-ui, sans-serif", whiteSpace: "pre", pointerEvents: "none",
+    });
+    document.body.append(this.note);
   }
 
   update() {
     const text = "Things to do\n" + goalLines(this.level.goals());
     if (text !== this.text) this.note.textContent = this.text = text;
-    this.card.style.display = this.level.finished ? "block" : "none";
   }
 }

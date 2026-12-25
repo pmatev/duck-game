@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open the URL Vite prints. Use the arrow keys or WASD to paddle and Space (or a tap) to squeak. Touch and gamepads work too; see [docs/gameplay.md](docs/gameplay.md) for all the controls. Add `?view=poses` to the URL to see the duck's model sheet, which should match `art/renders/duck_pose_sheet.png`, or `?level=pipes` to jump straight to level 2 and `?level=kitchen` for level 3, the kitchen. All the views are listed in [docs/gameplay.md](docs/gameplay.md#views-and-test-mode).
+Open the URL Vite prints. Use the arrow keys or WASD to paddle and Space (or a tap) to squeak. Touch and gamepads work too; see [docs/gameplay.md](docs/gameplay.md) for all the controls. Add `?view=poses` to the URL to see the duck's model sheet, which should match `art/renders/duck_pose_sheet.png`, or `?level=pipes` to jump straight to level 2, `?level=kitchen` for level 3, the kitchen, and `?level=garden` for level 4, the garden. All the views are listed in [docs/gameplay.md](docs/gameplay.md#views-and-test-mode).
 
 `npm run build` type-checks the code and writes a static site to `dist/`, ready for any static host.
 
@@ -57,13 +57,15 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/kitchenView.ts`, `src/kitchenFloorView.ts` | Drawing the kitchen, its floor and back door |
 | `src/kitchenFurnitureView.ts` | Drawing the kitchen's appliances and furniture |
 | `src/kitchenWater.ts`, `src/kitchenLake.ts`, `src/kitchenFalls.ts` | The kitchen's water: sink and counter, floor, and the waterfall between them |
+| `src/garden.ts`, `src/gardenCourse.ts` | The garden (rough version): rules for the stream ride, the ducklings and the pond, and where everything lies |
+| `src/gardenView.ts`, `src/gardenScene.ts`, `src/gardenWater.ts`, `src/gardenHud.ts` | Drawing the garden: ducks and camera, plants and things, water, and on-screen notes |
 | `src/pipesWater.ts` | The pipes' flowing water, as drawn |
 | `src/pipesFlow.ts` | The pipes water's flow maths and tuning: how it runs, banks round bends, surges and foams |
 | `src/pipesCamera.ts` | The pipe ride's camera: the drop down the plughole, then the chase behind the duck |
 | `src/pipesHud.ts` | The pipe ride's on-screen notes: the to-do list and the long pipe's button count |
 | `src/pipesButtons.ts` | The long pipe's lost buttons as drawn: their look, where each sits on the water and their slow wobble |
 | `src/pipesArt.ts` | Loads the modelled pipes art |
-| `src/whiteout.ts` | The light that fills the screen between the pipe ride and the kitchen |
+| `src/whiteout.ts` | The light that fills the screen between the pipe ride, the kitchen and the garden |
 | `src/floaters.ts` | What the tap and the whirlpool share: easing on and off, floating bits, a fixed-seed random |
 | `public/models/pipes.glb` | The pipes level's modelled art, exported from `art/scenes/pipes_art.py` (`npm run export:pipes`) |
 | `tests/play/` | Playwright play tests and the approved screenshots |
