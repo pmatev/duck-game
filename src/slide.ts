@@ -8,8 +8,9 @@
  * Plain code on a fixed step (no drawing), so tests can play it. Positions are Blender axes, in units of 10 cm.
  */
 import * as THREE from "three";
-import { SlideCourse, slideThings, type Frame, type Spot } from "./slideCourse";
-import { Brood } from "./slideDucklings";
+import { POOL, SlideCourse, slideThings, type Frame, type Spot } from "./slideCourse";
+import { Brood, PER } from "./slideDucklings";
+import { Whirl, WHIRL, type Rider } from "./slideWhirl";
 
 export const SLIDE = {
   /** The water's speed on the level, how much steepness adds or takes, and its limits (units/s). */
@@ -36,15 +37,15 @@ export const SLIDE = {
   reach: { bubble: 1.15, ring: 1.75, ball: 1.35, whoosh: 1.3, noodle: 0.75 },
   /** Dropped in by the wave from the garden: how high, and how fast along. */
   dropped: { h: 5, v: 12 },
-  /** Seconds after it comes to rest before the card shows. */
-  cardAfter: 2.5,
+  /** Seconds after it comes to rest before the card shows (it goes again when the plug pops out: see WHIRL). */
+  cardAfter: 1.2,
   points: { bubble: 10, ring: 100, flip: 50, skip: 25, ball: 20 },
 } as const;
 
 export interface Ball { spot: Spot; hit: number; from: THREE.Vector3; fly: THREE.Vector3 }
 export interface SlideState {
   s: number; speed: number; a: number; h: number; x: number; y: number; z: number; kind: string; afloat: boolean;
-  bubbles: number; rings: number; flips: number; skips: number; balls: number; score: number; time: number; t: number; finished: boolean; goalsDone: string[]; squeak: number;
+  bubbles: number; rings: number; flips: number; skips: number; balls: number; score: number; time: number; t: number; /** The plughole: seconds since it began to glug (-1: not yet), and where it is. */ whirl: { t: number; s: number; y: number }; finished: boolean; goalsDone: string[]; squeak: number;
 }
 
 const KEYS = { left: ["ArrowLeft", "KeyA"], right: ["ArrowRight", "KeyD"], up: ["ArrowUp", "KeyW"], down: ["ArrowDown", "KeyS"] };
@@ -58,6 +59,11 @@ export class SlideLevel {
   extra = 0;
   /** The ducklings from the garden, coming down behind. */
   readonly brood = new Brood(this.course.length);
+  /** The whirlpool that takes everyone on to the swimming pool. */
+  readonly whirl = new Whirl();
+  /** The way the duck is turned from straight along the slide (radians, + = left), and how far down the plughole it is (0..1): both only in the whirlpool. */
+  turn = 0; down = 0;
+  private riders: Rider[] = [];
   popped = new Set<number>();
   threaded = new Set<number>();
   balls: Ball[] = [];
@@ -93,6 +99,8 @@ export class SlideLevel {
     this.asked = Infinity;
     this.flipAsked = false;
     if (dropped) { this.h = SLIDE.dropped.h; this.v = SLIDE.dropped.v; }
+    this.whirl.reset();
+    this.turn = this.down = 0;
     this.opening = dropped ? "Wheee!" : "";
     this.brood.reset(this);
   }
@@ -105,7 +113,10 @@ export class SlideLevel {
   get kind() { return this.course.kindAt(this.s); }
   /** On the water (not hopping, flying or skipping). */
   get afloat() { return this.h <= 0 && this.kind !== "gap"; }
-  get finished() { return this.rest > SLIDE.cardAfter; }
+  /** Time for the score card: at rest on the pool, until the plug pops out. */
+  get carded() { return this.rest > SLIDE.cardAfter && this.whirl.since < 0; }
+  /** The duck has gone down the plughole, on its way to the swimming pool. */
+  get finished() { return this.whirl.finished; }
   get score() {
     const p = SLIDE.points;
     return this.popped.size * p.bubble + this.threaded.size * p.ring + this.flips * p.flip + this.skips * p.skip + this.balls.filter((b) => b.hit >= 0).length * p.ball;
@@ -149,11 +160,24 @@ export class SlideLevel {
     this.opening = "";
     // In small steps, so a slow screen plays the same game as a fast one
     this.brood.clearSplashes();
+    this.whirl.clear();
     for (let left = clamp(dt, 0, 0.1); left > 1e-6; left -= 1 / 60) {
       const part = Math.min(left, 1 / 60);
       this.move(part);
-      this.brood.step(part, this, (s) => this.course.kindAt(s));
+      if (this.whirl.on) this.swirl(part); else this.brood.step(part, this, (s) => this.course.kindAt(s));
     }
+    if (this.whirl.cheer) this.cheer = this.whirl.cheer;
+  }
+
+  /** Round the plughole and down, the ducklings first. */
+  private swirl(dt: number) {
+    const { list } = this.brood;
+    if (this.whirl.t === 0) this.riders = [...list, this].map((k) => ({ s: k.s, y: k.a * PER, h: 0, turn: k.turn, down: 0 }));
+    this.whirl.step(dt, this.riders);
+    this.riders.forEach((r, i) => {
+      const k = list[i] ?? this;
+      k.s = r.s; k.a = r.y / PER; k.h = r.h; k.turn = r.turn; k.down = r.down;
+    });
   }
 
   private move(dt: number) {
@@ -222,7 +246,14 @@ export class SlideLevel {
   /** Skipping over the pool like a flat stone, slower each time, then gliding to a stop. */
   private skim(dt: number, input: { x: number; y: number }) {
     const S = SLIDE, edge = this.course.end - 5;
-    if (this.rest >= 0) { this.rest += dt; this.v *= Math.exp(-1.5 * dt); this.s = Math.min(edge, this.s + this.v * dt); return; }
+    if (this.rest >= 0) {
+      this.rest += dt;
+      if (this.whirl.on) return;
+      this.v *= Math.exp(-1.5 * dt);
+      this.s = Math.min(edge, this.s + this.v * dt);
+      if (this.rest > WHIRL.after) { this.v = this.av = 0; this.whirl.start([...this.brood.list, this].map((k) => ({ s: k.s, y: k.a * PER })), this.course.end, POOL.half); }
+      return;
+    }
     this.time += dt;
     const was = this.s;
     this.s = Math.min(edge, this.s + this.v * dt);
@@ -297,14 +328,14 @@ export class SlideLevel {
   }
 
   /** Put the duck somewhere on the slide, at the water's speed (for tests). */
-  place(s: number, a = 0) { this.s = s; this.a = a; this.av = this.h = this.vh = this.extra = 0; this.v = this.flowAt(s); this.rest = this.flipping = -1; this.brood.reset(this); }
+  place(s: number, a = 0) { this.s = s; this.a = a; this.av = this.h = this.vh = this.extra = 0; this.v = this.flowAt(s); this.rest = this.flipping = -1; this.whirl.reset(); this.turn = this.down = 0; this.brood.reset(this); }
 
   state(): SlideState {
     const p = this.course.place(this);
     return {
       s: this.s, speed: this.v, a: this.a, h: this.h, x: p.x, y: p.y, z: p.z, kind: this.kind, afloat: this.afloat,
       bubbles: this.popped.size, rings: this.threaded.size, flips: this.flips, skips: this.skips, balls: this.balls.filter((b) => b.hit >= 0).length,
-      score: this.score, time: this.time, t: this.t, finished: this.finished, goalsDone: [...this.done], squeak: this.squeak,
+      score: this.score, time: this.time, t: this.t, whirl: { t: this.whirl.t, s: this.whirl.s, y: this.whirl.y }, finished: this.finished, goalsDone: [...this.done], squeak: this.squeak,
     };
   }
 }
