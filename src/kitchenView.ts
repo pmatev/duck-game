@@ -1,7 +1,8 @@
 /**
  * Drawing the kitchen, rough version (?level=kitchen): plain shapes for the sink, the counter and what's on them,
  * the duck, the camera, the to-do note and the controls. The rules live in src/kitchen.ts, the water is drawn in
- * src/kitchenWater.ts and src/kitchenLake.ts, and the floor and the back door in src/kitchenFloorView.ts.
+ * src/kitchenWater.ts and src/kitchenLake.ts, and the floor and the back door in src/kitchenFloorView.ts;
+ * its furniture in src/kitchenFurnitureView.ts, and the scales, bubbles, shelf and tray in src/kitchenToysView.ts.
  */
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -12,7 +13,10 @@ import { GamepadInput, TouchStick } from "./input";
 import { KITCHEN, KitchenLevel, ROOM, type GoalName, type ToyKind } from "./kitchen";
 import { FLOOR } from "./kitchenFloor";
 import { buildFloor } from "./kitchenFloorView";
+import { buildAppliances, buildFurniture } from "./kitchenFurnitureView";
 import { LakeWater } from "./kitchenLake";
+import { buildToys, makeTray } from "./kitchenToysView";
+import { SHELF } from "./kitchenToys";
 import { KitchenWater } from "./kitchenWater";
 import { goalLines } from "./pipesHud";
 import { celMaterial, flatMaterial, makeSun, sunDirection, type PaletteKey } from "./style";
@@ -29,6 +33,8 @@ const CAMERA = {
   floorMinX: 29.8,
   /** Falling, it lets the duck drop this far below the middle before following. */
   fallLag: 1.2,
+  /** Flung up, it lets the duck get this far above the middle, or for a moment this far. */
+  riseLag: 1.4, mostRise: 2.2,
   /** The finale: from the garden, looking back at the flap, this long (s) after the duck goes through. */
   garden: [71, -11.5, 4.6] as const, gardenAfter: 0.12,
 };
@@ -46,7 +52,7 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   const s = level.sim;
   const sun = makeSun(26, b(...LIT.counter), 60);
   scene.add(sun, sun.target);
-  const { magnets, toys, wet, floor } = buildRoom(scene, b, level);
+  const { magnets, toys, wet, floor, extras } = buildRoom(scene, b, level);
   const waterOptions = { ripples: params.get("water") !== "flat", sync: params.has("test") };
   const water = new KitchenWater(level, scene, renderer, b, waterOptions), lake = new LakeWater(level, scene, renderer, b, waterOptions);
   const tap = buildTap(scene, b);
@@ -107,8 +113,9 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
     follow.update(dt, s.pos, s.vel, s.surfing ? 1.6 : 1);
     // Up and down with the water and the counter, but not with every hop
     const flying = level.mode === "air" || level.mode === "burst";
-    const goal = flying ? Math.min(focusZ, level.z + CAMERA.fallLag) : level.z;
+    const goal = flying ? THREE.MathUtils.clamp(focusZ, level.z - CAMERA.riseLag, level.z + CAMERA.fallLag) : level.z;
     focusZ += (goal - focusZ) * (1 - Math.exp(-dt / CAMERA.zEase));
+    if (flying) focusZ = Math.max(focusZ, level.z - CAMERA.mostRise);
     down += ((level.onFloor ? 1 : 0) - down) * (1 - Math.exp(-dt / CAMERA.swing));
     floorOffset.x = -THREE.MathUtils.clamp(follow.focus.x - CAMERA.floorMinX, 1, -CAMERA.floor[0]) * zoom;
     offset.lerpVectors(above, floorOffset, down);
@@ -130,14 +137,14 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
     if (level.finished && !leaving && dt > 0) { leaving = true; goToGarden(); }
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
     const afloat = level.mode === "water", out = level.mode === "out", flying = level.mode === "air" || level.mode === "burst" || (out && level.z > FLOOR.gardenZ);
-    const onLake = afloat && level.onFloor;
+    const skimming = level.skimming, onLake = (afloat && level.onFloor) || skimming, sledging = level.mode === "tray";
     riding += ((s.surfing ? 1 : 0) - riding) * (1 - Math.exp(-dt / 0.2));
     const through = s.vel.clone().sub(s.flow), speed = through.length();
     fl.ride(afloat ? level.waves.hull(s.pos.x, s.pos.y, heading) : { height: 0, slopeX: 0, slopeY: 0 }, heading, (onLake ? lake : water).underHull);
     fl.update(dt, afloat ? through : new THREE.Vector2(), heading, bump, squeak, s.isStill);
-    const input = afloat ? {
+    const input = afloat || skimming ? {
       pos: s.pos, vel: through, heading, heaveVel: fl.heaveVel, bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6,
-      runUp: Math.max(s.runUp, riding),
+      runUp: skimming ? 1 : Math.max(s.runUp, riding),
     } : null;
     water.update(dt, input && !onLake ? { ...input, tap: { x: ROOM.tap.x, y: ROOM.tap.y, level: level.tapLevel, t } } : null);
     lake.update(dt, onLake ? input : null);
@@ -152,13 +159,13 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
       turn: THREE.MathUtils.radToDeg(heading),
       squash: 1 - 0.18 * sq * (flying ? -0.6 : 1) + 0.03 * alive * Math.sin(t * 2.1) - 0.2 * wobble, // stretches as it hops
       beak_open: 26 * sq + (flying ? 14 : 0),
-      eyes: flying && (level.vz > 5 || level.vz < -5 || out) ? "wide" : s.surfing || sq > 0.3 ? "happy" : "open",
+      eyes: flying && (level.vz > 5 || level.vz < -5 || out) ? "wide" : s.surfing || sledging || sq > 0.3 ? "happy" : "open",
       head_pitch: -10 * sq + Math.sin(t * 1.3) * 3 * alive,
       tail_lift: 12 * sq + paddle * 10 * Math.sin(t * 14) + (s.surfing ? 15 : 0),
       lean: afloat ? Math.min(5, speed * 2.5) + 4 * s.runUp + 6 * riding + fl.pitch + fl.wavePitch : 0,
-      wing_flap: flying ? 45 + 20 * Math.sin(t * 25) : s.surfing ? 25 + 10 * Math.sin(t * 12) : 22 * sq,
+      wing_flap: sledging && level.modeFor > 0.5 ? 40 + 15 * Math.sin(t * 16) : flying ? 45 + 20 * Math.sin(t * 25) : s.surfing ? 25 + 10 * Math.sin(t * 12) : 22 * sq,
     });
-    duck.object.position.copy(b(s.pos.x, s.pos.y, ROOM.counterZ + level.z + (afloat ? fl.height - SINK : 0)));
+    duck.object.position.copy(b(s.pos.x, s.pos.y, ROOM.counterZ + level.z + (afloat ? fl.height - SINK : sledging ? (skimming ? 0.36 : 0.12) : 0)));
     const roll = afloat ? -THREE.MathUtils.clamp(turnRate * speed * 0.05, -0.18, 0.18) + Math.sin(t * 1.7) * 0.04 * alive + THREE.MathUtils.degToRad(fl.waveRoll) : 0;
     duck.object.quaternion.premultiply(rollQ.setFromAxisAngle(b(Math.cos(heading), Math.sin(heading), 0), roll));
 
@@ -167,12 +174,20 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
       const { x, y } = toy.pos, mesh = toys[i], held = toy.kind === "sponge" && level.plugged, round = toy.kind === "lemon" || toy.kind === "orange" || toy.kind === "ball";
       const w = level.waterAt(x, y);
       const z = held ? level.level - 0.35 : w !== null && toy.z - w < 0.05 ? w + level.wavesAt(x).heightAt(x, y) : toy.z + (round ? toy.r - 0.12 : 0.3); // (sat on the ground, not in it)
-      mesh.position.copy(b(x, y, ROOM.counterZ + z));
+      mesh.visible = !toy.away;
+      if (toy.kind === "tray" && toy.held) {
+        // Sat on the shelf, or under the duck
+        mesh.position.copy(b(x, y, ROOM.counterZ + toy.z + (skimming ? 0.3 : 0.06)));
+        mesh.rotation.y = sledging ? heading : 0;
+        return;
+      }
+      mesh.position.copy(b(x, y, ROOM.counterZ + (toy.kind === "tray" ? z - (w === null ? 0.24 : -0.2) : z)));
       if (round) mesh.rotation.z -= toy.vel.x * dt * 0.8;
       else mesh.rotation.y += dt * (0.12 + 0.3 * toy.vel.y);
     });
     for (const [goal, m] of magnets) { m.visible = !level.done.has(goal); m.rotation.y += dt * 1.5; }
     wet.update();
+    extras.update(dt);
     tap.update(level, t);
 
     // The burst
@@ -242,16 +257,9 @@ function buildRoom(scene: THREE.Scene, b: ToThree, level: KitchenLevel) {
     box([x + 0.2, y0 - 0.42, 1.2], [x + 4.6, y0 - 0.28, top - t - 0.4], F("cabinet"), 0);
     box([x + 2, y0 - 0.6, top - 1.9], [x + 2.8, y0 - 0.4, top - 1.7], C("frame"), 0.08);
   }
-  // Jars, with lids
-  const jarColours = ["jamJar", "flourJar", "teaJar"] as const;
-  ROOM.jars.forEach((j, i) => {
-    const h = [2.4, 3.2, 2.2][i];
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(j.r, j.r, h, 40), C(jarColours[i]));
-    body.position.copy(b(j.x, j.y, top + h / 2));
-    const lid = new THREE.Mesh(new THREE.CylinderGeometry(j.r * 1.04, j.r * 1.04, 0.4, 40), C("frame"));
-    lid.position.copy(b(j.x, j.y, top + h + 0.2));
-    for (const m of [body, lid]) { m.castShadow = true; scene.add(m); }
-  });
+  const extras = buildToys({ scene, b, C, F, box }, level);
+  buildAppliances({ scene, b, C, F, box });
+  buildFurniture({ scene, b, C, F, box });
   const br = ROOM.board;
   box([br.minX, br.minY, top], [br.maxX, br.maxY, top + br.top], F("boardWood"), 0.15);
 
@@ -273,11 +281,12 @@ function buildRoom(scene: THREE.Scene, b: ToThree, level: KitchenLevel) {
   const magnets: [GoalName, THREE.Mesh][] = [
     ["magnet", makeMagnet("Q", "#E8796B", b(ROOM.magnet.x, ROOM.magnet.y, top + br.top + 0.6))],
     ["bounce", makeMagnet("U", "#5E8CCB", b(m2.x, m2.y, FLOOR.bed.top + m2.above))],
+    ["shelf", makeMagnet("A", "#6FA86B", b(SHELF.magnet.x, SHELF.magnet.y, top + SHELF.top + 0.7))],
   ];
   for (const [, m] of magnets) scene.add(m);
 
   const toys = level.toys.map((toy) => { const m = makeToy(toy.kind, toy.r, C); scene.add(m); return m; });
-  return { magnets, toys, wet, floor };
+  return { magnets, toys, wet, floor, extras };
 }
 
 /** A fridge magnet: a letter on a square. */
@@ -297,6 +306,7 @@ function makeMagnet(letter: string, colour: string, at: THREE.Vector3) {
 
 /** A floating thing, its origin at the waterline. */
 function makeToy(kind: ToyKind, r: number, C: (k: PaletteKey) => THREE.Material): THREE.Object3D {
+  if (kind === "tray") return makeTray(C);
   const g = new THREE.Group();
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material, y = 0) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.castShadow = true; g.add(m); return m; };
   if (kind === "sponge") {

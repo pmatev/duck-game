@@ -4,8 +4,8 @@
  */
 import * as THREE from "three";
 import type { KitchenLevel } from "./kitchen";
-import { FLOOR, FLOOR_BOUNDS, LEGS } from "./kitchenFloor";
-import { CELL, noise, rippleLayer, sheetUniforms, SwellTextures, waterVertex, type WaterOptions } from "./kitchenWater";
+import { FLOOR, FLOOR_BOUNDS, FLOOR_BOXES, FLOOR_POSTS } from "./kitchenFloor";
+import { boxUniform, CELL, noise, rippleLayer, sheetUniforms, SwellTextures, waterVertex, type WaterOptions } from "./kitchenWater";
 import { HULL_CALM, WATER, type RippleLayer, type WaterInput } from "./ripples";
 
 const B = FLOOR_BOUNDS, LENGTH = B.maxX - B.minX, WIDTH = B.maxY - B.minY;
@@ -17,8 +17,8 @@ const fragment = /* glsl */ `
   uniform float uAmbient, uSun, uTime, uReach, uPour, uGush;
   uniform vec2 uSunDir, uTexel, uSwellTexel, uFrom;
   uniform sampler2D uSwell, uHeight;
-  uniform vec4 uBox, uSwellBox, uBed;
-  uniform vec3 uLegs[${LEGS.length}];
+  uniform vec4 uBox, uSwellBox, uBoxes[${FLOOR_BOXES.length}];
+  uniform vec3 uPosts[${FLOOR_POSTS.length}];
   uniform vec3 uFall;   // where the falls land: x, y, half their width
   uniform vec2 uWasher; // where the washing machine gushes
   #include <common>
@@ -33,9 +33,12 @@ const fragment = /* glsl */ `
     vec2 p = vP;
     float ragged = uReach - length(p - uFrom) + 0.9 * noise(p * 1.1 + uTime * 0.4) - 0.5;
     if (ragged < 0.0) discard;
-    vec2 q = abs(p - uBed.xy) - uBed.zw;
-    float bed = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
-    if (bed < -0.2) discard;
+    float box = 1e3; // how far from the nearest square thing
+    for (int i = 0; i < ${FLOOR_BOXES.length}; i++) {
+      vec2 q = abs(p - uBoxes[i].xy) - uBoxes[i].zw;
+      box = min(box, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0));
+    }
+    if (box < -0.2) discard;
 
     vec2 suv = (p - uSwellBox.xy) / uSwellBox.zw, sd = uSwellTexel / uSwellBox.zw, uv = (p - uBox.xy) / uBox.zw;
     float swell = texture2D(uSwell, suv).r;
@@ -64,8 +67,8 @@ const fragment = /* glsl */ `
     foam = max(foam, smoothstep(0.32, 0.38, ripple.b * (0.55 + 0.9 * noise(p * 9.0))));
     foam = max(foam, 1.0 - smoothstep(0.35, 0.6, ragged + 0.5 * (n - 0.5)));
     float side = min(min(p.y - uBox.y, uBox.y + uBox.w - p.y), min(p.x - uBox.x, uBox.x + uBox.z - p.x));
-    for (int i = 0; i < ${LEGS.length}; i++) side = min(side, length(p - uLegs[i].xy) - uLegs[i].z);
-    side = min(side, bed);
+    for (int i = 0; i < ${FLOOR_POSTS.length}; i++) side = min(side, length(p - uPosts[i].xy) - uPosts[i].z);
+    side = min(side, box);
     foam = max(foam, 1.0 - smoothstep(0.05, 0.07, side - 0.09 * n));
     vec2 f = vec2(p.x - uFall.x, max(0.0, abs(p.y - uFall.y) - uFall.z));
     float churn = noise(p * 2.6 + vec2(-uTime * 2.2, uTime)) * 0.9 + noise(p * 6.0 - uTime * 3.0) * 0.4;
@@ -86,7 +89,7 @@ export class LakeWater {
   private readonly swells = new SwellTextures();
 
   constructor(private readonly level: KitchenLevel, scene: THREE.Scene, renderer: THREE.WebGLRenderer, private readonly b: (x: number, y: number, z: number) => THREE.Vector3, opts: WaterOptions) {
-    const res = { x: Math.ceil(LENGTH / FLOOR_CELL), y: Math.ceil(WIDTH / FLOOR_CELL) }, bed = FLOOR.bed;
+    const res = { x: Math.ceil(LENGTH / FLOOR_CELL), y: Math.ceil(WIDTH / FLOOR_CELL) };
     this.layer = rippleLayer(renderer, B, res, opts);
     this.uniforms = {
       ...sheetUniforms(B, res),
@@ -94,8 +97,8 @@ export class LakeWater {
       uReach: { value: 0 },
       uPour: { value: 0 },
       uGush: { value: 0 },
-      uBed: { value: new THREE.Vector4((bed.minX + bed.maxX) / 2, (bed.minY + bed.maxY) / 2, (bed.maxX - bed.minX) / 2, (bed.maxY - bed.minY) / 2) },
-      uLegs: { value: LEGS.map((l) => new THREE.Vector3(l.x, l.y, l.r)) },
+      uBoxes: { value: FLOOR_BOXES.map(boxUniform) },
+      uPosts: { value: FLOOR_POSTS.map((o) => new THREE.Vector3(o.x, o.y, o.r)) },
       uFall: { value: new THREE.Vector3(FLOOR.fall.x + 0.6, FLOOR.fall.y, FLOOR.fall.halfWidth) },
       uWasher: { value: new THREE.Vector2(FLOOR.washer.x, FLOOR.maxY - 1.8) },
     };

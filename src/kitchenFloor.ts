@@ -1,6 +1,6 @@
 /**
  * The kitchen's floor: the dip by the back door that the counter's flood falls into. It fills to a wide, shallow
- * lake with stool legs to weave through, a washing machine that gushes waves, Biscuit's springy bed, and the dog
+ * lake with furniture to weave through, a washing machine that gushes waves, Biscuit's springy bed, and the dog
  * flap: ride a wave into it and it bangs open.
  *
  * Plain logic, stepped by the level (src/kitchen.ts), which owns the duck. Positions are Blender xy; heights are
@@ -17,12 +17,20 @@ export const FLOOR = {
   z: -9,
   /** Where the counter's river comes down. */
   fall: { x: 31.2, y: 0, halfWidth: 3.5 },
-  /** Bar stools: each seat's middle, and its four legs this far from it each way. */
-  stools: [{ x: 38.5, y: -5.5 }, { x: 44, y: -0.8 }, { x: 50, y: -5 }],
+  /** Bar stool: its seat's middle, and its four legs this far from it each way. */
+  stools: [{ x: 38.5, y: -5.5 }],
   stoolLeg: 1.25,
   legR: 0.17,
   seatR: 1.75,
   seatZ: 5.2,
+  /** A pedal bin, against the wall so it can't hide the duck, and the mop's bucket. */
+  bin: { x: 53.4, y: 2.3, r: 1.1, top: 3.4 },
+  bucket: { x: 53.6, y: -9.6, r: 1, top: 1.9 },
+  /** A child's step stool: a low tread and a high one. */
+  steps: [{ minX: 48.4, maxX: 49.8, minY: -7.8, maxY: -5.2, top: 0.7 }, { minX: 49.8, maxX: 51.2, minY: -7.8, maxY: -5.2, top: 1.4 }],
+  /** Built in along the back wall, flush with the washing machine. */
+  cooker: { minX: 40.1, maxX: 45.1 },
+  fridge: { minX: 46.2, maxX: 51.2 },
   /** Biscuit's bed: an island, `top` above the floor. */
   bed: { minX: 42.5, maxX: 47, minY: -11.4, maxY: -8, top: 0.9 },
   /** The second magnet hangs over the bed, too high for a plain hop. */
@@ -68,8 +76,11 @@ export const LAKE = {
 
 export const FLOOR_BOUNDS: Bounds = { minX: FLOOR.minX, maxX: FLOOR.maxX, minY: FLOOR.minY, maxY: FLOOR.maxY };
 
-/** Every stool leg, as a post. */
-export const LEGS = FLOOR.stools.flatMap((s) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => ({ x: s.x + i * FLOOR.stoolLeg, y: s.y + j * FLOOR.stoolLeg, r: FLOOR.legR })));
+/** Every round thing standing on the floor: the stool's legs, the bin and the bucket. */
+export const FLOOR_POSTS = [...FLOOR.stools.flatMap((s) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => ({ x: s.x + i * FLOOR.stoolLeg, y: s.y + j * FLOOR.stoolLeg, r: FLOOR.legR, top: FLOOR.seatZ }))), FLOOR.bin, FLOOR.bucket];
+/** The square ones, which water breaks against: the bed and the whole step stool. */
+export const FLOOR_BOXES = [FLOOR.bed, { ...FLOOR.steps[0], maxX: FLOOR.steps[1].maxX }];
+const boxAt = (x: number, y: number) => [FLOOR.bed, ...FLOOR.steps].find((o) => x > o.minX && x < o.maxX && y > o.minY && y < o.maxY);
 
 export class KitchenFloor {
   readonly waves = new Waves(FLOOR_BOUNDS, LAKE.waveCell);
@@ -105,11 +116,15 @@ export class KitchenFloor {
     return x > b.minX && x < b.maxX && y > b.minY && y < b.maxY;
   }
 
-  groundAt(x: number, y: number) { return FLOOR.z + (this.onBed(x, y) ? FLOOR.bed.top : 0); }
+  /** The ground at (x, y): for something at height `z`, the lid of the bin or the bucket if it's above it. */
+  groundAt(x: number, y: number, z = -Infinity) {
+    for (const o of [FLOOR.bin, FLOOR.bucket]) if (z >= FLOOR.z + o.top - 0.1 && Math.hypot(x - o.x, y - o.y) < o.r) return FLOOR.z + o.top;
+    return FLOOR.z + (boxAt(x, y)?.top ?? 0);
+  }
 
   /** The still water's height at (x, y), or null where it hasn't got to. */
   waterAt(x: number, y: number): number | null {
-    return this.depth > 0 && !this.onBed(x, y) && Math.hypot(x - this.from.x, y - this.from.y) < this.reach ? this.level : null;
+    return this.depth > 0 && !boxAt(x, y) && Math.hypot(x - this.from.x, y - this.from.y) < this.reach ? this.level : null;
   }
 
   step(dt: number, pouring: boolean) {
