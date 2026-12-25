@@ -11,7 +11,7 @@ export function keysTo(dx: number, dy: number): string[] {
 export function feedKeys(s: PoolState, hole: { x: number; y: number }): string[] {
   const far = (o: { x: number; y: number }) => Math.hypot(o.x - hole.x, o.y - hole.y);
   if (s.red <= 0) return keysTo(hole.x - s.x, hole.y - s.y);
-  const toy = s.toys.filter((k) => k.state === "afloat" && far(k) > 6.5).sort((p, q) => Math.hypot(p.x - s.x, p.y - s.y) + far(p) - Math.hypot(q.x - s.x, q.y - s.y) - far(q))[0];
+  const toy = s.toys.filter((k) => k.state === "afloat" && far(k) > 8).sort((p, q) => Math.hypot(p.x - s.x, p.y - s.y) + far(p) - Math.hypot(q.x - s.x, q.y - s.y) - far(q))[0];
   if (!toy) return far(s) < 8 ? keysTo(s.x - hole.x, s.y - hole.y) : [];
   const out = far(toy), nx = (toy.x - hole.x) / out, ny = (toy.y - hole.y) / out, dx = s.x - toy.x, dy = s.y - toy.y;
   const behind = dx * nx + dy * ny, side = dx * -ny + dy * nx;

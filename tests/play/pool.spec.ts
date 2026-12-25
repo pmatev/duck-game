@@ -25,7 +25,7 @@ test.use({ query: "level=pool" });
 
 test("pool: out of the slide with a splash, then paddle to the red plug and feed it", async ({ game }) => {
   await game.seconds(2);
-  expect((await state(game)).h).toBe(0);
+  expect((await state(game)).air).toBe(false);
   await expect(game.page.locator("#score")).toHaveText("Swim to the red or yellow plug");
   const s = await feed(game, 45, (s) => s.fed > 0);
   expect(s.fed).toBeGreaterThan(0);
@@ -86,8 +86,9 @@ test.describe("pool showcase", () => {
 
   test("splash in and feed the plughole", async ({ game }) => {
     test.skip(!game.recording, "only for the clips");
-    await game.seconds(1.5);
-    await feed(game, 18.5, () => false, true);
+    await game.seconds(1.4);
+    await place(game, RED.x + 3, RED.y - 1, 160);
+    await feed(game, 18.6, () => false, true);
   });
 
   test("hiccups and the big burp", async ({ game }) => {

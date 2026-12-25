@@ -78,7 +78,7 @@ export const RING = 4;
 
 function plugs(): Plug[] {
   const plug = (name: PlugName, x: number, y: number, reach = 0, wide = 1, deep = 0, spin = 0): Plug => ({ name, x, y, reach, wide, deep, spin, level: 0, out: 0 });
-  return [plug("red", -17, 5.5, 9.5, 1.7, 2.6, 5), plug("yellow", 8, 9, 7, 2.8, 2.6, 5.2), plug("green", -18, -10), plug("blue", 18, -10), plug("giant", 0, -5.5)];
+  return [plug("red", -17, 5.5, 11, 1.7, 2.6, 5), plug("yellow", 8, 9, 7, 2.8, 2.6, 5.2), plug("green", -18, -10), plug("blue", 18, -10), plug("giant", 0, -5.5)];
 }
 
 export type ToyKind = "ball" | "float" | "flipflop" | "ring";
@@ -92,8 +92,8 @@ export interface Toy {
 export interface Bottle { homeX: number; homeY: number; x: number; y: number; vx: number; vy: number; down: boolean; /** Radians it has toppled, and which way. */ tip: number; way: number; }
 
 const TOYS: [ToyKind, number, number][] = [
-  ["ball", -8, 9.5], ["ring", -6, 1], ["flipflop", -10, 13], ["float", -26, -2], ["ball", -11, -8], ["flipflop", -23, -5.5],
-  ["ring", -25, 14], ["float", -7, -13], ["ball", -26, -13], ["flipflop", -11.5, -2.5], ["ring", -13, -14.5], ["float", -15, 15.5],
+  ["ball", -5.5, 10], ["ring", -6, 1], ["flipflop", -8.5, 14.5], ["float", -26, -2], ["ball", -11, -8], ["flipflop", -23, -5.5],
+  ["ring", -25, 14], ["float", -7, -13], ["ball", -26, -13], ["flipflop", -10, -4.5], ["ring", -13, -14.5], ["float", -13, 17.3],
 ];
 const SIZES: Record<ToyKind, number> = { ball: 1, float: 0.95, flipflop: 0.65, ring: 1.05 };
 
@@ -122,6 +122,8 @@ export class PoolLevel {
   bottles: Bottle[] = [];
   x = 0; y = 0; h = 0; vx = 0; vy = 0; vh = 0;
   heading = -Math.PI / 2;
+  /** Off the water; `h` is then its height over the calm surface (which can be below it, in a funnel), and 0 otherwise. */
+  air = true;
   squeak = 0; bump = 0; paddling = 0;
   t = 0;
   /** 0..1, how wound up the slingshot is; -1 when the duck isn't on its ring. */
@@ -147,6 +149,7 @@ export class PoolLevel {
   private burping: Toy[] = [];
   private burpIn = 0;
   private stuckFor = 0;
+  private pressed = false;
   private readonly keys = new Set<string>();
   private readonly stick = new THREE.Vector2();
   private random = seededRandom(11);
@@ -159,7 +162,7 @@ export class PoolLevel {
     this.random = seededRandom(11);
     this.toys = TOYS.map(([kind, x, y], i) => ({ kind, r: SIZES[kind], x, y, z: 0, vx: 0, vy: 0, vz: 0, turn: i * 1.3, homeX: x, homeY: y, state: "afloat", down: 0 }));
     this.bottles = rack();
-    this.x = SPOUT.x; this.y = SPOUT.y; this.h = SPOUT.z;
+    this.x = SPOUT.x; this.y = SPOUT.y; this.h = SPOUT.z; this.air = true; this.pressed = false;
     this.vx = 0; this.vy = -9; this.vh = 3;
     this.heading = -Math.PI / 2;
     this.squeak = this.bump = this.free = this.fed = this.down = this.burpIn = this.stuckFor = 0;
@@ -177,16 +180,27 @@ export class PoolLevel {
   setStick(x: number, y: number) { this.stick.set(x, y); }
 
   get speed() { return Math.hypot(this.vx, this.vy); }
-  get afloat() { return this.h <= 0 && this.gulped < 0; }
+  get afloat() { return !this.air && this.gulped < 0; }
   /** Going faster than it can paddle: it skims over the water. */
   get skimming() { return this.speed > 1.25 * SWIM.paddle; }
 
   /** Space, a tap or the pad's button: let go of the slingshot, or squeak and hop. */
-  press() {
+  press() { this.pressed = true; }
+
+  /** (handled in the step, so that what it sets off is there for the view to see) */
+  private act() {
+    this.pressed = false;
     if (this.gulped >= 0) return;
     this.squeak = 1;
     if (this.wind >= 0) this.letGo();
-    else if (this.afloat) { this.vh = SWIM.hop; this.h = 0.01; }
+    else if (this.afloat) this.jump(SWIM.hop);
+  }
+
+  /** Up off the water, from wherever its surface is just here. */
+  private jump(speed: number) {
+    if (!this.air) this.h = this.waterAt(this.x, this.y);
+    this.air = true;
+    this.vh = speed;
   }
 
   private input() {
@@ -256,6 +270,7 @@ export class PoolLevel {
     this.squeak = Math.max(0, this.squeak - 2.5 * dt);
     this.bump = Math.max(0, this.bump - 3 * dt);
     this.free = Math.max(0, this.free - dt);
+    if (this.pressed) this.act();
     this.turnPlugs(dt);
     if (this.gulped >= 0) this.stuck(dt); else this.swim(dt);
     this.moveToys(dt);
@@ -328,7 +343,6 @@ export class PoolLevel {
 
   private burp() {
     const { red } = this;
-    this.hiccup = -1;
     this.burping = this.toys.filter((k) => k.state === "inside");
     this.burpIn = 0;
     this.cheer = "BUUURP!";
@@ -338,11 +352,11 @@ export class PoolLevel {
     this.done.add("burp");
     if (this.gulped < 0 && Math.hypot(this.x - red.x, this.y - red.y) < FEED.blast) {
       // Up goes the duck, on top of it all
-      this.vh = lerp(9, FEED.up, Math.min(1, this.fed / 8));
-      this.h = Math.max(this.h, 0.01);
+      this.jump(lerp(9, FEED.up, Math.min(1, this.fed / 8)));
       this.vx = (this.x - red.x) * 0.5; this.vy = (this.y - red.y) * 0.5;
       this.squeak = 1;
     }
+    this.hiccup = -1;
     if (this.fed >= FEED.need) this.unhook("red");
   }
 
@@ -354,7 +368,8 @@ export class PoolLevel {
     if (this.gulped < FEED.stuck) return;
     const way = this.random() * 2 * Math.PI;
     this.gulped = -1;
-    this.h = 0.01; this.vh = 13;
+    this.air = false;
+    this.jump(13);
     this.vx = 7.5 * Math.cos(way); this.vy = 7.5 * Math.sin(way);
     this.heading = way;
     this.squeak = 1;
@@ -365,11 +380,18 @@ export class PoolLevel {
   private swim(dt: number) {
     const S = SWIM, input = this.input(), wish = Math.atan2(input.y, input.x);
     this.paddling += ((input.hard && this.afloat ? 1 : 0) - this.paddling) * (1 - Math.exp(-6 * dt));
-    if (this.h > 0 || this.vh > 0) {
+    if (this.air) {
       this.vh -= S.gravity * dt;
       this.h += this.vh * dt;
-      if (input.hard) { this.vx += input.x * 5 * dt; this.vy += input.y * 5 * dt; this.heading += clamp(angleTo(wish, this.heading), -3 * dt, 3 * dt); }
-      if (this.h <= 0) { this.happen("splash", this.x, this.y, clamp(-this.vh / 15, 0.2, 1)); this.h = this.vh = 0; }
+      if (input.hard) {
+        // Steering in the air turns it, or gets it up to paddling speed, but never faster than it was going
+        const most = Math.max(S.paddle, this.speed);
+        this.vx += input.x * 5 * dt; this.vy += input.y * 5 * dt;
+        const k = Math.min(1, most / (this.speed || 1));
+        this.vx *= k; this.vy *= k;
+        this.heading += clamp(angleTo(wish, this.heading), -3 * dt, 3 * dt);
+      }
+      if (this.vh < 0 && this.h <= this.waterAt(this.x, this.y)) { this.happen("splash", this.x, this.y, clamp(-this.vh / 15, 0.2, 1)); this.h = this.vh = 0; this.air = false; }
     } else if (!this.ride(dt, input)) this.paddle(dt, input, wish);
     this.x += this.vx * dt;
     this.y += this.vy * dt;
@@ -507,7 +529,7 @@ export class PoolLevel {
     const nx = dx / r, ny = dy / r, into = (this.vx - k.vx) * nx + (this.vy - k.vy) * ny;
     k.x += nx * over; k.y += ny * over;
     if (into <= 0) return;
-    k.vx += 1.4 * into * nx; k.vy += 1.4 * into * ny;
+    k.vx += 1.7 * into * nx; k.vy += 1.7 * into * ny;
     this.vx -= 0.12 * into * nx; this.vy -= 0.12 * into * ny;
     if (into > 5) this.happen("knock", k.x, k.y, Math.min(1, into / 18));
   }
@@ -535,7 +557,7 @@ export class PoolLevel {
       b.vx += push * nx; b.vy += push * ny;
       this.vx -= F.weight * push * nx; this.vy -= F.weight * push * ny;
       // (paddling into them only nudges them along)
-      if (into > 1.2 * SWIM.paddle) topple(b, b.vx, b.vy);
+      if (into > 1.6 * SWIM.paddle) topple(b, b.vx, b.vy);
     }
     for (let i = 0; i < this.bottles.length; i++) for (let j = i + 1; j < this.bottles.length; j++) {
       const p = this.bottles[i], q = this.bottles[j], dx = q.x - p.x, dy = q.y - p.y, r = Math.hypot(dx, dy) || 0.01, over = 2 * F.bottle - r;
@@ -570,10 +592,12 @@ export class PoolLevel {
     this.shoveClear();
   }
 
-  /** If the duck is among the bottles as they stand up, it's pushed out of the way. */
+  /** If the duck is among the bottles as they stand up, it's bounced up and out the nearest way. */
   private shoveClear() {
-    const x = RACK.x + 1.3 * RACK.gap;
-    if (Math.hypot(this.x - x, this.y - RACK.y) < 3.4) { this.y = RACK.y - 4.2; this.vh = 5; this.h = Math.max(this.h, 0.01); }
+    const dx = this.x - RACK.x - 1.3 * RACK.gap, dy = this.y - RACK.y || 0.01, r = Math.hypot(dx, dy);
+    if (r > 3.4 || this.gulped >= 0) return;
+    this.vx = (6 * dx) / r; this.vy = (6 * dy) / r;
+    this.jump(9);
   }
 
   goals() {
@@ -587,7 +611,7 @@ export class PoolLevel {
 
   /** Put the duck somewhere, still (for tests). */
   place(x: number, y: number, headingDeg = 0) {
-    Object.assign(this, { x, y, h: 0, vx: 0, vy: 0, vh: 0, free: 0, wind: -1, gulped: -1, heading: THREE.MathUtils.degToRad(headingDeg) });
+    Object.assign(this, { x, y, h: 0, air: false, vx: 0, vy: 0, vh: 0, free: 0, wind: -1, gulped: -1, heading: THREE.MathUtils.degToRad(headingDeg) });
   }
 
   /** Have `n` toys down the red plughole already, about to be burped (for tests). */
@@ -600,7 +624,7 @@ export class PoolLevel {
 
   state() {
     return {
-      x: this.x, y: this.y, h: this.h, vx: this.vx, vy: this.vy, speed: this.speed, heading: THREE.MathUtils.radToDeg(this.heading),
+      x: this.x, y: this.y, h: this.h, air: this.air, vx: this.vx, vy: this.vy, speed: this.speed, heading: THREE.MathUtils.radToDeg(this.heading),
       wind: this.wind, aimOff: this.aim.off, gulped: this.gulped, fed: this.fed, hiccup: this.hiccup, down: this.down, last: { ...this.last }, goes: { ...this.goes },
       red: this.red.out, redLevel: this.red.level, yellow: this.yellow.out, yellowLevel: this.yellow.level,
       toys: this.toys.map((k) => ({ x: k.x, y: k.y, r: k.r, state: k.state })), loose: [...this.loose], goalsDone: [...this.done], squeak: this.squeak, t: this.t,

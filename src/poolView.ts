@@ -140,7 +140,9 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
   const eye = { x: 0, y: 6, far: 1, lane: 0, feed: 0, start: 1, shake: 0 };
   const placeCamera = (dt: number) => {
     const k = CAMERA, ease = (secs: number) => (dt <= 0 ? 1 : 1 - Math.exp(-dt / secs)), { clamp, lerp } = THREE.MathUtils, { red } = level;
-    eye.lane += ((level.wind >= 0 || (level.free > 0 && level.x > level.yellow.x) || level.since >= 0 ? 1 : 0) - eye.lane) * ease(k.change);
+    // (only while the duck is over there: it may paddle off before the bottles are counted)
+    const there = level.x > 0 && level.y > -3;
+    eye.lane += ((there && (level.wind >= 0 || (level.free > 0 && level.x > level.yellow.x) || level.since >= 0) ? 1 : 0) - eye.lane) * ease(k.change);
     eye.feed += (((red.out > 0 || level.hiccup >= 0) && level.x < 4 ? 1 : 0) - eye.feed) * ease(k.change);
     // (with the plug out it keeps the plughole in the picture too)
     const x = lerp(lerp(level.x, red.x, 0.3 * eye.feed), k.lane.x, eye.lane), y = lerp(lerp(level.y + k.ahead, red.y, 0.3 * eye.feed), k.lane.y, eye.lane);
@@ -201,7 +203,7 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
     if (fountain > 0) { fountain -= dt; burst(red.x, red.y, 0.3, 7, 3.5, 22, 0.28); }
 
     // --- The duck ---
-    const sq = g.squeak > 0 ? Math.sin(g.squeak * Math.PI) : 0, wobble = g.bump * Math.sin((1 - g.bump) * Math.PI * 3), flying = g.h > 0, fast = g.skimming, riding = g.wind >= 0;
+    const sq = g.squeak > 0 ? Math.sin(g.squeak * Math.PI) : 0, wobble = g.bump * Math.sin((1 - g.bump) * Math.PI * 3), flying = g.air, fast = g.skimming, riding = g.wind >= 0;
     duck.object.quaternion.identity();
     duck.setPose({
       turn: THREE.MathUtils.radToDeg(g.heading),
