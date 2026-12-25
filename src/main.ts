@@ -594,7 +594,7 @@ if (params.has("test")) {
     },
     /** The kitchen (?level=kitchen): put the duck or a floating thing somewhere, turn the tap, or set how full it is. */
     kitchen: {
-      place(x: number, y: number, headingDeg?: number) { kitchen?.level.place(x, y, headingDeg); return game.step(0); },
+      place(x: number, y: number, headingDeg?: number, z?: number) { kitchen?.level.place(x, y, headingDeg, z); return game.step(0); },
       placeToy(kind: string, x: number, y: number) { kitchen?.level.toys.find((o) => o.kind === kind)?.pos.set(x, y); return game.step(0); },
       forward() { const f = kitchen?.level.sim.forward; return f ? { x: f.x, y: f.y } : null; },
       turnTap() { kitchen?.level.turnTap(); return game.step(0); },
