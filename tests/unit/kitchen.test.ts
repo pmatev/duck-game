@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { FLOOR, LAKE, LEGS } from "../../src/kitchenFloor";
+import { BUBBLES, Scales, SCALES, SHELF, TRAY } from "../../src/kitchenToys";
 import { GOALS, KITCHEN, KitchenLevel, ROOM } from "../../src/kitchen";
 
 const DT = 1 / 60;
@@ -235,8 +236,8 @@ describe("kitchen: the floor", () => {
     const k = lake();
     k.turnTap();
     run(k, 20);
-    for (const t of k.toys.filter((t) => t.kind !== "sponge")) { t.pos.set(30.9, -9); t.z = k.floor.level; }
-    run(k, 5, () => { for (const t of k.toys) if (t.kind !== "sponge") { t.vel.x = -1.5; expect(t.z).toBeLessThan(-8); } });
+    for (const t of k.toys.filter((t) => t.kind !== "sponge" && !t.held)) { t.pos.set(30.9, -9); t.z = k.floor.level; }
+    run(k, 5, () => { for (const t of k.toys) if (t.kind !== "sponge" && !t.held) { t.vel.x = -1.5; expect(t.z).toBeLessThan(-8); } });
   });
 
   it("doesn't throw the duck out backwards on a wave rolling away from the flap", () => {
@@ -294,7 +295,7 @@ describe("kitchen: the floor", () => {
 
 it("a player can do everything on the list in a couple of minutes, and start again", () => {
   const k = afloat();
-  for (let i = 0; i < 60 * 240 && !k.finished; i++) {
+  for (let i = 0; i < 60 * 300 && !k.finished; i++) {
     const p = k.sim.pos, s = sponge(k).pos, h = ROOM.hole;
     if (!k.plugged) {
       // Get behind the sponge, then shove it at the plughole
@@ -309,7 +310,19 @@ it("a player can do everything on the list in a couple of minutes, and start aga
       if (k.mode === "land") { steer(k, ROOM.magnet.x, ROOM.magnet.y); if (i % 30 === 0) k.squeak(); }
       else if (p.x < 21.5) steer(k, 23, 0.6);
       else { steer(k, 24, -2); if (p.y < 1 && i % 30 === 0) k.squeak(); }
-    } else if (!k.onFloor) { steer(k, 32, 0); if (k.mode === "land" && i % 30 === 0) k.squeak(); }
+    } else if (!k.onFloor && !k.done.has("shelf")) {
+      // Onto the scales' pan, and wait for the orange; then along the shelf
+      if (k.z > 5) steer(k, SHELF.magnet.x, SHELF.magnet.y);
+      else if (k.mode === "air" && k.vz > 0 && k.done.has("scales")) k.sim.setStick(0, 0);
+      else if (Math.hypot(p.x - SCALES.panX, p.y - SCALES.y) < 0.5) k.sim.setStick(0, 0);
+      else { steer(k, SCALES.panX, p.x > 17 && p.y < 1.6 ? -1.6 : SCALES.y); if (i % 40 === 0) k.squeak(); }
+    } else if (!k.onFloor && !k.done.has("bubble")) {
+      if (k.mode === "bubble") { steer(k, 12, 2.4); if (k.z > 7 && p.x > 11) k.squeak(); }
+      else if (k.bubbles.all.length > 0) { const o = k.bubbles.all[0].pos; steer(k, o.x, o.y); }
+      else if (k.z < 5 && p.x > 10) steer(k, 9, 0);
+      else steer(k, BUBBLES.bottle.x, BUBBLES.bottle.y);
+    } else if (k.z > 5 && !k.done.has("tray")) steer(k, TRAY.x, TRAY.y);
+    else if (!k.onFloor) { steer(k, 32, 0); if (k.mode === "land" && i % 30 === 0) k.squeak(); }
     else if (!k.done.has("washer")) steer(k, FLOOR.washer.x, p.x < 34 ? 0 : 9);
     else if (!k.done.has("bounce")) {
       const m = FLOOR.magnet;
@@ -347,3 +360,134 @@ it("random play never breaks out of the room or leaves the duck with a broken po
     if (k.finished) k.restart();
   }
 }, 30_000);
+
+describe("kitchen: the scales", () => {
+  /** Sat in the low pan on the dry counter, and how the fling went. */
+  const flung = (steering?: [number, number]) => {
+    const k = afloat();
+    k.place(SCALES.panX, SCALES.y, 0, 1);
+    let top = 0;
+    for (let i = 0; i < 60 * 6 && !(k.done.has("scales") && k.mode !== "air"); i++) {
+      if (steering) steer(k, k.sim.pos.x + steering[0], k.sim.pos.y + steering[1]);
+      else k.sim.setStick(0, 0);
+      if (steering && !k.done.has("scales")) { k.sim.pos.set(SCALES.panX, SCALES.y); k.sim.vel.set(0, 0); }
+      k.step(DT);
+      top = Math.max(top, k.z);
+    }
+    return { k, top };
+  };
+
+  it("flings a duck that just sits there up onto the top shelf", () => {
+    const { k, top } = flung();
+    expect(k.done.has("scales")).toBe(true);
+    expect(top).toBeGreaterThan(SHELF.top + 1);
+    expect(k.mode).toBe("land");
+    expect(k.z).toBe(SHELF.top);
+  });
+
+  it("flings it the way the player points", () => {
+    const { k } = flung([3, -2]);
+    expect(k.sim.pos.x).toBeGreaterThan(SCALES.panX + 2);
+    expect(k.z).toBeLessThan(1);
+  });
+
+  it("can be hopped onto from the counter, wet or dry", () => {
+    for (const k of [afloat(), flooded()]) {
+      k.place(13.9, 1.9, 0);
+      for (let i = 0; i < 60 * 12 && !k.done.has("scales"); i++) {
+        if (Math.hypot(k.sim.pos.x - SCALES.panX, k.sim.pos.y - SCALES.y) < 0.5) k.sim.setStick(0, 0);
+        else { steer(k, SCALES.panX, SCALES.y); if (i % 40 === 0) k.squeak(); }
+        k.step(DT);
+      }
+      expect(k.done.has("scales")).toBe(true);
+    }
+  });
+
+  it("never runs out of oranges, and the used ones float off", () => {
+    const k = flooded();
+    for (let n = 0; n < 5; n++) {
+      k.place(SCALES.panX, SCALES.y, 0, 1);
+      k.scales.reset();
+      run(k, Scales.hitAt + 0.1, () => k.sim.setStick(0, 0));
+      expect(k.done.has("scales")).toBe(true);
+      k.done.delete("scales");
+      run(k, 4);
+      expect(k.toys.filter((t) => t.kind === "orange" && t.held && !t.away)).toHaveLength(1);
+    }
+    expect(k.toys.filter((t) => t.kind === "orange" && !t.held && t.z < 1).length).toBeGreaterThan(1);
+  });
+});
+
+describe("kitchen: the bubbles", () => {
+  /** In a bubble, blown by bumping the bottle on a dry counter. */
+  const riding = () => {
+    const k = afloat();
+    k.place(BUBBLES.bottle.x, 1.4, 90);
+    for (let i = 0; i < 60 * 15 && k.mode !== "bubble"; i++) {
+      const o = k.bubbles.all[0]?.pos ?? BUBBLES.bottle;
+      steer(k, o.x, o.y);
+      k.step(DT);
+    }
+    return k;
+  };
+
+  it("blows one when the duck leans on the bottle, and it carries the duck up", () => {
+    const k = riding();
+    expect(k.mode).toBe("bubble");
+    run(k, 6, () => k.sim.setStick(0, 0));
+    expect(k.z).toBeGreaterThan(SHELF.top + 1);
+  });
+
+  it("steers over the top shelf, and a squeak pops it there", () => {
+    const k = riding();
+    run(k, 5, () => steer(k, 12, 2.4));
+    k.squeak();
+    expect(k.mode).toBe("air");
+    expect(k.popped).toBe(1);
+    run(k, 1.5, () => k.sim.setStick(0, 0));
+    expect(k.z).toBe(SHELF.top);
+    expect(k.done.has("bubble")).toBe(true);
+  });
+
+  it("pops by itself in the end, and never drifts out over the floor", () => {
+    const k = riding();
+    for (let i = 0; i < 60 * (BUBBLES.ride + 1) && k.mode === "bubble"; i++) { steer(k, 60, 0); k.step(DT); }
+    expect(k.mode).toBe("air");
+    expect(k.onFloor).toBe(false);
+  });
+});
+
+describe("kitchen: the baking tray", () => {
+  const sledging = (k: KitchenLevel) => { k.place(TRAY.x, TRAY.y, 0, SHELF.top); k.step(DT); expect(k.mode).toBe("tray"); return k; };
+
+  it("sledges off the shelf's end and lands on the floor, flooded or dry", () => {
+    for (const k of [afloat(), flooded()]) {
+      sledging(k);
+      let splash = 0;
+      run(k, 5, () => { k.sim.setStick(0, 0); splash = Math.max(splash, k.splashed); });
+      expect(k.onFloor).toBe(true);
+      expect(k.sim.pos.x).toBeGreaterThan(34);
+      expect(k.done.has("tray")).toBe(true);
+      expect(splash > 0.9).toBe(k.floor.depth > 0);
+    }
+  });
+
+  it("opens the dog flap when it's ridden into it", () => {
+    const k = sledging(flooded());
+    for (let i = 0; i < 60 * 15 && k.mode !== "out"; i++) {
+      // Past the far side of the stools, then turn for the door
+      steer(k, k.sim.pos.x + 3, k.sim.pos.x < 46 ? 2.1 : FLOOR.flap.y - 1);
+      k.step(DT);
+    }
+    expect(k.mode).toBe("out");
+  });
+
+  it("stops in the end, and leaves the tray to float", () => {
+    const k = sledging(flooded());
+    for (let i = 0; i < 60 * 25 && (k.mode === "tray" || i < 5); i++) { steer(k, 44, -14); k.step(DT); }
+    run(k, 2, () => k.sim.setStick(0, 0));
+    expect(k.mode).toBe("water");
+    expect(k.tray.held).toBe(false);
+    expect(k.tray.z).toBeLessThan(FLOOR.z + 2);
+  });
+});
