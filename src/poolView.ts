@@ -10,6 +10,7 @@ import { GamepadInput, TouchStick } from "./input";
 import { BASIN, FLING, PoolLevel, RACK, SWIM, type ToyKind } from "./pool";
 import { PoolHud } from "./poolHud";
 import { buildPool, PLUG_COLOURS } from "./poolScene";
+import { PLACES } from "./poolTrips";
 import { striped } from "./slideView";
 import { celMaterial, flatMaterial, makeSun, sunDirection } from "./style";
 
@@ -20,8 +21,10 @@ const CAMERA = {
   back: 21, up: 21, ahead: 1.5,
   /** The middle of the picture stays this far inside the pool. */
   roam: { x: 19, front: -10, back: 8 },
-  /** On the slingshot: the ring and the bottles together, from this much further away. By the red plug it also steps back a little. */
-  lane: { x: (8 + RACK.x) / 2, y: 7, far: 1.3 }, feed: 1.1,
+  /** On the slingshot: the ring and the bottles together, from this much further away. By the red plug it also steps back a little, and by the green one more. */
+  lane: { x: (8 + RACK.x) / 2, y: 7, far: 1.3 }, feed: 1.1, round: 1.22,
+  /** Down the blue plughole: all three fountains in the picture (the middle of it, and half its width). Out at one of them it follows the duck further. */
+  pick: { x: 22, y: -7, half: 19.5, most: 2.6 }, trip: { x: 30, far: 1.15 },
   /** Dropping in from the slide, it looks from lower down, up at the end of the tube, for this many seconds. */
   start: { back: 27, up: 9, y: 15, z: 3.5, for: 0.9 },
   /** Seconds it takes to follow the duck, and to change between games. */
@@ -72,11 +75,12 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
     plug.position.y = -1.1;
     plug.visible = false;
     g.add(ball, handle, plug);
-    const label = p.reach ? undefined : sign(p.name === "giant" ? "4 chains" : "Coming soon");
-    if (label) { label.position.y = 1.35 * k + 1.5; g.add(label); }
+    // (the giant one says how many chains still hold it)
+    const labels = p.reach ? [] : ["Coming soon", "1 chain", "2 chains", "3 chains", "4 chains"].map(sign);
+    for (const l of labels) { l.position.y = 1.35 * k + 1.5; g.add(l); }
     scene.add(g);
     // Pulled out, it lies on the side at the back until the water has settled
-    return { p, g, plug, label, out: 0, side: new THREE.Vector3(p.x + 3, BASIN.y + 4, 1.9) };
+    return { p, g, plug, labels, out: 0, side: new THREE.Vector3(p.x + 3, BASIN.y + 4, 1.9) };
   });
 
   // --- Toys ---
@@ -126,6 +130,21 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
     return { d, x, y };
   });
 
+  // The ducklings round the green plug, and the hen asleep on her lilo
+  const little = level.round.list.map(() => { const d = tinted(0.3, "duckling"); scene.add(d.object); return { d }; });
+  const small = little[0].d.object.scale.clone();
+  const lilo = new THREE.Group(), hen = tinted(0.62, "hen"), zed = sign("Zzz…");
+  const slab = new THREE.Shape(), [lx, ly, lr] = [2.7, 1.55, 0.6];
+  slab.moveTo(-lx + lr, -ly).lineTo(lx - lr, -ly).absarc(lx - lr, -ly + lr, lr, -Math.PI / 2, 0, false).lineTo(lx, ly - lr).absarc(lx - lr, ly - lr, lr, 0, Math.PI / 2, false);
+  slab.lineTo(-lx + lr, ly).absarc(-lx + lr, ly - lr, lr, Math.PI / 2, Math.PI, false).lineTo(-lx, -ly + lr).absarc(-lx + lr, -ly + lr, lr, Math.PI, 1.5 * Math.PI, false);
+  const bed = solid(new THREE.ExtrudeGeometry(slab, { depth: 0.2, bevelSize: 0.14, bevelThickness: 0.12, curveSegments: 10 }).rotateX(-Math.PI / 2), striped(["#E8796B", "#FFF8EC"], "x", 9)), pillow = solid(new THREE.CapsuleGeometry(0.32, 2, 8, 18).rotateX(Math.PI / 2), celMaterial("petal"));
+  pillow.position.set(2.3, 0.42, 0);
+  hen.object.position.set(1.35, 0.26, 0);
+  zed.position.set(1.6, 2.9, 0);
+  zed.scale.multiplyScalar(0.7);
+  lilo.add(bed, pillow, hen.object, zed);
+  scene.add(lilo);
+
   const drops = new Bits(scene, b, new THREE.IcosahedronGeometry(1, 1), flatMaterial("bubble"), 420, SWIM.gravity, (k) => 1 - 0.7 * k);
   let seed = 3;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -137,19 +156,25 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
   };
 
   const cam = new THREE.PerspectiveCamera(fov, innerWidth / innerHeight, 0.5, 500);
-  const eye = { x: 0, y: 6, far: 1, lane: 0, feed: 0, start: 1, shake: 0 };
+  const eye = { x: 0, y: 6, far: 1, lane: 0, feed: 0, round: 0, pick: 0, trip: 0, start: 1, shake: 0 };
   const placeCamera = (dt: number) => {
-    const k = CAMERA, ease = (secs: number) => (dt <= 0 ? 1 : 1 - Math.exp(-dt / secs)), { clamp, lerp } = THREE.MathUtils, { red } = level;
+    const k = CAMERA, ease = (secs: number) => (dt <= 0 ? 1 : 1 - Math.exp(-dt / secs)), { clamp, lerp } = THREE.MathUtils, { red, green } = level;
     // (only while the duck is over there: it may paddle off before the bottles are counted)
     const there = level.x > 0 && level.y > -3;
     eye.lane += ((there && (level.wind >= 0 || (level.free > 0 && level.x > level.yellow.x) || level.since >= 0) ? 1 : 0) - eye.lane) * ease(k.change);
     eye.feed += (((red.out > 0 || level.hiccup >= 0) && level.x < 4 ? 1 : 0) - eye.feed) * ease(k.change);
+    eye.round += (green.out > 0 && !level.trip && level.x < 0 && level.y < 5 ? 1 - eye.round : -eye.round) * ease(k.change);
     // (with the plug out it keeps the plughole in the picture too)
-    const x = lerp(lerp(level.x, red.x, 0.3 * eye.feed), k.lane.x, eye.lane), y = lerp(lerp(level.y + k.ahead, red.y, 0.3 * eye.feed), k.lane.y, eye.lane);
-    eye.x += (clamp(x, -k.roam.x, k.roam.x) - eye.x) * ease(k.ease);
-    eye.y += (clamp(y, k.roam.front, k.roam.back) - eye.y) * ease(k.ease);
+    const phase = level.trip?.phase, out = phase === "fly" || phase === "there" || phase === "back";
+    eye.pick += ((phase && !out ? 1 : 0) - eye.pick) * ease(k.change);
+    eye.trip += ((out || level.diving ? 1 : 0) - eye.trip) * ease(k.change);
+    const near = (at: number, to: "x" | "y") => lerp(lerp(at, red[to], 0.3 * eye.feed), green[to], 0.6 * eye.round), high = 0.7 * Math.max(0, level.h - 3); // (and looks up after a duck that flies high)
+    const x = lerp(near(level.x, "x"), k.lane.x, eye.lane), y = lerp(near(level.y + k.ahead + high, "y"), k.lane.y, eye.lane);
+    eye.x += (lerp(clamp(x, -k.roam.x, lerp(k.roam.x, k.trip.x, eye.trip)), k.pick.x, eye.pick) - eye.x) * ease(k.ease);
+    eye.y += (lerp(clamp(y, k.roam.front, k.roam.back), k.pick.y, eye.pick) - eye.y) * ease(k.ease);
     eye.start = level.t < k.start.for ? 1 : eye.start * (dt <= 0 ? 0 : Math.exp(-dt / k.change));
-    const tall = clamp(1.25 / cam.aspect, 1, k.tall), far = zoom * tall * lerp(lerp(1, k.feed, eye.feed), k.lane.far, eye.lane);
+    const tall = clamp(1.25 / cam.aspect, 1, k.tall), seen = Math.hypot(k.back, k.up) * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect;
+    const far = zoom * lerp(tall * lerp(lerp(lerp(lerp(1, k.feed, eye.feed), k.round, eye.round), k.lane.far, eye.lane), k.trip.far, eye.trip), clamp(k.pick.half / seen, 1, k.pick.most), eye.pick);
     eye.shake *= Math.exp(-6 * dt);
     const wobble = 0.35 * eye.shake * Math.sin(level.t * 50);
     const at = lerp(eye.y, k.start.y, eye.start);
@@ -180,16 +205,16 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
     const e = 0.5, sx = (level.waterAt(x + e, y) - level.waterAt(x - e, y)) / (2 * e), sy = (level.waterAt(x, y + e) - level.waterAt(x, y - e)) / (2 * e);
     o.quaternion.premultiply(tilt.setFromUnitVectors(Y, up.copy(b(-sx * how, -sy * how, 1)).normalize()));
   };
-  let wake = 0, lean = 0, fountain = 0, lastHeading = level.heading;
+  let wake = 0, lean = 0, fountain = 0, spout = 0, spoutAt = { x: 0, y: 0, z: 0 }, lastHeading = level.heading;
   const update = (dt: number) => {
     pad.poll();
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
     level.setStick(stick.x, stick.y);
     level.step(dt);
-    const g = level, t = g.t, { red, yellow } = g;
-    for (const { what, x, y, hard } of g.happened) {
-      const z = g.waterAt(x, y);
-      if (what === "splash") { burst(x, y, z, Math.round(10 + 34 * hard), 3 + 4 * hard, 4 + 7 * hard); pool.ripple(x, y, hard); }
+    const g = level, t = g.t, { red } = g;
+    for (const { what, x, y, hard, z: high } of g.happened) {
+      const z = high ?? g.waterAt(x, y);
+      if (what === "splash") { burst(x, y, z, Math.round(10 + 34 * hard), 3 + 4 * hard, 4 + 7 * hard); if (high === undefined) pool.ripple(x, y, hard); }
       else if (what === "glug") { burst(x, y, z + 0.4, 12, 3, 8); pool.ripple(x, y, 0.35); }
       else if (what === "hiccup") { burst(x, y, z, 10, 3, 6); pool.ripple(x, y, 0.4); }
       else if (what === "burp") { fountain = 0.9; burst(x, y, 0.5, 90, 9, 20, 0.26); pool.ripple(x, y, 1); eye.shake = 1; }
@@ -197,13 +222,23 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
       else if (what === "plug") { burst(x, y, 0.2, 26, 4, 10); pool.ripple(x, y, 0.8); }
       else if (what === "fling") { burst(x, y, z, 26, 6, 6); pool.ripple(x, y, 0.7); eye.shake = Math.max(eye.shake, 0.5 * hard); }
       else if (what === "knock" && hard > 0.15) burst(x, y, 0.4, Math.round(4 + 8 * hard), 4, 5, 0.12);
-      else if (what === "bump") { burst(x, y, z, Math.round(6 + 24 * hard), 4, 6); pool.ripple(x, y, 0.3 + 0.5 * hard); if (hard > 0.5) eye.shake = Math.max(eye.shake, 0.6); }
+      else if (what === "bump") { burst(x, y, z, Math.round(6 + 24 * hard), 4, 6); if (high === undefined) pool.ripple(x, y, 0.3 + 0.5 * hard); if (hard > 0.5) eye.shake = Math.max(eye.shake, 0.6); }
       else if (what === "chain") { burst(x, y, 0.3, 40, 6, 9); pool.ripple(x, y, 0.9); }
+      else if (what === "join") { burst(x, y, z + 0.3, 8, 3, 6, 0.12); pool.ripple(x, y, 0.3); }
+      else if (what === "rumble") { eye.shake = 0.6; pool.ripple(x, y, 0.5); }
+      else if (what === "spout") { spout = 0.8; spoutAt = { x, y, z: g.h }; pool.ripple(x, y, 0.8); eye.shake = 0.6; }
+      else if (what === "dive") { burst(x, y, 0.2, 110, 10, 17, 0.26); pool.ripple(x, y, 1); eye.shake = 1; }
     }
     if (fountain > 0) { fountain -= dt; burst(red.x, red.y, 0.3, 7, 3.5, 22, 0.28); }
+    if (spout > 0) { spout -= dt; burst(spoutAt.x, spoutAt.y, spoutAt.z, 6, 2, 19, 0.24); }
+    // The fountain whose turn it is bubbles, and rumbles once it's picked
+    if (g.trip && dt > 0 && (g.trip.phase === "pick" || g.trip.phase === "rumble")) {
+      const p = PLACES[g.trip.at], loud = g.trip.phase === "rumble";
+      if (rnd() < (loud ? 60 : 22) * dt) burst(p.fountain.x, p.fountain.y, p.name === "baby" ? p.z : 0.1, loud ? 5 : 3, 2, loud ? 9 : 6, 0.16);
+    }
 
     // --- The duck ---
-    const sq = g.squeak > 0 ? Math.sin(g.squeak * Math.PI) : 0, wobble = g.bump * Math.sin((1 - g.bump) * Math.PI * 3), flying = g.air, fast = g.skimming, riding = g.wind >= 0;
+    const sq = g.squeak > 0 ? Math.sin(g.squeak * Math.PI) : 0, wobble = g.bump * Math.sin((1 - g.bump) * Math.PI * 3), flying = g.air, fast = g.skimming, riding = g.wind >= 0, away = !!g.trip && g.gulped < 0;
     duck.object.quaternion.identity();
     duck.setPose({
       turn: THREE.MathUtils.radToDeg(g.heading),
@@ -217,8 +252,8 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
     lastHeading = g.heading;
     if (dt > 0) lean += (THREE.MathUtils.clamp(-(turned / dt) * g.speed * 0.022, -0.35, 0.35) - lean) * (1 - Math.exp(-8 * dt));
     duck.object.quaternion.premultiply(tilt.setFromAxisAngle(tipped.copy(b(Math.cos(g.heading), Math.sin(g.heading), 0)), lean));
-    if (!flying) lie(duck.object, g.x, g.y, 0.9);
-    duck.object.position.copy(b(g.x, g.y, (flying ? g.h : g.waterAt(g.x, g.y) + 0.03 * Math.sin(t * 2.1)) - SINK));
+    if (!flying && !away) lie(duck.object, g.x, g.y, 0.9);
+    duck.object.position.copy(b(g.x, g.y, (flying || away ? g.h + (g.perched ? 0.03 * Math.sin(t * 2.1) : 0) : g.waterAt(g.x, g.y) + 0.03 * Math.sin(t * 2.1)) - SINK));
     duck.object.scale.copy(size);
     if (g.gulped >= 0) {
       // Down the plughole, spinning
@@ -228,7 +263,7 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
       duck.object.position.y -= 1.2 * k;
     }
     // Its wake: drops off the bow when it's fast, rings behind it as it goes
-    if (!flying && g.gulped < 0 && dt > 0) {
+    if (!flying && !away && g.gulped < 0 && dt > 0) {
       wake += dt * g.speed;
       if (wake > (fast ? 1.6 : 1.1)) {
         wake = 0;
@@ -237,16 +272,38 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
       }
     }
 
+    // --- The ducklings and the hen ---
+    g.round.list.forEach((k, i) => {
+      const { d } = little[i], flies = k.state === "flying" || k.state === "arriving", under = k.state === "under" ? Math.max(0, 1 - k.for / 0.35) : 1, lined = k.state === "line", party = lined && g.round.over >= 0, hop = party ? Math.max(0, Math.sin(t * 11 + i)) : 0;
+      d.object.visible = k.state !== "arriving" || k.for >= 0;
+      d.object.quaternion.identity();
+      d.setPose({
+        turn: THREE.MathUtils.radToDeg(k.turn) + (k.state === "under" ? 900 * k.for : 0), eyes: k.state === "dozing" ? "closed" : flies ? "wide" : "happy",
+        beak_open: party ? 26 * hop : flies || k.state === "whirling" ? 14 + 12 * Math.sin(t * 9 + i) : 0, wing_flap: flies ? 45 + 25 * Math.sin(t * 28) : party ? 40 * hop : 0, head_pitch: k.state === "dozing" ? 14 + 3 * Math.sin(t * 1.6 + i) : 0,
+      });
+      if (k.state === "whirling") lie(d.object, k.x, k.y, 0.9);
+      d.object.position.copy(b(k.x, k.y, k.z + 0.03 * Math.sin(t * 2.4 + i) - 0.06 + 0.5 * hop - 1.2 * (1 - under)));
+      d.object.scale.copy(small).multiplyScalar(Math.max(0.001, under));
+    });
+    const awake = g.lilo.awake, startled = g.perched && awake >= 1 && g.trip!.t < 1.2;
+    lilo.position.copy(b(g.lilo.x, g.lilo.y, g.waterAt(g.lilo.x, g.lilo.y) + 0.12 + 0.04 * Math.sin(t * 1.7)));
+    lilo.rotation.set(0.02 * Math.sin(t * 1.3) - 0.012 * g.lilo.vy, 0, 0.02 * Math.cos(t * 1.5) + 0.012 * g.lilo.vx);
+    hen.setPose({ turn: 180, eyes: startled ? "wide" : awake > 0.4 ? "open" : "closed", beak_open: startled ? 26 : 0, wing_flap: startled ? 50 + 25 * Math.sin(t * 26) : 0, head_pitch: awake > 0.4 ? 0 : 14 + 3 * Math.sin(t * 1.4) });
+    hen.object.position.y = 0.26 + (startled ? 0.5 * Math.abs(Math.sin(t * 9)) : 0);
+    zed.visible = awake <= 0;
+    zed.position.y = 2.9 + 0.15 * Math.sin(t * 1.4);
+    if (g.perched && dt > 0 && PLACES[g.trip!.at].name === "lilo") { wake += dt * g.speed; if (wake > 1.4) { wake = 0; pool.ripple(g.x, g.y, 0.25); } }
+
     // --- Plugs ---
     buoys.forEach((u, i) => {
-      const { p } = u, away = p.out > 0 || p.level > 0.02 || (p === red && (g.hiccup >= 0 || g.toys.some((k) => k.state === "flying" || k.state === "inside")));
+      const { p } = u, away = p.out > 0 || p.level > 0.02 || (p === red && (g.hiccup >= 0 || g.toys.some((k) => k.state === "flying" || k.state === "inside"))) || (p.name === "green" && g.round.line.length > 0);
       u.out = THREE.MathUtils.clamp(u.out + (away ? dt : -dt) / 0.85, 0, 1);
       const k = u.out * u.out * (3 - 2 * u.out), bob = 0.1 * Math.sin(t * 1.9 + p.x);
       u.g.position.copy(b(THREE.MathUtils.lerp(p.x, u.side.x, k), THREE.MathUtils.lerp(p.y, u.side.y, k), THREE.MathUtils.lerp(bob, u.side.z, k) + 9 * Math.sin(Math.PI * k)));
       u.g.rotation.set(0.1 * Math.sin(t * 1.4 + p.y), 0, 0.1 * Math.cos(t * 1.7 + p.x) + 2 * Math.PI * k);
       u.plug.visible = k > 0.01;
       pool.open[i] = k > 0.3 ? 1 : 0;
-      if (u.label) u.label.visible = eye.lane < 0.3;
+      u.labels.forEach((l, left) => { l.visible = eye.lane < 0.3 && left === 4 - g.loose.size; });
     });
 
     // --- Toys ---
@@ -283,14 +340,14 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
     }
 
     // --- The family ---
-    const joy = g.since >= 0 && g.down >= 5 || fountain > 0 || (g.h > 3 && g.gulped < 0);
+    const joy = g.since >= 0 && g.down >= 5 || fountain > 0 || (g.round.over >= 0 && g.round.line.length > 5) || (g.h > 3 && g.gulped < 0);
     watchers.forEach(({ d, x, y }, i) => {
       const hop = joy ? Math.max(0, Math.sin(t * 9 + i)) : 0;
       d.object.position.y = 0.45 + 0.7 * hop;
       d.setPose({ turn: THREE.MathUtils.radToDeg(Math.atan2(g.y - y, g.x - x)), beak_open: 26 * hop, wing_flap: 50 * hop, eyes: joy ? "happy" : "open" });
     });
     // White water thrown up round a whirlpool's mouth
-    if (dt > 0 && rnd() < 9 * dt) for (const p of [red, yellow]) if (p.level > 0.5) { const a = rnd() * 6.283, r = 1.1 + 0.6 * rnd(); drops.add(p.x + r * Math.cos(a), p.y + r * Math.sin(a), g.waterAt(p.x + r, p.y), -4 * Math.sin(a), 4 * Math.cos(a), 3 + 2 * rnd(), 0.1, 0.5); }
+    if (dt > 0 && rnd() < 9 * dt) for (const p of g.plugs) if (p.level > 0.5) { const a = rnd() * 6.283, r = 1.1 + 0.6 * rnd(); drops.add(p.x + r * Math.cos(a), p.y + r * Math.sin(a), g.waterAt(p.x + r, p.y), -4 * Math.sin(a), 4 * Math.cos(a), 3 + 2 * rnd(), 0.1, 0.5); }
     drops.update(dt);
     pool.update(dt);
     hud.update(dt);
