@@ -148,8 +148,9 @@ const SESSIONS = [
   ] },
   { name: "bath: home from the pool", query: "level=bath&from=pool", moves: [{ seconds: 6 }, { hold: ["ArrowLeft"], seconds: 2 }] },
   // The menu and the notes: where they sit and how they're drawn, on a wide and on a phone-sized window
+  // (the card is up from about 7 to 12 seconds after the last ramp, until the whirlpool takes over)
   { name: "slide: the card at the end", query: "level=slide", moves: [
-    { call: ["slide.place", 1240, 0], seconds: 1.5 }, { tap: "Space", seconds: 1 }, { seconds: 14 }, { resize: PHONE, seconds: 0.5 },
+    { call: ["slide.place", 1240, 0], seconds: 1.5 }, { tap: "Space", seconds: 1 }, { seconds: 8 }, { resize: PHONE, seconds: 0.5 },
   ] },
   { name: "level menu", query: "level=kitchen", moves: [
     { seconds: 0.5 }, { tap: "KeyM", seconds: 0.1 }, { hold: ["ArrowRight"], seconds: 0.1 }, { resize: PHONE, seconds: 0.1 }, { tap: "KeyM", seconds: 0.5 },
