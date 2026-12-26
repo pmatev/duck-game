@@ -52,8 +52,9 @@ function waterMaterial(level: PoolLevel) {
       c = mix(c, uHole * 1.6, on * (1.0 - step(uFunnel[i].x * 1.05, r)));
       float turn = arms * (atan(d.y, d.x) + 1.7 * log(r + 0.15)) / 6.28318 - uFunnel[i].z;
       float arm = abs(fract(turn) - 0.5), wide = 0.08 + 0.1 * noise(vec2(turn * 1.5, r * 0.9)) + 0.05 * k;
+      if (big > 2.0) wide *= 0.55; // (the giant one reaches so far that its arms would cover everything)
       foam = max(foam, step(arm, wide * k) * step(0.25, on * k + 0.1 * n));
-      float hole = on * 0.95;
+      float hole = on * big * 0.63;
       if (r < hole) { c = uHole; foam = 0.0; }
       else if (r < hole + 0.16) foam = 1.0;
     }
@@ -99,6 +100,10 @@ export function buildPool(scene: THREE.Scene, b: ToThree, level: PoolLevel) {
   const edge = outline(1.5);
   edge.holes.push(new THREE.Path(outline(0).getPoints(12)));
   mesh(new THREE.ExtrudeGeometry(edge, { depth: 0.5, bevelEnabled: true, bevelSize: 0.12, bevelThickness: 0.12, curveSegments: 14 }).rotateX(-Math.PI / 2).translate(0, -0.12, 0), celMaterial("tub"));
+  // (the wall below, for when the water dips at the side)
+  const wall = outline(0.3);
+  wall.holes.push(new THREE.Path(outline(-0.05).getPoints(12)));
+  mesh(new THREE.ExtrudeGeometry(wall, { depth: 6, bevelEnabled: false, curveSegments: 14 }).rotateX(-Math.PI / 2).translate(0, -6.1, 0), celMaterial("teal"), false);
   const deck = new THREE.Shape([[-62, -44], [62, -44], [62, 42], [-62, 42]].map(([x, y]) => new THREE.Vector2(x, y)));
   deck.holes.push(new THREE.Path(outline(1).getPoints(12)));
   const tiles = painted("pool-deck", { uA: colour("#F3DDBD"), uB: colour("#E9CDA8") }, "uniform vec3 uA, uB;", `
@@ -190,7 +195,7 @@ export function buildPool(scene: THREE.Scene, b: ToThree, level: PoolLevel) {
     c = mix(uB, uA, smoothstep(0.02, 0.05, web));`), false).position.copy(b(baby.fountain.x, baby.fountain.y, baby.z));
 
   let next = 0;
-  const giant = level.plugs[4];
+  const { giant } = level;
   /** A chain floating from the giant plug to each of the others, hooked on until that plug's game is done. */
   const chains = level.plugs.slice(0, 4).map((p) => {
     const dx = p.x - giant.x, dy = p.y - giant.y, l = Math.hypot(dx, dy), from = PLUG_SIZE.giant - 0.4, to = l - (p.reach ? 4.5 : PLUG_SIZE[p.name] + 0.2), count = Math.floor((to - from) / 0.75);

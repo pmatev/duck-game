@@ -4,8 +4,8 @@
  * Bump a plug's buoy and the plug pops out. The red one sucks in every toy the duck shoves its way, until its time is up
  * and it burps the lot back out. The yellow one carries the duck round and round, winding it up, until Space lets go and
  * flings it at ten floating bottles. The green one whirls ten ducklings round to be gathered up, and the blue one swallows
- * the duck and shoots it out somewhere else. Each game done takes a chain off the giant plug in the middle, which doesn't
- * open yet. There is no losing: whatever goes down comes back up.
+ * the duck and shoots it out somewhere else. Each game done takes a chain off the giant plug in the middle, and once it's
+ * free, pulling it spins everything down and back to the bath (src/poolFinale.ts). There is no losing: whatever goes down comes back up.
  *
  * Plain code on a fixed step (no drawing), so tests can play it. Positions are Blender axes in units of 10 cm, with the
  * water's surface at z = 0; "up" on the screen is +y.
@@ -13,6 +13,7 @@
 import * as THREE from "three";
 import { easeLevel, seededRandom } from "./floaters";
 import { DucklingGame, ROUND } from "./poolDucklings";
+import { FINALE, PoolFinale, type Swept } from "./poolFinale";
 import { PLACES, TRIP, type PlaceName, type Trip } from "./poolTrips";
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -83,7 +84,7 @@ export const RING = 4;
 
 function plugs(): Plug[] {
   const plug = (name: PlugName, x: number, y: number, reach = 0, wide = 1, deep = 0, spin = 0): Plug => ({ name, x, y, reach, wide, deep, spin, level: 0, out: 0 });
-  return [plug("red", -17, 5.5, 11, 1.7, 2.6, 5), plug("yellow", 8, 9, 7, 2.8, 2.6, 5.2), plug("green", -18, -10, 8.8, 1.5, 2, 4.2), plug("blue", 18, -10, 6.5, 1.5, 2.6, 5), plug("giant", 0, -5.5)];
+  return [plug("red", -17, 5.5, 11, 1.7, 2.6, 5), plug("yellow", 8, 9, 7, 2.8, 2.6, 5.2), plug("green", -18, -10, 8.8, 1.5, 2, 4.2), plug("blue", 18, -10, 6.5, 1.5, 2.6, 5), plug("giant", 0, -5.5, 36, 4.5, 7, 10)];
 }
 
 export type ToyKind = "ball" | "float" | "flipflop" | "ring";
@@ -125,6 +126,7 @@ export class PoolLevel {
   readonly yellow = this.plugs[1];
   readonly green = this.plugs[2];
   readonly blue = this.plugs[3];
+  readonly giant = this.plugs[4];
   readonly round = new DucklingGame(this.green.x, this.green.y, SPOUT);
   toys: Toy[] = [];
   bottles: Bottle[] = [];
@@ -140,6 +142,9 @@ export class PoolLevel {
   free = 0;
   /** The duck's trip through the blue plughole (null: none), and the places it has been. */
   trip: Trip | null = null;
+  /** The giant plug is out: everything is going down (null: not yet). And the other plugs' buoys, swept along with it. */
+  finale: PoolFinale | null = null;
+  buoys: (Swept & { name: PlugName })[] = [];
   /** Diving off the board: the splash will be a big one. */
   diving = false;
   readonly found = new Set<PlaceName>();
@@ -189,7 +194,8 @@ export class PoolLevel {
     this.last = { fed: 0, down: 0, time: 0 };
     this.goes = { fed: 0, down: 0, time: 0 };
     this.round.restart();
-    this.trip = null;
+    this.trip = this.finale = null;
+    this.buoys = this.plugs.slice(0, 4).map(({ name, x, y }) => ({ name, x, y }));
     this.found.clear();
     this.lilo = { x: PLACES[2].x - TRIP.seat, y: PLACES[2].y, vx: 0, vy: 0, awake: 0 };
     this.burping = [];
@@ -219,7 +225,7 @@ export class PoolLevel {
     if (this.gulped >= 0) return;
     this.squeak = 1;
     if (this.wind >= 0) this.letGo();
-    else if (this.afloat) this.jump(SWIM.hop);
+    else if (this.afloat && (!this.finale || this.finale.left)) this.jump(SWIM.hop); // (no hopping out once it's the duck's turn to go down)
   }
 
   /** Up off the water, from wherever its surface is just here. */
@@ -255,11 +261,11 @@ export class PoolLevel {
     return 1.5 * k * (0.6 + 0.4 * Math.sin(k * 26));
   }
 
-  /** A sucking whirlpool's flow (units/s): round it anticlockwise and inwards. */
+  /** A sucking whirlpool's flow (units/s): round it anticlockwise and inwards. The giant one is as strong in every corner. */
   private suck(p: Plug, x: number, y: number) {
     const dx = x - p.x, dy = y - p.y, r = Math.hypot(dx, dy);
     if (p.level <= 0 || r >= p.reach || r < 1e-6) return { x: 0, y: 0 };
-    const v = (p.level * p.spin * Math.min(1, r / 1.6) * (1 - smoothstep(r / p.reach, 0.55, 1))) / r, pull = PULL[p.name] ?? 0.38;
+    const v = (p.level * p.spin * Math.min(1, r / 1.6) * (p === this.giant ? 1 : 1 - smoothstep(r / p.reach, 0.55, 1))) / r, pull = p === this.giant && this.finale ? this.finale.pull : PULL[p.name] ?? 0.38;
     return { x: (-dy - pull * dx) * v, y: (dx - pull * dy) * v };
   }
 
@@ -299,6 +305,7 @@ export class PoolLevel {
     if (this.pressed) this.act();
     this.turnPlugs(dt);
     if (this.trip) this.travel(dt, this.trip); else if (this.gulped >= 0) this.stuck(dt); else this.swim(dt);
+    if (this.finale) { this.spinDown(dt, this.finale); return; }
     this.whirlDucklings(dt);
     this.moveLilo(dt);
     this.moveToys(dt);
@@ -309,7 +316,7 @@ export class PoolLevel {
 
   private turnPlugs(dt: number) {
     for (const p of this.plugs) {
-      if (p.out <= 0 && this.afloat && Math.hypot(this.x - p.x, this.y - p.y) < SWIM.tug) this.tug(p);
+      if (p.out <= 0 && this.afloat && !this.finale && Math.hypot(this.x - p.x, this.y - p.y) < SWIM.tug) this.tug(p);
       p.level = easeLevel(p.level, p.out > 0 ? 1 : 0, dt, SWIM.ramp);
     }
     const { red, yellow } = this;
@@ -354,15 +361,61 @@ export class PoolLevel {
       if (p.level > 0) return;
       p.out = TRIP.time;
       this.cheer = "Down you go!";
+    } else if (this.loose.size === 4) {
+      this.pullGiant();
+      return;
     } else {
       this.shove(p.x, p.y, 1.4);
-      if (this.bump < 0.2) this.cheer = this.loose.size < 4 ? `${4 - this.loose.size} ${this.loose.size === 3 ? "chain" : "chains"} to go!` : "It wobbles… come back soon!";
+      if (this.bump < 0.2) this.cheer = `${4 - this.loose.size} ${this.loose.size === 3 ? "chain" : "chains"} to go!`;
       this.bump = 1;
       return;
     }
     this.squeak = 1;
     this.happen("plug", p.x, p.y);
   }
+
+  // --- The finale ---
+
+  private pullGiant() {
+    const { giant } = this, out = Math.atan2(this.y - giant.y, this.x - giant.x);
+    // Whatever was going on stops, and everything afloat is swept along
+    for (const p of this.plugs) p.out = 0;
+    giant.out = Infinity;
+    this.hiccup = this.since = -1;
+    this.burping = [];
+    for (const k of this.toys) if (k.state === "flying") { k.state = "afloat"; k.z = 0; } else if (k.state === "swallowed") k.state = "inside";
+    this.round.line = [];
+    this.round.over = -1;
+    this.finale = new PoolFinale(giant.x, giant.y, [...this.toys.filter((k) => k.state === "afloat"), ...this.bottles, ...this.round.list, ...this.buoys, this.lilo], (o) => {
+      const inside = { x: o.x, y: o.y, vx: 0, vy: 0 };
+      this.keepIn(inside, 0.9, 0);
+      o.x = inside.x; o.y = inside.y;
+    });
+    // The duck is thrown clear of the hole, for a ride round it
+    this.jump(12);
+    this.vx = 8 * Math.cos(out); this.vy = 8 * Math.sin(out);
+    this.heading = out;
+    this.squeak = this.bump = 1;
+    this.done.add("giant");
+    this.cheer = "Everybody down!";
+    this.happen("burp", giant.x, giant.y);
+  }
+
+  private spinDown(dt: number, finale: PoolFinale) {
+    const { giant } = this, before = finale.left, dropped = finale.step(dt, giant.level);
+    for (const k of this.round.list) { k.state = "whirling"; k.z = this.waterAt(k.x, k.y); }
+    this.lilo.awake = 1;
+    if (dropped) this.happen("glug", giant.x, giant.y);
+    if (before && !finale.left) this.cheer = "Your turn!";
+    if (this.afloat && finale.left) {
+      // Round the rim, until everyone else has gone
+      const dx = this.x - giant.x, dy = this.y - giant.y, r = Math.hypot(dx, dy) || 0.01;
+      if (r < FINALE.rim) { this.x = giant.x + (dx / r) * FINALE.rim; this.y = giant.y + (dy / r) * FINALE.rim; }
+    }
+  }
+
+  /** The duck has gone down the giant plughole and it's time for the bath. */
+  get leaving() { return this.finale !== null && this.gulped >= FINALE.leave; }
 
   /** Bounce the duck back from something round at (x, y), at `speed` or more. */
   private shove(x: number, y: number, speed: number) {
@@ -376,8 +429,7 @@ export class PoolLevel {
     this.loose.add(name);
     this.done.add("chains");
     this.cheer = "A chain's come off!";
-    const giant = this.plugs[4];
-    this.happen("chain", giant.x, giant.y);
+    this.happen("chain", this.giant.x, this.giant.y);
   }
 
   private burp() {
@@ -405,7 +457,7 @@ export class PoolLevel {
   /** Down the plughole: stuck for a moment, then out it pops. */
   private stuck(dt: number) {
     this.gulped += dt;
-    if (this.gulped < FEED.stuck) return;
+    if (this.finale || this.gulped < FEED.stuck) return; // (no way back up the giant one)
     const way = this.random() * 2 * Math.PI;
     this.gulped = -1;
     this.air = false;
@@ -437,7 +489,7 @@ export class PoolLevel {
     this.y += this.vy * dt;
     this.sides();
     // Sucked down
-    const hole = this.afloat && [this.red, this.green, this.blue].find((p) => p.level > 0.7 && p.out > 0 && Math.hypot(this.x - p.x, this.y - p.y) < FEED.mouth);
+    const hole = this.afloat && [this.red, this.green, this.blue, this.giant].find((p) => p.level > 0.7 && p.out > 0 && Math.hypot(this.x - p.x, this.y - p.y) < (p === this.giant ? FINALE.hole : FEED.mouth));
     this.stuckFor = hole ? this.stuckFor + dt : 0;
     if (hole && this.stuckFor > 0.15) {
       this.gulped = this.stuckFor = 0;
@@ -457,7 +509,7 @@ export class PoolLevel {
 
   private paddle(dt: number, input: { x: number; y: number; hard: number }, wish: number) {
     const S = SWIM, flow = { x: 0, y: 0 };
-    if (this.free <= 0) for (const p of [this.red, this.green, this.blue]) { const f = this.suck(p, this.x, this.y); flow.x += f.x; flow.y += f.y; }
+    if (this.free <= 0) for (const p of [this.red, this.green, this.blue, this.giant]) { const f = this.suck(p, this.x, this.y); flow.x += f.x; flow.y += f.y; }
     const carried = Math.hypot(flow.x, flow.y);
     if (this.skimming && carried < 0.5) {
       // Skimming along: slowing gently, and steering only bends its way
@@ -835,7 +887,7 @@ export class PoolLevel {
       ["feed", "Pull the red plug and feed it a toy"], ["burp", "Make the plughole burp"],
       ["fling", "Pull the yellow plug and get flung"], ["strike", "Knock down all ten bottles"],
       ["line", "Pull the green plug and line up all ten ducklings"], ["places", "Go down the blue plug to every place", `${this.found.size}/${PLACES.length}`],
-      ["chains", "Free the giant plug", `${this.loose.size}/4`],
+      ["chains", "Free the giant plug", `${this.loose.size}/4`], ...(this.loose.size === 4 ? [["giant", "Pull the giant plug!"] as [string, string]] : []),
     ];
     return list.map(([name, label, count]) => ({ name, label, done: name === "chains" ? this.loose.size >= 4 : name === "places" ? this.found.size === PLACES.length : this.done.has(name), ...(count ? { count } : {}) }));
   }
@@ -853,13 +905,16 @@ export class PoolLevel {
     this.hiccup = FEED.hiccup;
   }
 
+  /** All four chains off (for tests). */
+  unchain() { for (const p of this.plugs.slice(0, 4)) this.loose.add(p.name); }
+
   state() {
     return {
       x: this.x, y: this.y, h: this.h, air: this.air, vx: this.vx, vy: this.vy, speed: this.speed, heading: THREE.MathUtils.radToDeg(this.heading),
       wind: this.wind, aimOff: this.aim.off, gulped: this.gulped, fed: this.fed, hiccup: this.hiccup, down: this.down, last: { ...this.last }, goes: { ...this.goes },
       red: this.red.out, redLevel: this.red.level, yellow: this.yellow.out, yellowLevel: this.yellow.level,
       green: this.green.out, blue: this.blue.out, line: this.round.line.length, ducklings: this.round.list.map((k) => ({ x: k.x, y: k.y, state: k.state })),
-      trip: this.trip && { phase: this.trip.phase, place: PLACES[this.trip.at].name }, found: [...this.found], lilo: { x: this.lilo.x, y: this.lilo.y },
+      trip: this.trip && { phase: this.trip.phase, place: PLACES[this.trip.at].name }, found: [...this.found], finale: this.finale && { t: this.finale.t, left: this.finale.left, leaving: this.leaving }, lilo: { x: this.lilo.x, y: this.lilo.y },
       toys: this.toys.map((k) => ({ x: k.x, y: k.y, r: k.r, state: k.state })), loose: [...this.loose], goalsDone: [...this.done], squeak: this.squeak, t: this.t,
     };
   }

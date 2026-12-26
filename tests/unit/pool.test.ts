@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BASIN, FEED, FLING, PoolLevel, RACK, SWIM } from "../../src/pool";
+import { FINALE } from "../../src/poolFinale";
 import { ROUND } from "../../src/poolDucklings";
 import { promptText } from "../../src/poolHud";
 import { PLACES, TRIP, type PlaceName } from "../../src/poolTrips";
@@ -409,5 +410,58 @@ describe("what the pool says", () => {
     expect(at("there", 0)).toBe("Space to bounce!");
     expect(at("there", 0, 2)).toBe("Space to dive!");
     expect(promptText({ wind: -1, perched: false, trip: null }, "Space")).toBe("");
+  });
+});
+
+describe("the giant plug", () => {
+  /** All four chains off, and the duck at the giant plug's buoy. */
+  const pulled = () => { const g = calm(); g.unchain(); g.place(g.giant.x + 1.5, g.giant.y); g.step(DT); expect(g.finale).not.toBe(null); return g; };
+
+  it("stays in while a chain still holds it", () => {
+    const g = calm();
+    for (const name of ["red", "yellow", "green"] as const) g.loose.add(name);
+    g.place(g.giant.x + 1.5, g.giant.y);
+    run(g, 2);
+    expect(g.finale).toBe(null);
+    expect(g.goals().some((k) => k.name === "giant")).toBe(false);
+  });
+
+  it("spins everything down, the duck last of all", () => {
+    const g = pulled(), things = [...g.toys, ...g.bottles, ...g.round.list, ...g.buoys, g.lilo];
+    expect(g.finale!.left).toBe(things.length);
+    let last = things.length;
+    run(g, FINALE.last - 0.2, () => {
+      expect(g.finale!.left).toBeLessThanOrEqual(last);
+      last = g.finale!.left;
+      for (const o of [...things, g]) if (!inside(o)) throw new Error("out of the pool");
+      expect(g.gulped).toBe(-1);
+    });
+    run(g, 0.9);
+    expect(things.every((o) => g.finale!.size(o) === 0)).toBe(true);
+    expect(run(g, 10, () => g.leaving)).toBe(true);
+  });
+
+  it("nobody can paddle or hop out of it in the end", () => {
+    for (const how of ["away", "hop", "round"]) {
+      const g = pulled();
+      expect(run(g, 25, () => { const dx = g.x - g.giant.x, dy = g.y - g.giant.y; hold(g, how === "round" ? keysTo(-dy, dx) : keysTo(dx, dy)); if (how === "hop" && g.afloat) g.press(); return g.leaving; }), how).toBe(true);
+    }
+  });
+
+  it("can be pulled in the middle of the other games", () => {
+    const g = calm();
+    g.unchain();
+    for (const p of [g.red, g.yellow, g.green]) { g.place(p.x, p.y); g.step(DT); }
+    g.stuff(5);
+    g.toys[8].state = "swallowed";
+    g.round.line = g.round.list.slice(0, 3);
+    g.place(g.giant.x + 1.5, g.giant.y);
+    g.step(DT);
+    expect(g.toys.every((k) => k.state === "afloat" || k.state === "inside")).toBe(true);
+    expect(g.round.line).toEqual([]);
+    expect(run(g, 25, () => g.leaving)).toBe(true);
+    g.restart();
+    expect(g.finale).toBe(null);
+    expect(g.giant.level).toBe(0);
   });
 });
