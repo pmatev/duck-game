@@ -40,7 +40,8 @@ import { setupPool, type PoolHooks } from "./poolView";
 import { setupSlide, type SlideHooks } from "./slideView";
 import { WHIRL, Whirlpool } from "./whirlpool";
 import { WhirlView } from "./whirlView";
-import { LEVELS, levelFrom } from "./levels";
+import { HomecomingView } from "./homecomingView";
+import { LEVELS, levelFrom, levelSearch } from "./levels";
 import { LevelMenu } from "./levelMenu";
 
 const params = new URLSearchParams(location.search);
@@ -84,6 +85,8 @@ let water: Water | undefined;
 /** Surfing: extra forward lean (degrees), and how much further ahead the camera may look (x the usual cap). */
 const SURF_LEAN = 6;
 const SURF_REACH = 1.6;
+/** Out of the water's reach. */
+const ELSEWHERE = new THREE.Vector2(1000, 1000);
 /** Every NPC in the scene; each is animated once per frame. */
 const npcs: Npc[] = [];
 /** &anim=twos holds each drawing for two frames at 24 fps (12 a second), like stop-motion. */
@@ -104,6 +107,7 @@ let garden: GardenHooks | undefined;
 let slide: SlideHooks | undefined;
 let pool: PoolHooks | undefined;
 let whirl: Whirlpool | undefined;
+let home: HomecomingView | undefined;
 
 if (view === "poses") {
   camera = setupPoseSheet();
@@ -382,6 +386,11 @@ function setupBath(): THREE.Camera {
   foamView.update();
 
   const fl = (float = new Float());
+  // Home from the swimming pool: up through the plughole, with the ducklings after it
+  const back = params.get("from") === "pool"
+    ? (home = new HomecomingView(scene, b, TUB_WATER, TUB_WATER.z, wp, s.pos, (x, y) => shownSwell(wv.heightAt(x, y), x, y), (x, y, height) => wv.splash(x, y, height, 0.8, 0.8)))
+    : undefined;
+  if (back) { s.heading = back.level.duck.turn; f.snap(new THREE.Vector2(wp.x, wp.y)); }
 
   const rollAxis = new THREE.Vector3();
   const rollQ = new THREE.Quaternion();
@@ -394,7 +403,10 @@ function setupBath(): THREE.Camera {
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
     s.setStick(stick.x, stick.y);
     const here = wv.sample(s.pos.x, s.pos.y), current = tp.flowAt(s.pos.x, s.pos.y), swirl = wp.flowAt(s.pos.x, s.pos.y);
-    s.step(dt, {
+    back?.update(dt, s.pos, flowAt);
+    const arriving = back?.level.arriving ? back.level.duck : undefined;
+    if (arriving) s.t += dt; // (the water, the tap and the whirlpool run on its clock)
+    s.step(arriving ? 0 : dt, {
       ...here, flowX: here.flowX + current.x + swirl.x, flowY: here.flowY + current.y + swirl.y,
       waveFlowX: here.flowX, waveFlowY: here.flowY, swirlX: swirl.x, swirlY: swirl.y, spin: wp.spinAt(s.pos.x, s.pos.y),
     });
@@ -404,7 +416,7 @@ function setupBath(): THREE.Camera {
     if (wp.watchDuck(dt, s.pos.x, s.pos.y)) s.squeakNow();
     tapView.update(s.t);
     whirlView.update(s.t);
-    fm.step(dt, { x: s.pos.x, y: s.pos.y, vx: s.vel.x, vy: s.vel.y }, flowAt);
+    fm.step(dt, arriving ? undefined : { x: s.pos.x, y: s.pos.y, vx: s.vel.x, vy: s.vel.y }, flowAt);
     foamView.update();
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
     riding += ((s.surfing ? 1 : 0) - riding) * (1 - Math.exp(-dt / 0.2));
@@ -423,7 +435,8 @@ function setupBath(): THREE.Camera {
     const wobble = bump * Math.sin((1 - bump) * Math.PI * 3);
     fl.update(dt, through, heading, bump, squeak, s.isStill);
     w.update(t, dt, {
-      pos: s.pos, vel: through, heading, heaveVel: fl.heaveVel,
+      pos: arriving ? ELSEWHERE : s.pos, vel: through, // (no duck on the water while it's still on its way)
+      heading, heaveVel: fl.heaveVel,
       bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6, runUp: Math.max(s.runUp, riding), // spray at the beak while surfing
       tap: { x: tp.spoutX, y: tp.spoutY, level: tp.level, t },
     });
@@ -442,6 +455,12 @@ function setupBath(): THREE.Camera {
       wing_flap: 22 * sq,
     });
     duck.object.position.copy(b(s.pos.x, s.pos.y, TUB_WATER.z - 0.06 + fl.height));
+    duck.object.visible = arriving?.state !== "waiting";
+    if (arriving) {
+      // Out of the plughole and over the water, turning a somersault on the way
+      duck.object.position.copy(b(arriving.x, arriving.y, TUB_WATER.z - 0.06 + arriving.z));
+      duck.object.rotateZ(-2 * Math.PI * THREE.MathUtils.clamp((back!.level.t - arriving.starts) / back!.level.flight, 0, 1));
+    }
     if (wp.gulped >= 0) {
       // Gulped: squashed thin and pulled down the plughole, spinning, then on into the pipes
       const g = Math.min(1, wp.gulped / WHIRL.gulpTime), e = g * g;
@@ -450,9 +469,7 @@ function setupBath(): THREE.Camera {
       duck.object.rotateY(g * 14);
       if (g >= 1 && !flushed) {
         flushed = true;
-        const next = new URLSearchParams(location.search);
-        next.set("level", "pipes");
-        location.search = next.toString();
+        location.search = levelSearch(location.search, "pipes");
       }
     }
     for (const npc of npcs) npc.lookAt(duck.object.position);
@@ -460,7 +477,7 @@ function setupBath(): THREE.Camera {
     const roll = -THREE.MathUtils.clamp(turnRate * speed * 0.05, -0.18, 0.18) + Math.sin(t * 1.7) * 0.04 * alive + THREE.MathUtils.degToRad(fl.waveRoll);
     rollAxis.copy(b(Math.cos(heading), Math.sin(heading), 0));
     duck.object.quaternion.premultiply(rollQ.setFromAxisAngle(rollAxis, roll)); // after setPose's turn
-    f.update(dt, s.pos, s.vel, 1 + (SURF_REACH - 1) * riding);
+    f.update(dt, arriving ? new THREE.Vector2(arriving.x, arriving.y) : s.pos, s.vel, 1 + (SURF_REACH - 1) * riding);
     placeCamera(f.focus);
   };
   return cam;
@@ -532,6 +549,7 @@ if (params.has("test")) {
         ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0,
         wave: float?.waveHeight ?? 0, wavePitch: float?.wavePitch ?? 0, waveRoll: float?.waveRoll ?? 0,
         ripple: { ...(float?.ripple ?? { height: 0, along: 0, side: 0 }) },
+        ...(home ? { arriving: home.level.arriving, ducklings: home.level.ducklings.map((k) => ({ x: k.x, y: k.y, state: k.state })) } : {}),
       };
     },
     /** The tap: on or off, how fully it runs, its handles and how many bubbles are drifting. Pass `toggle` to turn it. */
@@ -654,10 +672,11 @@ if (params.has("test")) {
         };
       },
     },
-    /** The swimming pool (?level=pool): put the duck somewhere, have toys already down the red plughole and the burp on its way, or the ducklings already at the green plug. */
+    /** The swimming pool (?level=pool): put the duck somewhere, have toys already down the red plughole and the burp on its way, the ducklings already at the green plug, or all four chains off the giant one. */
     pool: {
       place(x: number, y: number, headingDeg?: number) { pool?.level.place(x, y, headingDeg); update(0); return game.step(0); },
       feed(n: number) { pool?.level.stuff(n); return game.step(0); },
+      unchain() { pool?.level.unchain(); return game.step(0); },
       settle() { pool?.level.round.settle(); return game.step(0); },
     },
     bounds: TUB_WATER,

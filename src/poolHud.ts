@@ -14,13 +14,15 @@ function best(): Best {
 function keep(b: Best) { try { localStorage.setItem(BEST, JSON.stringify(b)); } catch { /* (private windows may refuse: then it's just not kept) */ } }
 
 /** What the pill at the top says. */
-export function statusText(g: Pick<PoolLevel, "red" | "hiccup" | "fed" | "wind" | "since" | "down" | "trip" | "found" | "green" | "blue" | "round">, b: Best): string {
+export function statusText(g: Pick<PoolLevel, "red" | "hiccup" | "fed" | "wind" | "since" | "down" | "trip" | "found" | "green" | "blue" | "round" | "finale" | "loose">, b: Best): string {
+  if (g.finale) return g.finale.left ? `${g.finale.left} still swirling` : "Down you go, duck!";
   if (g.wind >= 0) return g.wind >= 1 ? "Fully wound up!" : "Winding up…";
   if (g.since >= 0) return `${g.down} of 10 down${b.down ? ` · best ${b.down}` : ""}`;
   if (g.trip) return `Places found: ${g.found.size} of ${PLACES.length}`;
   if (g.green.out > 0) return `${g.round.line.length} of 10 in line${b.time ? ` · best ${b.time.toFixed(1)} s` : ""} · ${Math.ceil(g.green.out)} s left`;
   if (g.hiccup >= 0) return "Hic… hic…";
   if (g.red.out > 0) return `Fed ${g.fed}${b.fed ? ` · best ${b.fed}` : ""} · ${Math.ceil(g.red.out)} s`;
+  if (g.loose.size === 4) return "Pull the giant plug!";
   if (g.blue.out > 0) return "Let the whirlpool have you!";
   const bests = [b.fed ? `${b.fed} toys fed` : "", b.down ? `${b.down} bottles` : "", b.time ? `ducklings in ${b.time.toFixed(1)} s` : ""].filter(Boolean);
   return bests.length ? `Best: ${bests.join(" · ")}` : "Swim to one of the coloured plugs";

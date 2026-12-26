@@ -100,14 +100,14 @@ Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squa
 
 ## The swimming pool (rough version)
 
-`?level=pool` is level 6, down the plughole at the end of the slide, and the end of the game for now. It is a big pool with five plugs, each under a floating striped buoy. Bumping the buoy pulls the plug and starts a whirlpool with its own game. The giant one doesn't open yet and bounces the duck off. The ten ducklings plop out of the slide behind the duck and swim to the green plug.
+`?level=pool` is level 6, down the plughole at the end of the slide, and the last one: it leads back to the bath. It is a big pool with five plugs, each under a floating striped buoy. Bumping the buoy pulls the plug and starts a whirlpool with its own game. The giant one opens once the other four games are done. The ten ducklings plop out of the slide behind the duck and swim to the green plug.
 
 - **Paddling.** The duck paddles more than twice as fast as in the bath. Squeaking is also a small hop. Going faster than it can paddle, it skims over the water, slowing gently, and bounces off the sides.
 - **Red: feed the plughole.** For 45 s the whirlpool sucks in any toy shoved near it, with a glug for each. Then the plughole hiccups and burps them all back out, and a duck close by goes up with them. A duck that gets sucked down pops straight back out.
 - **Yellow: slingshot skittles.** The whirlpool carries the duck round and winds it up, quicker when paddling with the spin. An arrow shows where it would fly, and turns green when it points at the ten floating bottles. Squeaking lets go. The aim is helped a little towards the bottles, and they stand up again after 5.5 s.
 - **Green: duckling merry-go-round.** The whirlpool carries the ten ducklings round for up to 75 s, slowly drawing them in. Touching one adds it to a line behind the duck. One that reaches the hole goes down and is squirted back out for another go. Afterwards they paddle back to the plug.
 - **Blue: down one, up another.** The whirlpool swallows the duck, and three fountains light up in turn. Squeaking picks the lit one (after 7 s it goes by itself). The diving board bounces the duck higher each time and ends in a dive. The baby pool is for paddling in until it hops back out. On the lilo a hen is asleep until the duck lands, and then the duck can steer it round the pool.
-- **The giant plug.** Four chains hold it. Feeding 3 toys in one go takes the red one off, knocking down 7 bottles in one go the yellow one, having 6 ducklings in line at the end the green one, and visiting all three places the blue one.
+- **The giant plug.** Four chains hold it, and it bounces the duck off until they're gone. Feeding 3 toys in one go takes the red one off, knocking down 7 bottles in one go the yellow one, having 6 ducklings in line at the end the green one, and visiting all three places the blue one. Then bumping it pulls it: everything afloat spins round the whole pool and down the hole, with the duck last of all (about 16 s). They come up through the bath's plughole, and the ten ducklings stay to bob round the bath for that visit.
 - **Best scores.** Most toys fed and most bottles down in one go, and the quickest line of ten ducklings, kept in the browser. R starts again any time.
 
 ## Views and test mode

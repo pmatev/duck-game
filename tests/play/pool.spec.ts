@@ -123,6 +123,29 @@ test("pool: the light on the water never floods the whole pool", async ({ game }
   expect(Math.abs((await bright()) - usual)).toBeLessThan(12);
 });
 
+test("pool: the giant plug spins everything down, and the duck and ducklings pop up in the bath", async ({ game }) => {
+  await game.page.evaluate(() => (window as any).__game.pool.unchain());
+  await place(game, 1.5, -5.5);
+  await game.step(2);
+  await expect(game.page.locator("#score")).toHaveText("37 still swirling");
+  await expect(game.page.locator("#todo")).toContainText("☑ Pull the giant plug!");
+  let s = await state(game);
+  for (let i = 0; i < 60 && !(s.gulped > 1); i++) { await game.step(20); s = await state(game); }
+  expect(s.finale?.left).toBe(0);
+  const home = game.page.waitForURL(/level=bath.*from=pool/);
+  await game.step(40).catch(() => {}); // (the page may leave before it answers)
+  await home;
+  await game.page.waitForFunction(() => (window as any).__ready && (window as any).__game.view === "bath");
+  await game.seconds(8);
+  const bath = (await game.state()) as unknown as { arriving: boolean; x: number; ducklings: { state: string }[] };
+  expect(bath.arriving).toBe(false);
+  expect(bath.ducklings.map((k) => k.state)).toEqual(Array(10).fill("afloat"));
+  await expect(game.page.locator("#cheer")).toHaveText("Home again!");
+  // And it's the player's duck again
+  await game.play([{ hold: ["ArrowLeft"], seconds: 1.5 }]);
+  expect(Math.abs((await game.state()).x - bath.x)).toBeGreaterThan(0.4);
+});
+
 test("pool: R starts it again", async ({ game }) => {
   await place(game, YELLOW.x, YELLOW.y);
   await game.seconds(3);
@@ -200,5 +223,24 @@ test.describe("pool showcase", () => {
     await game.play([{ hold: ["ArrowLeft"], seconds: 2 }, { hold: ["ArrowLeft", "ArrowUp"], seconds: 1.4 }]);
     await game.page.keyboard.press("Space");
     await game.seconds(1.8);
+  });
+
+  test("the giant plug spins everything down", async ({ game }) => {
+    test.skip(!game.recording, "only for the clips");
+    await game.page.evaluate(() => (window as any).__game.pool.unchain());
+    await place(game, 0, 0.5, -90);
+    await game.play([{ hold: ["ArrowDown"], seconds: 1.4 }]);
+    await game.seconds(6);
+    await game.play([{ hold: ["ArrowLeft"], seconds: 1 }]);
+    await game.seconds(8.6);
+  });
+
+  test.describe("home", () => {
+    test.use({ query: "level=bath&from=pool" });
+    test("home again in the bath", async ({ game }) => {
+      test.skip(!game.recording, "only for the clips");
+      await game.seconds(6);
+      await game.play([{ hold: ["ArrowLeft"], seconds: 2 }, { hold: ["ArrowUp"], seconds: 2 }]);
+    });
   });
 });

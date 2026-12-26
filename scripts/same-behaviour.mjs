@@ -131,6 +131,10 @@ const SESSIONS = [
   { name: "pool: down the blue plughole and out", query: "level=pool", moves: [
     { call: ["pool.place", 18, -10, 0], seconds: 8 }, { tap: "Space", seconds: 4 }, { tap: "Space", seconds: 2 },
   ] },
+  { name: "pool: pull the giant plug", query: "level=pool", moves: [
+    { call: ["pool.unchain"], seconds: 0.1 }, { call: ["pool.place", 1.5, -5.5, 0], seconds: 6 }, { hold: ["ArrowLeft"], seconds: 2 },
+  ] },
+  { name: "bath: home from the pool", query: "level=bath&from=pool", moves: [{ seconds: 6 }, { hold: ["ArrowLeft"], seconds: 2 }] },
   { name: "pose sheet", query: "view=poses", moves: [{ seconds: 0.1 }] },
 ];
 
