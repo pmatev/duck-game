@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { BASIN, FEED, FLING, PoolLevel, RACK, SWIM } from "../../src/pool";
-import { feedKeys, keysTo, letGoNow } from "../play/poolBot";
+import { ROUND } from "../../src/poolDucklings";
+import { promptText } from "../../src/poolHud";
+import { PLACES, TRIP, type PlaceName } from "../../src/poolTrips";
+import { feedKeys, keysTo, letGoNow, roundUpKeys } from "../play/poolBot";
 
 const DT = 1 / 60;
 const run = (g: PoolLevel, seconds: number, each: () => boolean | void = () => {}) => { for (let i = 0; i < seconds * 60; i++) { if (each()) return true; g.step(DT); } return false; };
 const hold = (g: PoolLevel, keys: string[]) => { g.releaseAll(); for (const k of keys) g.keyDown(k); };
 /** A pool with the duck in the water, away from everything. */
-const calm = () => { const g = new PoolLevel(); g.place(0, 2); return g; };
+const calm = () => { const g = new PoolLevel(); g.round.settle(); g.place(0, 2); return g; };
 const inside = (o: { x: number; y: number }) => Math.abs(o.x) <= BASIN.x && Math.abs(o.y) <= BASIN.y && Number.isFinite(o.x + o.y);
 /** Pull the yellow plug, wind up and let go when `ready` says so. */
 function fling(g: PoolLevel, ready: () => boolean) {
@@ -41,13 +44,14 @@ describe("the swimming pool", () => {
     let seed = 5, i = 0;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     run(g, 600, () => {
-      if (i++ % 1800 === 900) { const p = i % 3600 < 1800 ? g.red : g.yellow; g.place(p.x, p.y); } // (now and then over a plug, to have both games going)
+      if (i++ % 900 === 450) { const p = g.plugs[Math.floor(i / 900) % 4]; g.place(p.x, p.y); } // (now and then over a plug, to have all the games going)
       if (rnd() < 0.03) hold(g, keysTo(rnd() - 0.5, rnd() - 0.5));
       if (rnd() < 0.02) g.press();
-      if (![g, ...g.toys, ...g.bottles].every(inside)) throw new Error(`out of the pool at ${g.t} s`);
+      if (![...(g.trip ? [] : [g]), ...[-1, 1].map((k) => ({ x: g.lilo.x + 2.7 * k, y: g.lilo.y })), ...g.toys, ...g.bottles].every(inside)) throw new Error(`out of the pool at ${g.t} s`);
     });
     expect(g.goes.fed).toBeGreaterThan(0);
     expect(g.goes.down).toBeGreaterThan(0);
+    expect(g.found.size).toBeGreaterThan(0);
   });
 
   it("plays the same on a slow screen", () => {
@@ -55,13 +59,13 @@ describe("the swimming pool", () => {
     expect(slow.x).toBeCloseTo(fast.x, 1);
   });
 
-  it("the unfinished plugs bounce the duck off", () => {
-    const g = calm(), blue = g.plugs[3];
-    g.place(blue.x - 4, blue.y);
+  it("the giant plug bounces the duck off", () => {
+    const g = calm(), giant = g.plugs[4];
+    g.place(giant.x - 4, giant.y);
     hold(g, ["ArrowRight"]);
     run(g, 3);
-    expect(blue.out).toBe(0);
-    expect(g.x).toBeLessThan(blue.x);
+    expect(giant.out).toBe(0);
+    expect(g.x).toBeLessThan(giant.x);
   });
 });
 
@@ -204,5 +208,206 @@ describe("slingshot skittles", () => {
     hold(g, ["ArrowRight"]);
     run(g, 2);
     expect(g.down).toBe(0);
+  });
+});
+
+describe("the duckling merry-go-round", () => {
+  it("the ducklings plop out of the slide after the duck and swim to the green plug", () => {
+    const g = new PoolLevel();
+    let splashes = 0;
+    run(g, 6, () => { splashes += g.happened.filter((h) => h.what === "splash").length; });
+    expect(splashes).toBe(11); // (the duck, then the ten)
+    expect(g.round.ready).toBe(true);
+    run(g, 6);
+    for (const k of g.round.list) { expect(k.state).toBe("dozing"); expect(Math.hypot(k.x - g.green.x, k.y - g.green.y)).toBeCloseTo(ROUND.near, 0); }
+  });
+
+  it("a player who swims round with them lines up all ten and gets the green chain off", () => {
+    const g = calm();
+    run(g, ROUND.time + 15, () => { hold(g, roundUpKeys(g.state(), g.green)); return g.goes.time > 0; });
+    expect(g.last.time).toBeGreaterThan(5);
+    expect(g.last.time).toBeLessThan(ROUND.time);
+    expect([...g.loose]).toEqual(["green"]);
+    // Then they paddle home, for another go
+    g.releaseAll();
+    g.place(0, 10);
+    run(g, ROUND.cheer + 12);
+    expect(g.round.list.every((k) => k.state === "dozing")).toBe(true);
+  });
+
+  it("they follow in a line, not in a heap", () => {
+    const g = calm();
+    run(g, ROUND.time, () => { hold(g, roundUpKeys(g.state(), g.green)); return g.round.line.length >= 5; });
+    hold(g, ["ArrowUp"]);
+    run(g, 3);
+    const [a, b, c] = g.round.line;
+    for (const [p, q] of [[g, a], [a, b], [b, c]]) expect(Math.abs(Math.hypot(p.x - q.x, p.y - q.y) - ROUND.gap)).toBeLessThan(0.7);
+  });
+
+  it("nobody catching them, some go down and are squirted back out, and all are home in the end", () => {
+    const g = calm();
+    g.place(g.green.x, g.green.y);
+    g.step(DT);
+    g.place(5, 14);
+    const seen = new Set<string>();
+    run(g, ROUND.time + 1, () => { for (const k of g.round.list) { seen.add(k.state); if (!inside(k)) throw new Error("out of the pool"); } });
+    expect([...seen]).toEqual(expect.arrayContaining(["under", "flying"]));
+    run(g, ROUND.cheer + 6);
+    expect(g.loose.size).toBe(0);
+    expect(g.round.list.every((k) => k.state === "dozing")).toBe(true);
+  });
+});
+
+describe("down the blue plughole", () => {
+  /** Go down the blue plughole and come out at a place. */
+  const goTo = (g: PoolLevel, name: PlaceName) => {
+    run(g, 3, () => g.blue.level <= 0);
+    g.place(g.blue.x, g.blue.y);
+    expect(run(g, 12, () => g.trip?.phase === "pick" && PLACES[g.trip.at].name === name)).toBe(true);
+    g.press();
+    expect(run(g, 5, () => g.perched)).toBe(true);
+    expect(PLACES[g.trip!.at].name).toBe(name);
+  };
+
+  it("draws in a duck that just floats there, from anywhere in the whirlpool", () => {
+    for (const r of [2, 3, 4]) for (const way of [0, 2, 4]) {
+      const g = calm();
+      g.place(g.blue.x, g.blue.y);
+      g.step(DT);
+      g.place(g.blue.x + r * Math.cos(way), g.blue.y + r * Math.sin(way));
+      expect(run(g, 9, () => g.trip !== null), `from ${r}, ${way}`).toBe(true);
+    }
+  });
+
+  it("comes out where it's told, and finding all three places takes the chain off", () => {
+    const g = calm();
+    for (const p of PLACES) { goTo(g, p.name); expect(Math.hypot(g.x - p.x, g.y - p.y)).toBeLessThan(0.3); }
+    expect([...g.loose]).toEqual(["blue"]);
+    expect(g.goals().find((k) => k.name === "places")!.done).toBe(true);
+  });
+
+  it("comes out by itself if nothing is picked", () => {
+    const g = calm();
+    g.place(g.blue.x, g.blue.y);
+    expect(run(g, 25, () => g.perched)).toBe(true);
+  });
+
+  it("the diving board: higher each bounce, then a dive into the pool", () => {
+    const g = calm(), tops: number[] = [];
+    let dived = false;
+    goTo(g, "board");
+    for (const _ of TRIP.bounces) { g.press(); let top = 0; run(g, 4, () => { top = Math.max(top, g.h); dived ||= g.happened.some((h) => h.what === "dive"); return top > 0 && g.t > 1 && !g.air && top > PLACES[0].z + 0.5; }); tops.push(top); }
+    run(g, 0.1, () => { dived ||= g.happened.some((h) => h.what === "dive"); });
+    expect(tops[1]).toBeGreaterThan(tops[0]);
+    expect(tops[2]).toBeGreaterThan(tops[1]);
+    expect(dived).toBe(true);
+    expect(g.trip).toBe(null);
+    expect(inside(g)).toBe(true);
+  });
+
+  it("the baby pool: it stays in until it hops out, back into the big pool", () => {
+    const g = calm(), { fountain } = PLACES[1];
+    goTo(g, "baby");
+    hold(g, ["ArrowRight"]);
+    run(g, 4);
+    expect(Math.hypot(g.x - fountain.x, g.y - fountain.y)).toBeLessThan(TRIP.baby);
+    g.releaseAll();
+    g.press();
+    expect(run(g, 3, () => g.afloat)).toBe(true);
+    expect(inside(g)).toBe(true);
+  });
+
+  it("the lilo: sails where it's steered, and the duck hops off without jumping across the pool", () => {
+    const g = calm();
+    goTo(g, "lilo");
+    const from = g.lilo.x;
+    hold(g, ["ArrowLeft"]);
+    run(g, 1.5);
+    expect(g.lilo.x).toBeLessThan(from - 4);
+    expect(g.x).toBeCloseTo(g.lilo.x + TRIP.seat);
+    g.press();
+    let last = { x: g.x, y: g.y };
+    run(g, 3, () => { expect(Math.hypot(g.x - last.x, g.y - last.y)).toBeLessThan(0.4); last = { x: g.x, y: g.y }; });
+    expect(g.afloat).toBe(true);
+    expect(Math.hypot(g.x - g.lilo.x, g.y - g.lilo.y)).toBeGreaterThan(TRIP.lilo);
+  });
+});
+
+describe("the lilo and the rest of the pool", () => {
+  /** The duck on the lilo at (x, y). */
+  const riding = (x: number, y: number) => {
+    const g = calm();
+    Object.assign(g.lilo, { x, y });
+    Object.assign(g, { trip: { phase: "there", t: 0, at: 2, bounces: 0 } });
+    g.step(DT);
+    expect(g.perched).toBe(true);
+    return g;
+  };
+  /** The furthest the duck goes in one step. */
+  const biggestStep = (g: PoolLevel, seconds: number) => { let most = 0, x = g.x, y = g.y; run(g, seconds, () => { most = Math.max(most, Math.hypot(g.x - x, g.y - y)); x = g.x; y = g.y; }); return most; };
+
+  it("the burp throws the duck off the lilo, and it lands in the water", () => {
+    const g = riding(-12, 5);
+    g.stuff(8);
+    expect(biggestStep(g, 6)).toBeLessThan(0.4);
+    expect(g.trip).toBe(null);
+    expect(g.afloat).toBe(true);
+  });
+
+  it("the duck comes down on the lilo even when it had drifted off", () => {
+    const g = calm();
+    Object.assign(g, { trip: { phase: "pick", t: 1.7, at: 2, bounces: 0 }, gulped: 1 });
+    Object.assign(g.lilo, { x: -5, y: 5, vx: 1 });
+    g.step(DT);
+    g.press();
+    run(g, 2, () => g.trip?.phase === "fly");
+    g.step(DT);
+    expect(biggestStep(g, 3)).toBeLessThan(0.4);
+    expect(g.perched).toBe(true);
+  });
+
+  it("pushes the toys out of its way", () => {
+    const g = riding(6, -14.5);
+    hold(g, ["ArrowLeft"]);
+    let nearest = 9;
+    run(g, 4, () => { for (const k of g.toys) nearest = Math.min(nearest, Math.hypot(k.x - g.lilo.x, k.y - g.lilo.y) - k.r); });
+    expect(nearest).toBeGreaterThan(0.6);
+  });
+
+  it("ducklings in line paddle home when the blue plughole takes the duck, without following it into the air", () => {
+    const g = calm();
+    run(g, ROUND.time, () => { hold(g, roundUpKeys(g.state(), g.green)); return g.round.line.length >= 4; });
+    g.releaseAll();
+    g.blue.out = 20;
+    run(g, 2);
+    g.place(g.blue.x, g.blue.y);
+    const four = [...g.round.line];
+    let top = 0;
+    expect(run(g, 3, () => g.trip !== null)).toBe(true);
+    run(g, 0.6);
+    g.press();
+    run(g, 4, () => { top = Math.max(top, ...four.map((k) => k.z)); });
+    expect(top).toBeLessThan(0.5);
+    expect(four.every((k) => k.state === "home" || k.state === "dozing")).toBe(true);
+  });
+
+  it("splashes on the board and in the baby pool are up where the duck is", () => {
+    for (const at of [0, 1]) {
+      const g = calm();
+      Object.assign(g, { trip: { phase: "pick", t: 0.8 * at, at, bounces: 0 }, gulped: 1 });
+      g.press();
+      expect(run(g, 4, () => g.happened.some((h) => h.what === "splash"))).toBe(true);
+      expect(g.happened.find((h) => h.what === "splash")!.z).toBe(PLACES[at].z);
+    }
+  });
+});
+
+describe("what the pool says", () => {
+  it("names the lit place, and what Space does there", () => {
+    const at = (phase: "pick" | "there", place: number, bounces = 0) => promptText({ wind: -1, perched: phase === "there", trip: { phase, t: 0, at: place, bounces } }, "Space");
+    expect(at("pick", 1)).toBe("Space: The baby pool!");
+    expect(at("there", 0)).toBe("Space to bounce!");
+    expect(at("there", 0, 2)).toBe("Space to dive!");
+    expect(promptText({ wind: -1, perched: false, trip: null }, "Space")).toBe("");
   });
 });

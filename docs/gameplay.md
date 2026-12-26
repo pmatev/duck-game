@@ -6,7 +6,7 @@ What the game does today, as built on `main`. The nightly docs sync keeps this p
 
 ## The game so far
 
-You're a rubber duck floating in a bathtub. There is no failure and no timer yet. You paddle, squeak, make and surf big waves, run the tap and pull the plug, which takes you down into the pipes (level 2). The pipe ride ends in the kitchen (level 3, a rough version so far), where you flood the room and surf out of the dog flap into the garden (level 4, also a rough version), where a stream carries you down to a pond. A big wave takes you from there to a water slide in the park (level 5, rough too), and the swimming pool at the bottom of it (level 6, rough too). The bathroom is laid out at real-world sizes (a 1.7 m x 0.75 m bath, 2.4 m ceiling), and the duck is a little under 15 cm long.
+You're a rubber duck floating in a bathtub. There is no failure and no timer yet. You paddle, squeak, make and surf big waves, run the tap and pull the plug, which takes you down into the pipes (level 2). The pipe ride ends in the kitchen (level 3, a rough version so far), where you flood the room and surf out of the dog flap into the garden (level 4, also a rough version), where a stream carries you down to a pond. A big wave takes you from there to a water slide in the park (level 5, rough too), and a whirlpool at the bottom of that takes you to the swimming pool (level 6, rough too). The bathroom is laid out at real-world sizes (a 1.7 m x 0.75 m bath, 2.4 m ceiling), and the duck is a little under 15 cm long.
 
 ## Controls
 
@@ -95,17 +95,20 @@ Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squa
 - **The ducklings.** All ten slide down behind the duck in two files, hopping, flipping and skipping wherever it did. They splash into the pool after it and gather round it when it stops, and Mum paddles over in her rubber ring.
 - **On the way.** Bubbles to pop (every tenth gives a burst of speed), six rubber rings to fly through, orange arrows that whoosh the duck along, beach balls to knock flying, and foam noodles to hop over (hitting one slows the duck).
 - **The pool.** The duck skips over the water like a flat stone. Squeaking just before it touches down makes a better skip, so it goes further.
-- **The card.** Points for the ride, and the best so far, kept in the browser. It leads on to the swimming pool (level 6). R starts again any time.
+- **The card.** Points for the ride, and the best so far, kept in the browser, with a button to slide again. R starts again any time.
+- **Down the plughole.** Six seconds after the duck comes to rest the paddling pool's plug glugs and pops out. Mum flies ahead, a whirlpool swirls the ducklings and then the duck down the plughole, and the picture fades to light. They come out of the yellow tube into the swimming pool (level 6).
 
 ## The swimming pool (rough version)
 
-`?level=pool` is level 6, from the button on the slide's last card, and the end of the game for now. It is a big pool with five plugs, each under a floating striped buoy. Bumping the buoy pulls the plug and starts a whirlpool with its own game. So far the red and yellow plugs work; the green, blue and giant ones bounce the duck off.
+`?level=pool` is level 6, down the plughole at the end of the slide, and the end of the game for now. It is a big pool with five plugs, each under a floating striped buoy. Bumping the buoy pulls the plug and starts a whirlpool with its own game. The giant one doesn't open yet and bounces the duck off. The ten ducklings plop out of the slide behind the duck and swim to the green plug.
 
 - **Paddling.** The duck paddles more than twice as fast as in the bath. Squeaking is also a small hop. Going faster than it can paddle, it skims over the water, slowing gently, and bounces off the sides.
 - **Red: feed the plughole.** For 45 s the whirlpool sucks in any toy shoved near it, with a glug for each. Then the plughole hiccups and burps them all back out, and a duck close by goes up with them. A duck that gets sucked down pops straight back out.
 - **Yellow: slingshot skittles.** The whirlpool carries the duck round and winds it up, quicker when paddling with the spin. An arrow shows where it would fly, and turns green when it points at the ten floating bottles. Squeaking lets go. The aim is helped a little towards the bottles, and they stand up again after 5.5 s.
-- **The giant plug.** Four chains hold it. Feeding 3 toys in one go takes the red one off, and knocking down 7 bottles in one go the yellow one.
-- **Best scores.** Most toys fed and most bottles down in one go, kept in the browser. R starts again any time.
+- **Green: duckling merry-go-round.** The whirlpool carries the ten ducklings round for up to 75 s, slowly drawing them in. Touching one adds it to a line behind the duck. One that reaches the hole goes down and is squirted back out for another go. Afterwards they paddle back to the plug.
+- **Blue: down one, up another.** The whirlpool swallows the duck, and three fountains light up in turn. Squeaking picks the lit one (after 7 s it goes by itself). The diving board bounces the duck higher each time and ends in a dive. The baby pool is for paddling in until it hops back out. On the lilo a hen is asleep until the duck lands, and then the duck can steer it round the pool.
+- **The giant plug.** Four chains hold it. Feeding 3 toys in one go takes the red one off, knocking down 7 bottles in one go the yellow one, having 6 ducklings in line at the end the green one, and visiting all three places the blue one.
+- **Best scores.** Most toys fed and most bottles down in one go, and the quickest line of ten ducklings, kept in the browser. R starts again any time.
 
 ## Views and test mode
 

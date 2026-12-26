@@ -1,5 +1,4 @@
-/** The water slide's on-screen notes: the to-do list, the count, cheers and the card at the end. It only reads the level. */
-import { levelSearch } from "./levels";
+/** The water slide's on-screen notes: the to-do list, the count, cheers and the card at the end, which goes again when the whirlpool carries everyone on. It only reads the level. */
 import { goalLines } from "./pipesHud";
 import { Shout } from "./shout";
 import type { SlideLevel } from "./slide";
@@ -30,7 +29,7 @@ export class SlideHud {
     this.counter.id = "score";
     Object.assign(this.counter.style, paper, { top: "64px", right: "12px", padding: "6px 16px", borderRadius: "18px", font: "700 17px/1.4 system-ui, sans-serif", pointerEvents: "none" });
     this.card.id = "finale";
-    Object.assign(this.card.style, paper, { left: "50%", bottom: "9%", transform: "translateX(-50%)", padding: "16px 26px", font: "600 15px/1.6 system-ui, sans-serif", textAlign: "center", display: "none", width: "max-content", maxWidth: "88vw", boxSizing: "border-box", whiteSpace: "pre-line" });
+    Object.assign(this.card.style, paper, { left: "50%", bottom: "5%", transform: "translateX(-50%)", padding: "12px 26px", font: "600 15px/1.6 system-ui, sans-serif", textAlign: "center", display: "none", width: "max-content", maxWidth: "88vw", boxSizing: "border-box", whiteSpace: "pre-line" });
     this.title.style.font = "700 22px/1.4 system-ui, sans-serif";
     const button = (id: string, text: string, style: Partial<CSSStyleDeclaration>, press: () => void) => {
       const el = document.createElement("button");
@@ -42,9 +41,7 @@ export class SlideHud {
       return el;
     };
     this.card.append(this.title, this.lines,
-      button("to-the-pool", "On to the swimming pool!", { marginTop: "12px", padding: "8px 22px", borderRadius: "20px", background: "#F2C94C", color: "#5a4636", font: "700 16px system-ui, sans-serif" }, () => { location.search = levelSearch(location.search, "pool"); }),
-      button("play-again", "Slide again!", { display: "block", margin: "10px auto 0", background: "none", color: "#6b5546", textDecoration: "underline", font: "600 14px system-ui, sans-serif" }, again),
-      button("from-the-bath", "Start again from the bath", { display: "block", margin: "10px auto 0", background: "none", color: "#6b5546", textDecoration: "underline", font: "600 14px system-ui, sans-serif" }, () => { location.search = ""; }));
+      button("play-again", "Slide again!", { marginTop: "8px", padding: "7px 22px", borderRadius: "20px", background: "#F2C94C", color: "#5a4636", font: "700 16px system-ui, sans-serif" }, again));
     document.body.append(this.note, this.counter, this.card);
   }
 
@@ -58,7 +55,7 @@ export class SlideHud {
       this.counter.style.top = innerWidth < 520 ? `${this.note.offsetTop + this.note.offsetHeight + 10}px` : "64px";
     }
     this.shout.update(dt, g.cheer);
-    if (g.finished && !this.shown) {
+    if (g.carded && !this.shown) {
       const was = best();
       if (g.score > was) keep(g.score);
       this.title.textContent = `${g.score} points!`;
@@ -68,8 +65,8 @@ export class SlideHud {
         was && g.score > was ? `A new best! (It was ${was})` : was ? `Your best: ${was}` : "",
       ].filter(Boolean).join("\n");
     }
-    this.shown = g.finished;
-    this.card.style.display = g.finished ? "block" : "none";
-    if (this.hint) this.hint.style.display = g.finished ? "none" : "";
+    this.shown = g.carded;
+    this.card.style.display = g.carded ? "block" : "none";
+    if (this.hint) this.hint.style.display = g.rest >= 0 ? "none" : "";
   }
 }

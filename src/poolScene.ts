@@ -7,6 +7,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { BASIN, SPOUT, type PlugName, type PoolLevel } from "./pool";
 import { bandFor, rippleLayer, showDuck, type WaterOptions } from "./kitchenWater";
 import { gridOver, HULL_CALM, type WaterInput } from "./ripples";
+import { PLACES, TRIP } from "./poolTrips";
 import { clock, colour, painted } from "./slideScene";
 import { celMaterial, flatMaterial, PALETTE, type PaletteKey } from "./style";
 import { sunAcross, waterColours, waterLook } from "./waterLook";
@@ -164,6 +165,29 @@ export function buildPool(scene: THREE.Scene, renderer: THREE.WebGLRenderer, opt
   many(new THREE.CylinderGeometry(0.8, 1.1, 9, 10), celMaterial("bark"), trunks);
   many(new THREE.IcosahedronGeometry(1, 3), celMaterial("hedge"), crowns);
 
+  // --- Where the blue plughole comes out: a nozzle at each place, with a ring that lights up when it's that one's turn ---
+  const nozzles = PLACES.map((p) => {
+    const at = b(p.fountain.x, p.fountain.y, p.name === "baby" ? p.z : 0), nozzle = mesh(new THREE.TorusGeometry(0.75, 0.22, 10, 28).rotateX(Math.PI / 2), celMaterial("coldTap"));
+    const lit = mesh(new THREE.TorusGeometry(1.5, 0.3, 10, 36).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#FFE27A" }), false), arrow = mesh(new THREE.ConeGeometry(0.95, 1.7, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: "#FFE27A" }), false);
+    nozzle.position.copy(at); lit.position.copy(at); arrow.position.copy(at);
+    lit.position.y += 0.15;
+    return { lit, arrow, y: at.y };
+  });
+  // The diving board
+  const [spring, baby] = PLACES, back = 33.5, plank = new THREE.Group(), length = back - spring.x + 1.1;
+  plank.position.copy(b(back, spring.y, spring.z - 0.12));
+  const wood = new THREE.Mesh(new THREE.BoxGeometry(length + 2, 0.24, 2.1).translate(1 - length / 2, 0, 0), celMaterial("coldTap")), tip = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.26, 2.12).translate(0.7 - length, 0, 0), celMaterial("petal"));
+  for (const m of [wood, tip]) { m.castShadow = m.receiveShadow = true; plank.add(m); }
+  scene.add(plank);
+  for (const side of [-0.8, 0.8]) {
+    mesh(new THREE.CylinderGeometry(0.18, 0.18, spring.z, 10), celMaterial("chrome")).position.copy(b(back - 1, spring.y + side, spring.z / 2));
+    mesh(new THREE.CylinderGeometry(0.14, 0.14, spring.z + 2, 10), celMaterial("chrome")).position.copy(b(back + 1, spring.y + side, spring.z / 2 + 1));
+  }
+  for (let i = 0; i < 4; i++) mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.6, 8).rotateX(Math.PI / 2), celMaterial("chrome")).position.copy(b(back + 1, spring.y, 1.1 + i));
+  // The baby pool: three soft rings, one on the other
+  (["hotTap", "sponge", "teal"] as const).forEach((key, i) => { mesh(new THREE.TorusGeometry(TRIP.baby + 0.3, 0.36, 14, 48).rotateX(Math.PI / 2), celMaterial(key)).position.copy(b(baby.fountain.x, baby.fountain.y, 0.55 + 0.45 * i)); });
+  mesh(plain(new THREE.CircleGeometry(TRIP.baby + 0.2, 40).rotateX(-Math.PI / 2)), painted("pool-baby", waterColours(), waterLook, "c = lightWeb(uColor, vP, uTime, 0.8, 1.0);"), false).position.copy(b(baby.fountain.x, baby.fountain.y, baby.z));
+
   const giant = level.plugs[4];
   /** A chain floating from the giant plug to each of the others, hooked on until that plug's game is done. */
   const chains = level.plugs.slice(0, 4).map((p) => {
@@ -192,6 +216,17 @@ export function buildPool(scene: THREE.Scene, renderer: THREE.WebGLRenderer, opt
       if (layer) { layer.step(dt, duck); water.m.uniforms.uHeight.value = layer.texture; }
       level.plugs.forEach((p, i) => { water.spots[i].z = p.level; water.funnels[i].z += dt * p.level * (p.name === "yellow" ? 0.95 + 0.65 * Math.max(0, level.wind) : 1.5); });
       water.bulge.value = level.bulge;
+      const { trip } = level;
+      nozzles.forEach((n, i) => {
+        const on = !!trip && trip.at === i && (trip.phase === "pick" || trip.phase === "rumble"), k = 1 + 0.12 * Math.sin(level.t * 14);
+        n.lit.visible = n.arrow.visible = on;
+        n.lit.scale.set(k, 1, k);
+        n.arrow.position.y = n.y + 4.2 + 0.5 * Math.sin(level.t * 9);
+        n.arrow.rotation.y = 3 * level.t;
+      });
+      // (it bends when it's landed on or pushed off, and quivers after)
+      const onBoard = trip && trip.phase === "there" && PLACES[trip.at].name === "board";
+      plank.rotation.z = onBoard || Math.abs(plank.rotation.z) > 0.002 ? 0.1 * level.bump * Math.cos((1 - level.bump) * 12) : 0;
       for (const c of chains) {
         // Unhooked, it splashes loose and sinks
         c.off = level.loose.has(c.name) ? Math.min(1, c.off + dt / 1.6) : 0;

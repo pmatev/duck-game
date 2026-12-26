@@ -15,32 +15,32 @@ A flat, cel-shaded look. Rounded objects (the duck, the tub) get two shading ban
 
 | File | What it does | Last changed |
 | --- | --- | --- |
-| `art/scenes/duck_flat.py` | Rubber duck bathroom in a flat-shaded, Untitled-Goose-style look | 2026-12-12 |
-| `art/scenes/duck_poses.py` | Duck model sheet: a turnaround row and a row of expressive poses | 2026-12-12 |
-| `art/scenes/duck_rig.py` | Metaball rubber duck with independently posable parts | 2026-12-12 |
-| `art/scenes/export_duck.py` | Export the metaball duck as a game-ready, skinned glTF for the browser game | 2026-12-12 |
+| `art/scenes/duck_flat.py` | Rubber duck bathroom in a flat-shaded, Untitled-Goose-style look | 2026-12-13 |
+| `art/scenes/duck_poses.py` | Duck model sheet: a turnaround row and a row of expressive poses | 2026-12-13 |
+| `art/scenes/duck_rig.py` | Metaball rubber duck with independently posable parts | 2026-12-13 |
+| `art/scenes/export_duck.py` | Export the metaball duck as a game-ready, skinned glTF for the browser game | 2026-12-13 |
 | `art/scenes/export_npcs.py` | The six NPCs, exported as static glTF models for the game | 2026-12-13 |
 | `art/scenes/npc_rig.py` | Rigs and animations for the NPCs (used by export_npcs.py) | 2026-12-13 |
 | `art/scenes/npc_sculpt.py` | Sculpt-style character building for the NPCs: organic, continuous surfaces instead of | 2026-12-13 |
 | `art/scenes/pipes_art.py` | The pipes level's art (level 2): pipe joints, the caps on the pipes' ends, the plughole's flange and the | 2026-12-24 |
-| `art/scenes/style.py` | Shared art style for the rubber-duck project | 2026-12-12 |
+| `art/scenes/style.py` | Shared art style for the rubber-duck project | 2026-12-13 |
 
 **Reference renders and scenes** (`art/renders/`, Git LFS)
 
 | File | Size | File size | Last changed |
 | --- | --- | --- | --- |
-| `art/renders/duck_bathroom_toon.blend` | Blender scene | 434 KB | 2026-12-12 |
-| `art/renders/duck_bathroom_toon.png` | 1600 x 900 px | 1667 KB | 2026-12-12 |
-| `art/renders/duck_closeup_toon.png` | 1600 x 900 px | 1424 KB | 2026-12-12 |
-| `art/renders/duck_game_rig.blend` | Blender scene | 311 KB | 2026-12-12 |
-| `art/renders/duck_pose_sheet.blend` | Blender scene | 275 KB | 2026-12-12 |
-| `art/renders/duck_pose_sheet.png` | 1600 x 900 px | 1476 KB | 2026-12-12 |
+| `art/renders/duck_bathroom_toon.blend` | Blender scene | 0 KB | 2026-12-13 |
+| `art/renders/duck_bathroom_toon.png` | not a PNG | 0 KB | 2026-12-13 |
+| `art/renders/duck_closeup_toon.png` | not a PNG | 0 KB | 2026-12-13 |
+| `art/renders/duck_game_rig.blend` | Blender scene | 0 KB | 2026-12-13 |
+| `art/renders/duck_pose_sheet.blend` | Blender scene | 0 KB | 2026-12-13 |
+| `art/renders/duck_pose_sheet.png` | not a PNG | 0 KB | 2026-12-13 |
 
 **Game models** (`public/models/`)
 
 | File | Contents | File size | Last changed |
 | --- | --- | --- | --- |
-| `public/models/duck.glb` | 1 meshes, 5058 vertices, 10096 triangles; 10 bones (root, body, tail, wing_L, wing_R, neck, beak_U, beak_L, eye_L, eye_R); materials: duck, beak, eye; 0 animations | 282 KB | 2026-12-12 |
+| `public/models/duck.glb` | 1 meshes, 5058 vertices, 10096 triangles; 10 bones (root, body, tail, wing_L, wing_R, neck, beak_U, beak_L, eye_L, eye_R); materials: duck, beak, eye; 0 animations | 282 KB | 2026-12-13 |
 | `public/models/pipes.glb` | 8 meshes, 4048 vertices, 2828 triangles; no skeleton; materials: paint; 0 animations | 22 KB | 2026-12-24 |
 <!-- /sync:inventory -->
 
