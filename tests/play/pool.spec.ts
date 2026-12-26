@@ -130,14 +130,15 @@ test("pool: the giant plug spins everything down, and the duck and ducklings pop
   await expect(game.page.locator("#score")).toHaveText("37 still swirling");
   await expect(game.page.locator("#todo")).toContainText("☑ Pull the giant plug!");
   let s = await state(game);
-  for (let i = 0; i < 60 && !(s.gulped > 1); i++) { await game.step(20); s = await state(game); }
+  // (nothing here looks at the picture, and drawing the whole pool 50 times took a minute on GitHub)
+  for (let i = 0; i < 60 && !(s.gulped > 1); i++) { await game.step(20, undefined, false); s = await state(game); }
   expect(s.finale?.left).toBe(0);
   const home = game.page.waitForURL(/level=bath.*from=pool/);
-  await game.step(40).catch(() => {}); // (the page may leave before it answers)
+  await game.step(40, undefined, false).catch(() => {}); // (the page may leave before it answers)
   await home;
   await game.page.waitForFunction(() => (window as any).__ready && (window as any).__game.view === "bath");
   expect(await game.page.evaluate(() => localStorage.getItem("duck-pool-chains"))).toBe("[]"); // (the next visit is a new game)
-  await game.seconds(8);
+  await game.seconds(8, false);
   const bath = (await game.state()) as unknown as { arriving: boolean; x: number; ducklings: { state: string }[] };
   expect(bath.arriving).toBe(false);
   expect(bath.ducklings.map((k) => k.state)).toEqual(Array(10).fill("afloat"));
