@@ -1,6 +1,6 @@
 /**
  * How water looks, in every level: its colours, the hard bands of light on its slopes, foam (along edges, round the
- * duck, on crests, in the duck's trail), and the web of light on open water, which a current carries along and draws out.
+ * duck, on crests, in the duck's trail), the bright patches on running water, and the sun's light on open water.
  * The bath set the style. Each level's water file decides where its water is and what stands in it, and paints it with these.
  *
  * What differs on purpose: the pipes keep their own clear, glowing water (src/pipesWater.ts), as they are dark.
@@ -11,6 +11,9 @@ import { AMBIENT, PALETTE, SUN, sunDirection } from "./style";
 
 /** Ripple cells (units) in the bath, which the light on ripples is tuned for. */
 export const CELL = 0.036;
+
+/** To compare, for Peter to pick (then the other goes): ?look=web draws still water with a web of light rather than the running water's patches. */
+const PATCHES = typeof location === "undefined" || new URLSearchParams(location.search).get("look") !== "web";
 
 /** Deep water's colour, as a share of shallow water's (PALETTE.water). */
 const DEEP = new THREE.Color(0.78, 0.86, 0.95);
@@ -68,14 +71,21 @@ export const waterLook = /* glsl */ `
     float on = smoothstep(0.75, 0.95, sin(t * 2.0 + hash(cell) * 40.0));
     return step(0.92, hash(cell + 3.1)) * on * (1.0 - smoothstep(0.05, 0.07, length(f * vec2(1.0, 1.7))));
   }
-  /**
-   * The web of light on open water, still or running. p = (along, across) on the water itself, so that it goes along with
-   * a current, and 'pull' is how much longer the current draws it out (1 = still water).
-   */
-  vec3 lightWeb(vec3 c, vec2 p, float t, float size, float pull) {
-    vec2 q = p * vec2(0.9 / pull, 0.9) / size;
-    float web = abs(noise(q + t * 0.35) - noise(q - t * 0.3 + vec2(9.0, -5.0)));
-    return mix(c, uColor * 1.1 + 0.05, 0.8 * (1.0 - smoothstep(0.03, 0.06, web)));
+  /** Running water's bright patches of light, at p = (along, across) on the water itself, so they go along with it. */
+  vec3 streaks(vec3 c, vec2 p, float on) {
+    float s = noise(vec2(p.x * 0.55, p.y * 4.5)) * noise(vec2(p.x * 0.8 + 7.0, p.y * 2.2));
+    return mix(c, uColor * 1.15 + 0.06, on * smoothstep(0.36, 0.42, s));
+  }
+  /** Still water out in the sun. */
+  vec3 sunlit(vec3 c, vec2 p, float t, float size) {
+    vec2 q = p / size;
+    ${PATCHES ? `
+    // The running water's patches, rounder, drifting lazily and changing shape as they go
+    float s = noise(vec2(q.x * 0.9 + t * 0.12, q.y * 2.4)) * noise(vec2(q.x * 1.3 - t * 0.16 + 7.0, q.y * 1.5 + t * 0.1));
+    return mix(c, uColor * 1.15 + 0.06, smoothstep(0.36, 0.40, s));` : `
+    // A web of light drifting over it
+    float web = abs(noise(q * 0.9 + t * 0.35) - noise(q * 0.9 - t * 0.3 + vec2(9.0, -5.0)));
+    return mix(c, uColor * 1.1 + 0.05, 0.8 * (1.0 - smoothstep(0.03, 0.06, web)));`}
   }
 `;
 

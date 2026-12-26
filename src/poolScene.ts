@@ -41,7 +41,7 @@ function waterMaterial(level: PoolLevel, res: { x: number; y: number }) {
     vec2 q = abs(vP) - vec2(${(BASIN.x - BASIN.corner).toFixed(1)}, ${(BASIN.y - BASIN.corner).toFixed(1)});
     float side = ${BASIN.corner.toFixed(1)} - (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0));
     c = mix(uColor, uDeep, smoothstep(1.0, 8.0, side + 2.0 * noise(vP * 0.2)));
-    c = lightWeb(c, vP, uTime, 2.0, 1.0);
+    c = sunlit(c, vP, uTime, 1.6);
     vec2 uv = vP / vec2(${(2 * BASIN.x).toFixed(1)}, ${(2 * BASIN.y).toFixed(1)}) + 0.5;
     c = lightBands(c, -dot(uBand * slopeOf(uHeight, uv, uTexel), uSunDir));
     for (int i = 0; i < ${n}; i++) {
@@ -186,7 +186,7 @@ export function buildPool(scene: THREE.Scene, renderer: THREE.WebGLRenderer, opt
   for (let i = 0; i < 4; i++) mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.6, 8).rotateX(Math.PI / 2), celMaterial("chrome")).position.copy(b(back + 1, spring.y, 1.1 + i));
   // The baby pool: three soft rings, one on the other
   (["hotTap", "sponge", "teal"] as const).forEach((key, i) => { mesh(new THREE.TorusGeometry(TRIP.baby + 0.3, 0.36, 14, 48).rotateX(Math.PI / 2), celMaterial(key)).position.copy(b(baby.fountain.x, baby.fountain.y, 0.55 + 0.45 * i)); });
-  mesh(plain(new THREE.CircleGeometry(TRIP.baby + 0.2, 40).rotateX(-Math.PI / 2)), painted("pool-baby", waterColours(), waterLook, "c = lightWeb(uColor, vP, uTime, 0.8, 1.0);"), false).position.copy(b(baby.fountain.x, baby.fountain.y, baby.z));
+  mesh(plain(new THREE.CircleGeometry(TRIP.baby + 0.2, 40).rotateX(-Math.PI / 2)), painted("pool-baby", waterColours(), waterLook, "c = sunlit(uColor, vP, uTime, 0.8);"), false).position.copy(b(baby.fountain.x, baby.fountain.y, baby.z));
 
   const giant = level.plugs[4];
   /** A chain floating from the giant plug to each of the others, hooked on until that plug's game is done. */

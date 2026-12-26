@@ -82,9 +82,9 @@ const fragment = /* glsl */ `
     vec3 c = mix(uDeep, uColor, smoothstep(uRimX - 0.8, uRimX + 0.3, p.x));
     c = lightBands(c, -dot(grad, uSunDir));
 
-    // The river's web of light, drawn out and carried along at its own speed
+    // The river's bright patches, carried along at its own speed
     float on = smoothstep(2.0, uRimX, p.x);
-    c = mix(c, lightWeb(c, vec2(p.x - uFlowed, p.y), uTime, 0.6, 3.4), on);
+    c = streaks(c, vec2(p.x - uFlowed, p.y), on);
 
     // Foam: crests, the front edge, the sides, round the appliances and the board, the tap's landing, round the duck and its trail, and sparkles
     float n = noise(p * 5.0 + uTime * 0.6);

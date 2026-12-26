@@ -91,7 +91,7 @@ const streamFragment = /* glsl */ `
     vec4 ripple = near ? texture2D(uHeight, uv) : vec4(0.0);
     vec3 c = mix(uDeep, uColor, smoothstep(0.35, 0.95, abs(d) / vRun.y));
     if (near) c = lightBands(c, -dot(uBand * slopeOf(uHeight, uv, uTexel), vSun));
-    c = lightWeb(c, vec2(3.0 * run, d), uTime, 0.9, 3.4);
+    c = streaks(c, vec2(1.8 * run, d), 1.0);
     float n = noise(vec2(run * 3.0, d * 4.0));
     // Foam: down the falls, along the banks, and round the stones and the island, trailing off downstream; and the duck's
     float foam = step(1.0 - vRun.z, 0.25 + 0.7 * n) * step(0.05, vRun.z);
@@ -131,7 +131,7 @@ const pondFragment = /* glsl */ `
     vec2 uv = (p - uBox.xy) / uBox.zw;
     grad += uBand * slopeOf(uHeight, uv, uTexel);
     vec3 c = mix(uColor, uDeep, smoothstep(1.0, 5.0, side + 1.5 * noise(p * 0.5)));
-    c = lightWeb(c, p, uTime, 1.0, 1.0);
+    c = sunlit(c, p, uTime, 1.0);
     c = lightBands(c, -dot(grad, uSunDir));
     float n = noise(p * 5.0 + uTime * 0.6);
     float foam = smoothstep(0.16, 0.20, swell * (0.6 + 0.7 * n));

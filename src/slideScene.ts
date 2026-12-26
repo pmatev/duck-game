@@ -166,12 +166,12 @@ export function buildFlume(scene: THREE.Object3D, b: ToThree, level: SlideLevel,
     float run = vUv.x - uTime * 9.0, d = vUv.y;
     c = mix(uDeep, uColor, smoothstep(0.1, 0.9, abs(d)));
     vec2 p = vec2(run, ${((FLUME.radius - FLUME.depth) * WET).toFixed(2)} * d);
-    // (drawn out further than a stream's: the duck goes by at up to 30 units a second)
-    c = lightWeb(c, p, uTime, 0.6, 7.0);
-    float n = noise(vec2(run * 0.8, d * 9.0));
+    // (the stream's patches, drawn out further: the duck goes by at up to 30 units a second)
+    c = streaks(c, p * vec2(0.75, 1.0), 1.0);
+    float n = noise(vec2(run * 1.2, d * 9.0));
     float foam = edgeFoam(${((FLUME.radius - FLUME.depth) * WET).toFixed(2)} - abs(p.y), p * vec2(0.4, 1.0), uTime, 1.4);
-    // White only where it's steep, or a jump lands
-    foam = max(foam, step(1.0 - vWhite, 0.2 + 0.75 * n) * step(0.05, vWhite));
+    // Flecks of white all the way down, and more where it's steep or a jump lands
+    foam = max(foam, step(1.0 - max(vWhite, 0.2), 0.2 + 0.75 * n));
     c = mix(c, uFoam, foam);
   `, THREE.DoubleSide);
   const WAVES = 12;
@@ -339,7 +339,7 @@ export function buildSlide(scene: THREE.Scene, renderer: THREE.WebGLRenderer, op
     float off = length(d), on = uHole.z;
     if (uHole.w > 0.0 && vWhite < 0.5 && off < WHIRL_REACH - 0.1) discard;
     c = mix(uColor, uDeep, smoothstep(1.0, 9.0, side + 2.0 * noise(p * 0.2)));
-    c = lightWeb(c, p, uTime, 2.0, 1.0);
+    c = sunlit(c, p, uTime, 1.6);
     float foam = max(edgeFoam(side, p, uTime, 2.0), twinkles(p, uTime, 2.0));
     if (all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
       c = lightBands(c, -dot(uBand * slopeOf(uHeight, uv, uTexel), uSunDir));
