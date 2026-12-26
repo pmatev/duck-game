@@ -11,7 +11,6 @@ import { buildGarden } from "./gardenScene";
 import { GardenWater, waterZ } from "./gardenWater";
 import { GamepadInput, TouchStick } from "./input";
 import { onwardSearch } from "./levels";
-import { HULL_CALM } from "./ripples";
 import { celMaterial, makeSun, PALETTE, sunDirection, type PaletteKey } from "./style";
 import { Whiteout } from "./whiteout";
 
@@ -39,7 +38,7 @@ const DUCKLING = 0.25, MUM = 0.85;
 /** Ducklings further than this from the duck aren't drawn. */
 const SEEN = 60;
 
-export interface GardenHooks { level: GardenLevel; whiteout: () => number }
+export interface GardenHooks { level: GardenLevel; whiteout: () => number; ripplePeak: () => number }
 
 /** A duck of another colour. */
 export function tinted(scale: number, key: PaletteKey) {
@@ -48,14 +47,14 @@ export function tinted(scale: number, key: PaletteKey) {
   return duck;
 }
 
-export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchParams, fov: number): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: GardenHooks } {
+export function setupGarden(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b: ToThree, params: URLSearchParams, fov: number): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: GardenHooks } {
   const zoom = Number(params.get("zoom")) || 1;
   const level = new GardenLevel(new THREE.Vector2(1, 0)), s = level.sim, c = level.course;
   scene.background = new THREE.Color(PALETTE.sky);
   scene.fog = null;
   const sun = makeSun(24, new THREE.Vector3(), 60);
   scene.add(sun, sun.target);
-  const garden = buildGarden(scene, b, level), water = new GardenWater(level, scene, b);
+  const garden = buildGarden(scene, b, level), water = new GardenWater(level, scene, renderer, b, { ripples: params.get("water") !== "flat", sync: params.has("test") });
   // In from the kitchen's light, and out into the slide's
   const light = new Whiteout(scene, params.get("from") === "kitchen" ? 1 : 0);
   let leaving = false;
@@ -142,7 +141,7 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
   }
 
   const rollQ = new THREE.Quaternion();
-  let lean = 0, riding = 0, mumSqueak = 0;
+  let lean = 0, riding = 0, mumSqueak = 0, lastBump = 0, lastSqueak = 0;
   const update = (dt: number) => {
     pad.poll();
     const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
@@ -154,7 +153,7 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
     const { t, squeak, paddle, heading, bump, turnRate } = s, carried = level.mode === "carried", afloat = level.mode === "water" || (carried && level.hopZ <= 0);
     riding += ((s.surfing || carried ? 1 : 0) - riding) * (1 - Math.exp(-dt / 0.2));
     const through = s.vel.clone().sub(s.flow), speed = through.length();
-    fl.ride(afloat && level.onPond && !carried ? level.waves.hull(s.pos.x, s.pos.y, heading) : { height: 0, slopeX: 0, slopeY: 0 }, heading, HULL_CALM);
+    fl.ride(afloat && level.onPond && !carried ? level.waves.hull(s.pos.x, s.pos.y, heading) : { height: 0, slopeX: 0, slopeY: 0 }, heading, water.underHull);
     fl.update(dt, afloat ? through : new THREE.Vector2(), heading, bump, squeak, false);
     // Nose along the slope: up a ramp, down a fall, and over the top of a flight
     const steep = carried ? (level.surgeAt(s.pos.x - 0.5, c.mouth.y) - level.surgeAt(s.pos.x + 0.4, c.mouth.y)) / 0.9 : afloat ? (level.onPond ? 0 : (c.zAt(level.s - 0.4) + c.rampAt(level.s - 0.4, level.d) - c.zAt(level.s + 0.4) - c.rampAt(level.s + 0.4, level.d)) / 0.8) : -level.vz / 9;
@@ -201,11 +200,14 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
 
     level.apples.forEach((a, i) => { appleMesh[i].position.copy(b(a.pos.x, a.pos.y, a.z + 0.12)); appleMesh[i].rotation.set(0.3 * Math.sin(level.t * 2 + i), level.t * 0.4 + i, 0.3); });
     garden.update(dt);
-    water.update(dt);
+    water.update(dt, level.mode === "water" ? {
+      pos: s.pos, vel: through, heading, heaveVel: fl.heaveVel, bump: bump > lastBump + 1e-6 ? bump : 0, squeak: squeak > lastSqueak + 1e-6, runUp: Math.max(s.runUp, riding),
+    } : null);
+    if (dt > 0) { lastBump = bump; lastSqueak = squeak; }
     hud.update(dt);
     placeCamera(dt);
   };
   snap();
   placeCamera(0);
-  return { camera: cam, update, hooks: { level, whiteout: () => light.show } };
+  return { camera: cam, update, hooks: { level, whiteout: () => light.show, ripplePeak: () => water.ripplePeak() } };
 }

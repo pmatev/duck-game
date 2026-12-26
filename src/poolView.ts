@@ -4,9 +4,11 @@
  */
 import * as THREE from "three";
 import { Duck } from "./duck";
+import { Float } from "./float";
 import { tinted } from "./gardenView";
-import { Bits } from "./gardenWater";
+import { Bits } from "./splash";
 import { GamepadInput, TouchStick } from "./input";
+import { HULL_CALM } from "./ripples";
 import { BASIN, FLING, PoolLevel, RACK, SWIM, type ToyKind } from "./pool";
 import { PoolHud } from "./poolHud";
 import { buildPool, PLUG_COLOURS } from "./poolScene";
@@ -31,7 +33,7 @@ const CAMERA = {
 };
 const SINK = 0.1;
 
-export interface PoolHooks { level: PoolLevel }
+export interface PoolHooks { level: PoolLevel; ripplePeak: () => number }
 
 /** A little sign that always faces the camera. */
 function sign(text: string) {
@@ -49,14 +51,14 @@ function sign(text: string) {
   return s;
 }
 
-export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParams, fov: number): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: PoolHooks } {
+export function setupPool(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b: ToThree, params: URLSearchParams, fov: number): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: PoolHooks } {
   const zoom = Number(params.get("zoom")) || 1, level = new PoolLevel();
   scene.background = new THREE.Color("#BFE3F2");
   scene.fog = null;
   const sun = makeSun(34, new THREE.Vector3(), 80);
   sun.shadow.normalBias = 0.08;
   scene.add(sun, sun.target);
-  const pool = buildPool(scene, b, level);
+  const pool = buildPool(scene, renderer, { ripples: params.get("water") !== "flat", sync: params.has("test") }, b, level);
   const duck = new Duck(0.5), size = duck.object.scale.clone();
   scene.add(duck.object);
 
@@ -174,6 +176,7 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
     hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to paddle · Tap to hop, or to let go" : "Arrow keys or WASD to paddle · Space to hop, or to let go · R to start again";
   }
 
+  const fl = new Float();
   const up = new THREE.Vector3(), tilt = new THREE.Quaternion(), tipped = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   /** Tilt something floating at (x, y) to lie along the water. */
   const lie = (o: THREE.Object3D, x: number, y: number, how = 1) => {
@@ -204,6 +207,10 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
 
     // --- The duck ---
     const sq = g.squeak > 0 ? Math.sin(g.squeak * Math.PI) : 0, wobble = g.bump * Math.sin((1 - g.bump) * Math.PI * 3), flying = g.air, fast = g.skimming, riding = g.wind >= 0;
+    // It rocks on its own ripples, as in the bath (its speed as the water feels it: no harder than paddling in the bath, or it would all be foam)
+    const afloat = !flying && g.gulped < 0, vel = new THREE.Vector2(g.vx, g.vy).multiplyScalar(2 / SWIM.paddle).clampLength(0, 2.4);
+    fl.ride({ height: 0, slopeX: 0, slopeY: 0 }, g.heading, afloat ? pool.underHull : HULL_CALM);
+    fl.update(dt, afloat ? vel : new THREE.Vector2(), g.heading, g.bump, g.squeak, false);
     duck.object.quaternion.identity();
     duck.setPose({
       turn: THREE.MathUtils.radToDeg(g.heading),
@@ -211,14 +218,14 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
       beak_open: 26 * sq + (flying && g.h > 2 ? 18 : 0) + (riding ? 10 * g.wind : 0),
       eyes: flying && g.h > 2 ? "wide" : sq > 0.3 || fast || riding ? "happy" : "open",
       head_pitch: -8 * sq + 3 * Math.sin(t * 1.3), tail_lift: 12 * sq + 10 * g.paddling * Math.sin(t * 14),
-      lean: Math.min(9, 0.7 * g.speed) * (flying ? 0.3 : 1), wing_flap: flying ? 45 + 25 * Math.sin(t * 28) : riding ? 25 * g.wind * (1 + Math.sin(t * 24)) : fast ? 35 : 22 * sq,
+      lean: Math.min(9, 0.7 * g.speed) * (flying ? 0.3 : 1) + (afloat ? fl.pitch + fl.wavePitch : 0), wing_flap: flying ? 45 + 25 * Math.sin(t * 28) : riding ? 25 * g.wind * (1 + Math.sin(t * 24)) : fast ? 35 : 22 * sq,
     });
     const turned = Math.atan2(Math.sin(g.heading - lastHeading), Math.cos(g.heading - lastHeading));
     lastHeading = g.heading;
     if (dt > 0) lean += (THREE.MathUtils.clamp(-(turned / dt) * g.speed * 0.022, -0.35, 0.35) - lean) * (1 - Math.exp(-8 * dt));
     duck.object.quaternion.premultiply(tilt.setFromAxisAngle(tipped.copy(b(Math.cos(g.heading), Math.sin(g.heading), 0)), lean));
     if (!flying) lie(duck.object, g.x, g.y, 0.9);
-    duck.object.position.copy(b(g.x, g.y, (flying ? g.h : g.waterAt(g.x, g.y) + 0.03 * Math.sin(t * 2.1)) - SINK));
+    duck.object.position.copy(b(g.x, g.y, (flying ? g.h : g.waterAt(g.x, g.y) + fl.height) - SINK));
     duck.object.scale.copy(size);
     if (g.gulped >= 0) {
       // Down the plughole, spinning
@@ -227,12 +234,11 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
       duck.object.rotateY(14 * k);
       duck.object.position.y -= 1.2 * k;
     }
-    // Its wake: drops off the bow when it's fast, rings behind it as it goes
+    // Drops off the bow when it's fast (its wake is in the live ripples)
     if (!flying && g.gulped < 0 && dt > 0) {
       wake += dt * g.speed;
       if (wake > (fast ? 1.6 : 1.1)) {
         wake = 0;
-        if (!riding) pool.ripple(g.x - 0.6 * Math.cos(g.heading), g.y - 0.6 * Math.sin(g.heading), fast ? 0.28 : 0.12);
         if (fast || riding) for (const side of [-1, 1]) drops.add(g.x, g.y, g.waterAt(g.x, g.y) + 0.2, 0.4 * g.vx - side * 3 * Math.sin(g.heading), 0.4 * g.vy + side * 3 * Math.cos(g.heading), 3.5 + 2 * rnd(), 0.13, 0.5);
       }
     }
@@ -292,10 +298,10 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
     // White water thrown up round a whirlpool's mouth
     if (dt > 0 && rnd() < 9 * dt) for (const p of [red, yellow]) if (p.level > 0.5) { const a = rnd() * 6.283, r = 1.1 + 0.6 * rnd(); drops.add(p.x + r * Math.cos(a), p.y + r * Math.sin(a), g.waterAt(p.x + r, p.y), -4 * Math.sin(a), 4 * Math.cos(a), 3 + 2 * rnd(), 0.1, 0.5); }
     drops.update(dt);
-    pool.update(dt);
+    pool.update(dt, afloat ? { pos: new THREE.Vector2(g.x, g.y), vel, heading: g.heading, heaveVel: fl.heaveVel, bump: 0, squeak: false } : null);
     hud.update(dt);
     placeCamera(dt);
   };
   placeCamera(0);
-  return { camera: cam, update, hooks: { level } };
+  return { camera: cam, update, hooks: { level, ripplePeak: pool.ripplePeak } };
 }

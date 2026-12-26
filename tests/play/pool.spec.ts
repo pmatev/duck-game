@@ -82,7 +82,7 @@ test.describe("pool on a phone", () => {
 });
 
 test.describe("pool showcase", () => {
-  test.use({ viewport: { width: 1280, height: 720 } });
+  test.use({ ripples: true, viewport: { width: 1280, height: 720 } });
 
   test("splash in and feed the plughole", async ({ game }) => {
     test.skip(!game.recording, "only for the clips");

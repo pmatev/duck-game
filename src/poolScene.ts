@@ -5,15 +5,19 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { BASIN, SPOUT, type PlugName, type PoolLevel } from "./pool";
+import { bandFor, rippleLayer, showDuck, type WaterOptions } from "./kitchenWater";
+import { gridOver, HULL_CALM, type WaterInput } from "./ripples";
 import { clock, colour, painted } from "./slideScene";
 import { celMaterial, flatMaterial, PALETTE, type PaletteKey } from "./style";
+import { sunAcross, waterColours, waterLook } from "./waterLook";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
 export const PLUG_COLOURS: Record<PlugName, string> = { red: "#E4574C", yellow: "#F2B632", green: "#58B368", blue: "#4C86D6", giant: "#5B5870" };
 /** How big each plug looks. */
 export const PLUG_SIZE: Record<PlugName, number> = { red: 1.5, yellow: 1.5, green: 1.5, blue: 1.5, giant: 4 };
-const RINGS = 14;
+/** The live ripples, as in the bath: cells (units), steps a second (few, as big cells make fast waves), and how much bigger than life they are, as the camera is far off. */
+const RIPPLES = { cell: 0.1, steps: 42, size: 1.6 };
 
 /** A rounded rectangle, `grow` units bigger all round than the pool. */
 function outline(grow: number) {
@@ -23,20 +27,22 @@ function outline(grow: number) {
   return s;
 }
 
-function waterMaterial(level: PoolLevel) {
+function waterMaterial(level: PoolLevel, res: { x: number; y: number }) {
   const n = level.plugs.length, spots = level.plugs.map((p) => new THREE.Vector4(p.x, p.y, 0, p.reach)), funnels = level.plugs.map((p) => new THREE.Vector4(p.wide, p.deep, 0, PLUG_SIZE[p.name]));
-  const rings = Array.from({ length: RINGS }, () => new THREE.Vector4(0, 0, -99, 0)), bulge = { value: 0 }, open = level.plugs.map(() => 0);
+  const bulge = { value: 0 }, open = level.plugs.map(() => 0);
   const m = painted("pool-water", {
-    uColor: colour(PALETTE.water), uDeep: colour("#6CC3DB"), uFoam: colour(PALETTE.bubble), uHole: colour("#1F4B63"),
-    uSpot: { value: spots }, uFunnel: { value: funnels }, uTint: { value: level.plugs.map((p) => new THREE.Color(PLUG_COLOURS[p.name])) }, uRing: { value: rings }, uBulge: bulge, uOpen: { value: open },
-  }, `uniform vec3 uColor, uDeep, uFoam, uHole, uTint[${n}]; uniform vec4 uSpot[${n}], uFunnel[${n}], uRing[${RINGS}]; uniform float uOpen[${n}];`, `
+    ...waterColours(), uHole: colour("#1F4B63"),
+    uSpot: { value: spots }, uFunnel: { value: funnels }, uTint: { value: level.plugs.map((p) => new THREE.Color(PLUG_COLOURS[p.name])) }, uBulge: bulge, uOpen: { value: open },
+    uHeight: { value: null as THREE.Texture | null }, uTexel: { value: new THREE.Vector2(1 / res.x, 1 / res.y) }, uBand: { value: bandFor(RIPPLES.cell) }, uSunDir: { value: sunAcross() }, uDuck: { value: new THREE.Vector4() },
+  }, `uniform sampler2D uHeight; uniform vec2 uTexel, uSunDir; uniform float uBand; uniform vec4 uDuck;
+    uniform vec3 uHole, uTint[${n}]; uniform vec4 uSpot[${n}], uFunnel[${n}]; uniform float uOpen[${n}];\n${waterLook}`, `
     float n = noise(vP * 0.7 + uTime * 0.5), foam = 0.0;
     vec2 q = abs(vP) - vec2(${(BASIN.x - BASIN.corner).toFixed(1)}, ${(BASIN.y - BASIN.corner).toFixed(1)});
     float side = ${BASIN.corner.toFixed(1)} - (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0));
     c = mix(uColor, uDeep, smoothstep(1.0, 8.0, side + 2.0 * noise(vP * 0.2)));
-    // Light dancing on the bottom
-    float web = abs(noise(vP * 0.45 + uTime * 0.35) - noise(vP * 0.45 - uTime * 0.3 + 9.0));
-    c = mix(c, uColor * 1.1 + 0.06, 1.0 - smoothstep(0.03, 0.06, web));
+    c = sunWeb(c, vP, uTime, 2.0);
+    vec2 uv = vP / vec2(${(2 * BASIN.x).toFixed(1)}, ${(2 * BASIN.y).toFixed(1)}) + 0.5;
+    c = lightBands(c, -dot(uBand * slopeOf(uHeight, uv, uTexel), uSunDir));
     for (int i = 0; i < ${n}; i++) {
       vec2 d = vP - uSpot[i].xy;
       float r = length(d), on = uSpot[i].z, big = uFunnel[i].w;
@@ -56,14 +62,8 @@ function waterMaterial(level: PoolLevel) {
       if (r < hole) { c = uHole; foam = 0.0; }
       else if (r < hole + 0.16) foam = 1.0;
     }
-    foam = max(foam, 1.0 - smoothstep(0.35, 0.45, side - 0.35 * n));
-    for (int i = 0; i < ${RINGS}; i++) {
-      float hard = uRing[i].w, life = 0.8 + 1.4 * hard, age = uTime - uRing[i].z, r = length(vP - uRing[i].xy);
-      if (hard <= 0.0 || age < 0.0 || age > life) continue;
-      float k = 1.0 - age / life;
-      foam = max(foam, step(abs(r - 0.5 - (2.0 + 3.0 * hard) * age), (0.12 + 0.35 * hard) * k * (0.6 + 0.8 * n)));
-      foam = max(foam, step(r, 2.4 * hard * k * (0.5 + 0.7 * n)) * step(0.3, hard));
-    }
+    foam = max(foam, max(edgeFoam(side, vP, uTime, 2.0), twinkles(vP, uTime, 2.0)));
+    foam = max(foam, max(rippleFoam(texture2D(uHeight, uv), vP), duckFoam(vP, uDuck, uTime)));
     c = mix(c, uFoam, foam);`);
   // (the same shape as PoolLevel.waterAt)
   m.vertexShader = m.vertexShader.replace("void main() {", `uniform vec4 uSpot[${n}], uFunnel[${n}]; uniform float uBulge;
@@ -77,10 +77,10 @@ function waterMaterial(level: PoolLevel) {
       return z + uBulge * exp(-dot(d, d) / 6.0);
     }
     void main() {`).replace("#include <begin_vertex>", "#include <begin_vertex>\n transformed.y += waterAt(vec2(position.x, -position.z));");
-  return { m, spots, funnels, rings, bulge, open };
+  return { m, spots, funnels, bulge, open };
 }
 
-export function buildPool(scene: THREE.Scene, b: ToThree, level: PoolLevel) {
+export function buildPool(scene: THREE.Scene, renderer: THREE.WebGLRenderer, opts: WaterOptions, b: ToThree, level: PoolLevel) {
   let seed = 9;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material, cast = true) => {
@@ -93,7 +93,8 @@ export function buildPool(scene: THREE.Scene, b: ToThree, level: PoolLevel) {
   const plain = (geo: THREE.BufferGeometry) => { geo.setAttribute("aWhite", new THREE.Float32BufferAttribute(new Array(geo.getAttribute("position").count).fill(0), 1)); return geo; };
 
   // --- The water, and the pool's edge ---
-  const water = waterMaterial(level);
+  const grid = { ...gridOver({ minX: -BASIN.x, maxX: BASIN.x, minY: -BASIN.y, maxY: BASIN.y }, RIPPLES.cell, BASIN.corner), steps: RIPPLES.steps, size: RIPPLES.size };
+  const water = waterMaterial(level, grid.res), layer = rippleLayer(renderer, grid, opts);
   mesh(plain(new THREE.PlaneGeometry(2 * BASIN.x, 2 * BASIN.y, 240, 152).rotateX(-Math.PI / 2)), water.m, false);
   const edge = outline(1.5);
   edge.holes.push(new THREE.Path(outline(0).getPoints(12)));
@@ -163,7 +164,6 @@ export function buildPool(scene: THREE.Scene, b: ToThree, level: PoolLevel) {
   many(new THREE.CylinderGeometry(0.8, 1.1, 9, 10), celMaterial("bark"), trunks);
   many(new THREE.IcosahedronGeometry(1, 3), celMaterial("hedge"), crowns);
 
-  let next = 0;
   const giant = level.plugs[4];
   /** A chain floating from the giant plug to each of the others, hooked on until that plug's game is done. */
   const chains = level.plugs.slice(0, 4).map((p) => {
@@ -177,12 +177,19 @@ export function buildPool(scene: THREE.Scene, b: ToThree, level: PoolLevel) {
   const o = new THREE.Object3D();
   return {
     /** A ring spreading over the water. */
-    ripple(x: number, y: number, hard: number) { water.rings[next = (next + 1) % RINGS].set(x, y, level.t, hard); },
-    clear() { for (const r of water.rings) r.set(0, 0, -99, 0); },
+    ripple(x: number, y: number, hard: number) { layer?.splash(x, y, hard); },
+    /** The duck's own ripples, for it to bob on. */
+    get underHull() { return layer?.hull ?? HULL_CALM; },
+    clear() { layer?.clear(); },
+    /** Tallest live ripple (simulation units; slow, for tests). */
+    ripplePeak: () => layer?.peak() ?? 0,
     /** Whether each plug is out (its hole shows even when the water is calm). */
     open: water.open,
-    update(dt: number) {
+    /** `duck`: its pushes on the water, or null while it isn't afloat. */
+    update(dt: number, duck: WaterInput | null = null) {
       clock.value = level.t;
+      showDuck(water.m.uniforms, duck);
+      if (layer) { layer.step(dt, duck); water.m.uniforms.uHeight.value = layer.texture; }
       level.plugs.forEach((p, i) => { water.spots[i].z = p.level; water.funnels[i].z += dt * p.level * (p.name === "yellow" ? 0.95 + 0.65 * Math.max(0, level.wind) : 1.5); });
       water.bulge.value = level.bulge;
       for (const c of chains) {

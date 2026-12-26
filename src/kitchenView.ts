@@ -20,6 +20,7 @@ import { buildToys, makeTray } from "./kitchenToysView";
 import { SHELF } from "./kitchenToys";
 import { KitchenWater } from "./kitchenWater";
 import { goalLines } from "./pipesHud";
+import { Splash } from "./splash";
 import { celMaterial, flatMaterial, makeSun, sunDirection, type PaletteKey } from "./style";
 import { Whiteout } from "./whiteout";
 
@@ -66,20 +67,18 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   // Back from the garden, the browser may bring this page back just as it was left: start the kitchen again
   addEventListener("pageshow", (e) => { if (e.persisted && leaving) location.reload(); });
 
-  // The burst: a column of water shooting up through the plughole, and the ring where the duck splashes down
+  // The burst: a column of water shooting up through the plughole, and the drops where the duck splashes down
   const foamPaint = flatMaterial("bubble");
   const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.5, 1, 20), flatMaterial("water"));
   const jetTop = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), foamPaint);
   scene.add(jet, jetTop);
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#FFFFFF", transparent: true, opacity: 0, depthWrite: false }));
-  scene.add(ring);
-  let ringFor = Infinity;
+  const splashes = new Splash(scene, b);
 
   const duck = new Duck(0.5);
   scene.add(duck.object);
   const fl = new Float();
 
-  const restart = () => { level.restart(); water.clear(); lake.clear(); fl.reset(); follow.snap(s.pos); focusZ = level.level; down = 0; ringFor = Infinity; };
+  const restart = () => { level.restart(); water.clear(); lake.clear(); fl.reset(); follow.snap(s.pos); focusZ = level.level; down = 0; splashes.clear(); };
   const hud = new KitchenHud(level);
   addEventListener("keydown", (e) => { if (e.code === "KeyR") restart(); else level.keyDown(e.code); });
   addEventListener("keyup", (e) => s.keyUp(e.code));
@@ -196,10 +195,8 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
     jet.position.copy(b(ROOM.hole.x, ROOM.hole.y, ROOM.counterZ + (top + base) / 2));
     jetTop.scale.set(1.05 * wob, 0.4, 1.05 * wob);
     jetTop.position.copy(b(ROOM.hole.x, ROOM.hole.y, ROOM.counterZ + top));
-    if (level.splashed > 0.3) { ringFor = 0; ring.position.copy(b(s.pos.x, s.pos.y, ROOM.counterZ + level.z + 0.06)); }
-    ringFor += dt;
-    ring.scale.setScalar(0.6 + 3 * ringFor);
-    (ring.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.8 * (1 - ringFor / 0.7));
+    if (dt > 0 && level.splashed > 0.2) splashes.at(s.pos.x, s.pos.y, ROOM.counterZ + level.z, level.splashed);
+    splashes.update(dt);
 
     hud.update();
     placeCamera(dt);

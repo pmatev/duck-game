@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { Duck } from "./duck";
 import { tinted } from "./gardenView";
-import { Bits } from "./gardenWater";
+import { Bits } from "./splash";
 import { GamepadInput, TouchStick } from "./input";
 import { SLIDE, SlideLevel } from "./slide";
 import { FLUME, POOL, type Spot } from "./slideCourse";
@@ -38,7 +38,7 @@ const DUCKLING_NEAR = 2.2;
 /** When the duck comes to rest, Mum paddles her rubber ring over to this far from it (units), taking about this long (s). */
 const MUM_NEAR = 6.8, MUM_EASE = 1.3;
 
-export interface SlideHooks { level: SlideLevel }
+export interface SlideHooks { level: SlideLevel; ripplePeak: () => number }
 
 /** Bright wedges round and round, for beach balls and rubber rings. `along`: which way the stripes go. */
 export function striped(colours: string[], along: "x" | "y", count: number) {
@@ -59,13 +59,13 @@ export function striped(colours: string[], along: "x" | "y", count: number) {
   });
 }
 
-export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchParams): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: SlideHooks } {
+export function setupSlide(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b: ToThree, params: URLSearchParams): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: SlideHooks } {
   const zoom = Number(params.get("zoom")) || 1, swept = params.get("from") === "garden", level = new SlideLevel(swept), c = level.course, v3 = (p: THREE.Vector3) => b(p.x, p.y, p.z);
   scene.fog = null;
   const sun = makeSun(30, new THREE.Vector3(), 60);
   sun.shadow.normalBias = 0.14; // (the flume curves away from the sun, which speckles it otherwise)
   scene.add(sun, sun.target);
-  const park = buildSlide(scene, b, level);
+  const park = buildSlide(scene, renderer, { ripples: params.get("water") !== "flat", sync: params.has("test") }, b, level);
   const duck = new Duck(0.5), little = level.brood.list.map(() => tinted(DUCKLING, "duckling"));
   scene.add(duck.object, ...little.map((k) => k.object));
   /** In from the light at the top of the garden's wave. */
@@ -189,7 +189,7 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   }
 
   const spin = new THREE.Quaternion(), m4 = new THREE.Matrix4(), one = new THREE.Vector3(), popped = new Set<number>();
-  let lean = 0, sway = 0, spray = 0;
+  let lean = 0, sway = 0, spray = 0, lastSqueak = 0;
   /** Sit a duck on the slide, `sink` deep, turned from straight ahead by `turn` and part of the way through any flip (about `middle` up it). */
   const seat = (o: THREE.Object3D, at: Spot & { flipping: number; flipSide: number }, sink: number, middle: number, turn: number) => {
     const f = c.frame(at.s), round = at.s >= c.length ? 0 : at.a, fwd = f.along;
@@ -244,7 +244,7 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     if (level.splashed > 0) {
       burst(me, f.up, going.clone().multiplyScalar(0.5), Math.round(16 + 60 * level.splashed), 0.6 + 0.9 * level.splashed, 0.16);
       eye.shake = Math.max(eye.shake, level.splashed > 0.7 ? 1 : 0.3);
-      if (level.kind === "pool") park.ripple(me);
+      if (level.kind === "pool") park.ripple(me, level.splashed);
     }
     if (!flying && dt > 0) {
       spray += dt * Math.min(110, 5 * Math.max(0, level.v - 9));
@@ -301,10 +301,13 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
       p.y = mumAt.y + 0.12 * Math.sin(t * 1.8) + 0.5 * joy;
       mum.setPose({ turn: THREE.MathUtils.radToDeg(Math.atan2(-(to.z - p.z), to.x - p.x)), beak_open: 26 * joy, wing_flap: 50 * joy, eyes: near ? "happy" : "open" });
     }
-    park.update(dt);
+    const over = level.kind === "pool", way = Math.atan2(f.along.y, f.along.x);
+    // (pushing the water no harder than the duck does paddling, or it would all be foam)
+    park.update(dt, over ? { pos: new THREE.Vector2(me.x, me.y), vel: new THREE.Vector2(Math.min(level.v, 2), 0).rotateAround(new THREE.Vector2(), way), heading: way, heaveVel: 0, bump: 0, squeak: level.squeak > lastSqueak + 1e-6 } : null, level.afloat);
+    if (dt > 0) lastSqueak = level.squeak;
     hud.update(dt);
     placeCamera(dt);
   };
   placeCamera(0);
-  return { camera: cam, update, hooks: { level } };
+  return { camera: cam, update, hooks: { level, ripplePeak: park.ripplePeak } };
 }

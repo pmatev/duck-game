@@ -1,10 +1,10 @@
 /**
- * Live water ripples, shared by the bath (src/water.ts) and the pipes (src/pipesWater.ts): what the duck does to
+ * Live water ripples, shared by every level's water: what the duck does to
  * the water (`waterDrops`), the simulation on the GPU (`RippleSim`), the ripples under the duck's hull (`hullFit`),
  * and `RippleLayer`, which runs them together over one rectangle of water.
  *
  * The pushes and the hull fit are plain logic, so unit tests can check them; the simulation runs in shaders.
- * How each place's water looks is up to its own file. Positions are Blender xy.
+ * How water looks is in src/waterLook.ts, and each place's water in its own file. Positions are Blender xy.
  */
 import * as THREE from "three";
 
@@ -66,10 +66,16 @@ export interface WaterInput {
  * A push on the water: centre (Blender xy), radius (units), amount (negative pushes it down).
  * Foam drops lay foam instead of moving the water.
  */
-export interface Drop { kind: DropKind; x: number; y: number; radius: number; amount: number; foam?: boolean }
-export type DropKind = "bow" | "stern" | "bob" | "bump" | "squeak" | "foamL" | "foamR" | "foamBow" | "tap" | "tapFoam";
+export interface Drop {
+  kind: DropKind; x: number; y: number; radius: number; amount: number; foam?: boolean;
+  /** Where it was pushing a step ago, if it has come so far since that one round push would leave gaps: it pushes all the way along. */
+  from?: { x: number; y: number };
+}
+export type DropKind = "splash" | "bow" | "stern" | "bob" | "bump" | "squeak" | "foamL" | "foamR" | "foamBow" | "tap" | "tapFoam";
 const KINDS: DropKind[] = ["bow", "stern", "bob", "bump", "squeak", "foamL", "foamR", "foamBow", "tap", "tapFoam"];
-export const MAX_DROPS = KINDS.length;
+/** Splashes away from the duck that one step can take (RippleLayer.splash); any more wait for the next. */
+const MAX_SPLASHES = 6;
+export const MAX_DROPS = KINDS.length + MAX_SPLASHES;
 /** Cells read back around the duck each way: enough to cover its hull (about 1.4 units long) at any heading. */
 export const HULL_PATCH = 40;
 
@@ -128,14 +134,16 @@ const simFragment = /* glsl */ `
   uniform sampler2D uPrev;
   uniform vec2 uTexel;
   uniform vec4 uDrops[${MAX_DROPS}];      // x, y, radius, amount
+  uniform vec2 uDropFrom[${MAX_DROPS}];   // where each has moved from since the last step
   uniform float uDropFoam[${MAX_DROPS}];  // 1 = lays foam instead of moving the water
+  uniform int uDropCount;
   uniform float uDamp;
   uniform float uFoamKeep;
   uniform float uFoamSpread;
   ${shapes}
   varying vec2 vUv;
   #ifdef ADVECT
-  uniform sampler2D uAdvect; // how far (uv) the water carries each row along y in one step
+  uniform sampler2D uAdvect; // for each row, how far (uv) the water carries it along y in one step, and half the water's width (0 = as wide as the opening)
   uniform float uScroll;     // how far (uv) the box has just moved along y over the water
   #endif
   void main() {
@@ -154,12 +162,19 @@ const simFragment = /* glsl */ `
     float foam = mix(c.b, avg.b, uFoamSpread) * uFoamKeep;
     vec2 p = uBox.xy + (vUv * 2.0 - 1.0) * uBox.zw;
     for (int i = 0; i < ${MAX_DROPS}; i++) {
+      if (i >= uDropCount) break;
       vec4 d = uDrops[i];
-      float k = max(0.0, 1.0 - length(p - d.xy) / d.z);
+      vec2 back = uDropFrom[i] - d.xy, off = p - d.xy;
+      off -= back * clamp(dot(off, back) / max(dot(back, back), 1e-6), 0.0, 1.0);
+      float k = max(0.0, 1.0 - length(off) / d.z);
       float add = d.w * (0.5 - 0.5 * cos(k * 3.14159));
       if (uDropFoam[i] > 0.5) foam += add; else h += add;
     }
     if (sdRoundRect(p - uBox.xy, uOpening.xy, uOpening.z) > 0.0) { h = 0.0; v = 0.0; foam = 0.0; }
+  #ifdef ADVECT
+    float wide = texture2D(uAdvect, vec2(0.5, vUv.y)).g;
+    if (wide > 0.0 && abs(p.x - uBox.x) > wide) { h = 0.0; v = 0.0; foam = 0.0; }
+  #endif
     gl_FragColor = vec4(h, v, min(foam, 2.0), 1.0);
   }
 `;
@@ -174,6 +189,7 @@ class RippleSim {
   private readonly scene = new THREE.Scene();
   private readonly cam = new THREE.Camera();
   private readonly drops = Array.from({ length: MAX_DROPS }, () => new THREE.Vector4(0, 0, 1, 0));
+  private readonly dropFrom = Array.from({ length: MAX_DROPS }, () => new THREE.Vector2());
   private readonly dropFoam = new Array<number>(MAX_DROPS).fill(0);
   private readonly material: THREE.ShaderMaterial;
   private readonly scrolled = { value: 0 };
@@ -192,7 +208,9 @@ class RippleSim {
         ...shared,
         uPrev: { value: null },
         uDrops: { value: this.drops },
+        uDropFrom: { value: this.dropFrom },
         uDropFoam: { value: this.dropFoam },
+        uDropCount: { value: 0 },
         uDamp: { value: WATER.damping },
         uFoamKeep: { value: WATER.trailKeep },
         uFoamSpread: { value: WATER.trailSpread },
@@ -215,11 +233,13 @@ class RippleSim {
     this.drops.forEach((d, i) => {
       const src = drops[i];
       if (src) d.set(src.x, src.y, src.radius, src.amount); else d.set(0, 0, 1, 0);
+      this.dropFrom[i].set(src?.from?.x ?? d.x, src?.from?.y ?? d.y);
       this.dropFoam[i] = src?.foam ? 1 : 0;
     });
+    this.material.uniforms.uDropCount.value = Math.min(MAX_DROPS, drops.length);
     const prevTarget = this.renderer.getRenderTarget();
     for (let i = 0; i < steps; i++) {
-      if (i === 1) { for (const d of this.drops) d.w = 0; this.scrolled.value = 0; }
+      if (i === 1) { this.material.uniforms.uDropCount.value = 0; this.scrolled.value = 0; }
       this.material.uniforms.uPrev.value = this.texture;
       this.current = 1 - this.current;
       this.renderer.setRenderTarget(this.targets[this.current]);
@@ -300,7 +320,37 @@ export function canRenderHalfFloat(renderer: THREE.WebGLRenderer): boolean {
  * Where a RippleLayer's water lies and how finely it is simulated: its rectangle, the grid (cells), and the opening
  * the water can move in (half-size and corner radius, centred in the box; cells outside it stay still, so ripples bounce off its sides).
  */
-export interface RippleGrid { box: { minX: number; minY: number; maxX: number; maxY: number }; res: { x: number; y: number }; opening: THREE.Vector3 }
+export interface RippleGrid {
+  box: { minX: number; minY: number; maxX: number; maxY: number }; res: { x: number; y: number }; opening: THREE.Vector3;
+  /** Simulation steps per second (WATER.stepsPerSecond if left out). Big stretches of water have bigger cells, which make waves faster: fewer steps slow them again, so the duck still leaves a V wake. */
+  steps?: number;
+  /** How much bigger than life the duck's pushes are, for water seen from far off (1 if left out). */
+  size?: number;
+}
+
+/** A grid over a rectangle of still or running water with sides all round, its cells `cell` units across. */
+export function gridOver(box: RippleGrid["box"], cell: number, corner = 0.1): RippleGrid {
+  const long = box.maxX - box.minX, wide = box.maxY - box.minY, res = { x: Math.ceil(long / cell), y: Math.ceil(wide / cell) };
+  // (the opening stops a cell short of the edges: those cells stay still, so ripples bounce off the sides)
+  return { box, res, opening: new THREE.Vector3(long / 2 - long / res.x, wide / 2 - wide / res.y, corner) };
+}
+
+/** Pushes that have moved further than this share of their radius in a step push all the way along, up to this many units (further: it was put somewhere else). */
+const STREAK = { share: 0.5, most: 4 };
+
+/**
+ * Make a step's pushes run on from where the last step's were (`last`) when they have moved so far that they would leave
+ * gaps, as behind a duck flung across the pool. Returns where they are now, for the next step.
+ */
+export function joinUp(drops: Drop[], last: ReadonlyMap<DropKind, { x: number; y: number }>) {
+  const now = new Map<DropKind, { x: number; y: number }>();
+  for (const d of drops) {
+    const was = last.get(d.kind), far = was ? Math.hypot(d.x - was.x, d.y - was.y) : 0;
+    if (was && far > STREAK.share * d.radius && far < STREAK.most) d.from = was;
+    now.set(d.kind, { x: d.x, y: d.y });
+  }
+  return now;
+}
 
 /**
  * A live ripple simulation over a rectangle of water: the bath, or one pipe's water laid flat
@@ -312,6 +362,11 @@ export class RippleLayer {
   readonly box: RippleGrid["box"];
   private time = 0;
   private readonly pending = new Map<DropKind, Drop>();
+  /** Where each kind of push was made in the last step. */
+  private last: ReturnType<typeof joinUp> = new Map();
+  private readonly splashes: Drop[] = [];
+  private readonly perSecond: number;
+  private readonly size: number;
   /** The ripples under the duck's hull, from the last read-back: its own bow wave and wake, and anything bouncing back (units). */
   hull: Readonly<HullWater> = { ...HULL_CALM };
   private hullRead = false;
@@ -325,6 +380,8 @@ export class RippleLayer {
   constructor(renderer: THREE.WebGLRenderer, grid: RippleGrid, private readonly sync: boolean, advect?: THREE.Texture) {
     const { box, res } = grid;
     this.box = { ...box };
+    this.perSecond = grid.steps ?? WATER.stepsPerSecond;
+    this.size = grid.size ?? 1;
     const hx = (box.maxX - box.minX) / 2, hy = (box.maxY - box.minY) / 2;
     this.cell = { x: (2 * hx) / res.x, y: (2 * hy) / res.y };
     this.boxUniform = { value: new THREE.Vector4(box.minX + hx, box.minY + hy, hx, hy) };
@@ -343,7 +400,7 @@ export class RippleLayer {
   /** How many simulation steps advancing by dt will run (a frame can be shorter than a step). */
   due(dt: number) {
     if (!(dt > 0)) return 0;
-    return Math.min(WATER.maxStepsPerFrame, Math.floor((this.time + dt) * WATER.stepsPerSecond) - Math.floor(this.time * WATER.stepsPerSecond));
+    return Math.min(WATER.maxStepsPerFrame, Math.floor((this.time + dt) * this.perSecond) - Math.floor(this.time * this.perSecond));
   }
 
   /**
@@ -352,7 +409,7 @@ export class RippleLayer {
    */
   scrollTo(minY: number) {
     const cells = Math.round((minY - this.box.minY) / this.cell.y);
-    if (Math.abs(this.scroll + cells) >= this.sim.res.y) this.clear(); // (nothing of the old water is left in it)
+    if (Math.abs(this.scroll + cells) >= this.sim.res.y) { this.sim.clear(); this.scroll = 0; } // (nothing of the old water is left in it)
     else this.scroll += cells;
     const by = cells * this.cell.y;
     this.box.minY += by;
@@ -360,17 +417,32 @@ export class RippleLayer {
     this.boxUniform.value.y += by;
   }
 
-  /** Advance by dt: the duck's pushes (null: it isn't on this water) and any extra ones. Returns true if it stepped. */
+  /** Something lands in the water at (x, y), this hard (0..1): rings spread from it, round a patch of foam. */
+  splash(x: number, y: number, hard: number) {
+    const radius = (0.35 + 0.35 * hard) * this.size;
+    this.splashes.push({ kind: "splash", x, y, radius, amount: -WATER.bumpPush * (0.3 + 0.7 * hard) }, { kind: "splash", x, y, radius: 1.5 * radius, amount: 0.4 + 0.9 * hard, foam: true });
+  }
+
+  /** The duck's pushes over `dt`, as big as this water shows them. */
+  private pushes(duck: WaterInput, dt: number) {
+    const drops = waterDrops(duck, dt), { size } = this, { x, y } = duck.pos;
+    if (size !== 1) for (const d of drops) if (d.kind !== "tap" && d.kind !== "tapFoam") { d.x = x + (d.x - x) * size; d.y = y + (d.y - y) * size; d.radius *= size; }
+    return drops;
+  }
+
+  /** Advance by dt: the duck's pushes (null: it isn't on this water) and any splashes. Returns true if it stepped. */
   step(dt: number, duck: WaterInput | null) {
     if (!(dt > 0)) return false;
-    for (const d of duck ? waterDrops(duck, dt) : []) {
+    for (const d of duck ? this.pushes(duck, dt) : []) {
       const p = this.pending.get(d.kind);
       if (p) { p.x = d.x; p.y = d.y; p.radius = d.radius; p.amount += d.amount; } else this.pending.set(d.kind, d);
     }
     const steps = this.due(dt);
     this.time += dt;
     if (steps <= 0) return false;
-    this.sim.step(KINDS.flatMap((k) => this.pending.get(k) ?? []), steps, this.scroll / this.sim.res.y);
+    const drops = KINDS.flatMap((k) => this.pending.get(k) ?? []);
+    this.last = joinUp(drops, this.last);
+    this.sim.step([...drops, ...this.splashes.splice(0, MAX_SPLASHES)], steps, this.scroll / this.sim.res.y);
     this.scroll = 0;
     this.pending.clear();
     if (duck) this.readHull(duck.pos.x, duck.pos.y, duck.heading); else this.hull = { ...HULL_CALM };
@@ -395,7 +467,7 @@ export class RippleLayer {
     done.then(fit, () => {}).finally(() => { this.hullRead = false; });
   }
 
-  clear() { this.sim.clear(); this.scroll = 0; this.pending.clear(); this.hull = { ...HULL_CALM }; }
+  clear() { this.sim.clear(); this.scroll = 0; this.pending.clear(); this.last.clear(); this.splashes.length = 0; this.hull = { ...HULL_CALM }; }
   /** Largest wave height anywhere (simulation units), read back from the GPU: for tests. */
   peak() { return this.sim.peak(); }
 }

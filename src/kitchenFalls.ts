@@ -3,7 +3,7 @@
  * that rolls over the edge, swells and breaks into lumps on the way down, with foam and spray boiling at its foot.
  */
 import * as THREE from "three";
-import { noise } from "./kitchenWater";
+import { noise } from "./waterLook";
 import { celMaterial, PALETTE, sunDirection } from "./style";
 
 export interface FallShape {

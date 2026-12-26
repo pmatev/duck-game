@@ -10,7 +10,8 @@ import { POND, STREAM, type Course } from "./gardenCourse";
 import { strip, waterZ } from "./gardenWater";
 import { FENCE } from "./gardenWave";
 import { WaveView } from "./gardenWaveView";
-import { gushMaterial, noise } from "./kitchenWater";
+import { gushMaterial } from "./kitchenWater";
+import { noise } from "./waterLook";
 import { AMBIENT, celMaterial, flatMaterial, PALETTE, SUN, type PaletteKey } from "./style";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;

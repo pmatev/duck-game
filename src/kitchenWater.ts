@@ -4,10 +4,11 @@
  * streaks, foam round the appliances and along the sides, and the duck's live ripples (src/ripples.ts), as in the bath.
  */
 import * as THREE from "three";
-import { AMBIENT, PALETTE, SUN, sunDirection } from "./style";
+import { PALETTE } from "./style";
+import { CELL, noise, waterColours, waterLight, waterLook } from "./waterLook";
 import { COUNTER_BOXES, COUNTER_POSTS, KITCHEN, ROOM, type KitchenLevel } from "./kitchen";
 import { Falls } from "./kitchenFalls";
-import { canRenderHalfFloat, HULL_CALM, RippleLayer, WATER, type WaterInput } from "./ripples";
+import { canRenderHalfFloat, gridOver, HULL_CALM, RippleLayer, WATER, type RippleGrid, type WaterInput } from "./ripples";
 import type { Bounds } from "./sim";
 import type { Waves } from "./waves";
 
@@ -16,18 +17,6 @@ type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 /** How far out from the counter the falls land (units). */
 const FALL_OUT = 1.8;
 const LENGTH = ROOM.edgeX - ROOM.sinkMinX, WIDTH = ROOM.maxY - ROOM.minY;
-/** Ripple cells (units): as fine as the bath's, so ripples travel at the same speed. */
-export const CELL = 0.036;
-
-export const noise = /* glsl */ `
-  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float noise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-  }
-`;
-
 /** The water sheet: lifted by the big waves and the live ripples. */
 export const waterVertex = /* glsl */ `
   uniform sampler2D uSwell;
@@ -53,14 +42,15 @@ export const waterVertex = /* glsl */ `
 `;
 
 const fragment = /* glsl */ `
-  uniform vec3 uColor, uDeep, uFoam, uSunColor;
-  uniform float uAmbient, uSun, uTime, uFlowed, uFront, uLevel, uRimX;
+  uniform vec3 uSunColor;
+  uniform float uAmbient, uSun, uTime, uBand, uFlowed, uFront, uLevel, uRimX;
   uniform vec2 uSunDir, uTexel, uSwellTexel;
   uniform sampler2D uSwell, uHeight;
   uniform vec4 uBox, uSwellBox, uBoard;
   uniform vec3 uPosts[${COUNTER_POSTS.length}];
   uniform vec4 uBoxes[${COUNTER_BOXES.length}];
   uniform vec3 uTap;       // x, y, how fully it runs
+  uniform vec4 uDuck;
   uniform vec4 uHole;      // the plughole: x, y, radius, how open (0 = the sponge is on it)
   #include <common>
   #include <packing>
@@ -70,6 +60,7 @@ const fragment = /* glsl */ `
   #include <shadowmask_pars_fragment>
   varying vec2 vP;
   ${noise}
+  ${waterLook}
   void main() {
     vec2 p = vP;
     // The flood's ragged front edge; beyond the sink there is only water once it has spilled
@@ -83,30 +74,22 @@ const fragment = /* glsl */ `
     vec2 suv = (p - uSwellBox.xy) / uSwellBox.zw, sd = uSwellTexel / uSwellBox.zw;
     vec2 uv = (p - uBox.xy) / uBox.zw;
     float swell = texture2D(uSwell, suv).r;
-    vec2 grad = 0.35 * vec2(
-      texture2D(uSwell, suv + vec2(sd.x, 0.0)).r - texture2D(uSwell, suv - vec2(sd.x, 0.0)).r,
-      texture2D(uSwell, suv + vec2(0.0, sd.y)).r - texture2D(uSwell, suv - vec2(0.0, sd.y)).r) / (2.0 * uSwellTexel);
+    vec2 grad = 0.35 * slopeOf(uSwell, suv, sd) / (2.0 * uSwellTexel);
     vec4 ripple = texture2D(uHeight, uv);
-    grad += 1.2 * vec2(
-      texture2D(uHeight, uv + vec2(uTexel.x, 0.0)).r - texture2D(uHeight, uv - vec2(uTexel.x, 0.0)).r,
-      texture2D(uHeight, uv + vec2(0.0, uTexel.y)).r - texture2D(uHeight, uv - vec2(0.0, uTexel.y)).r);
+    grad += uBand * slopeOf(uHeight, uv, uTexel);
 
     // Deep in the sink, shallow over the counter
     vec3 c = mix(uDeep, uColor, smoothstep(uRimX - 0.8, uRimX + 0.3, p.x));
-    float s = -dot(grad, uSunDir);
-    c = mix(c, uColor * 1.12 + 0.05, smoothstep(0.05, 0.08, s));
-    c = mix(c, uDeep * 0.9, smoothstep(0.05, 0.08, -s));
+    c = lightBands(c, -dot(grad, uSunDir));
 
     // The river's streaks, carried along at its own speed
     float on = smoothstep(2.0, uRimX, p.x);
-    float streak = noise(vec2((p.x - uFlowed) * 0.55, p.y * 4.5)) * noise(vec2((p.x - uFlowed) * 0.8 + 7.0, p.y * 2.2));
-    c = mix(c, uColor * 1.15 + 0.06, on * smoothstep(0.36, 0.42, streak));
+    c = streaks(c, vec2(p.x - uFlowed, p.y), on);
 
-    // Foam: crests, the front edge, the sides, round the appliances and the board, the tap's landing and the duck's trail
+    // Foam: crests, the front edge, the sides, round the appliances and the board, the tap's landing, round the duck and its trail, and sparkles
     float n = noise(p * 5.0 + uTime * 0.6);
     float foam = smoothstep(0.24, 0.29, swell) * (0.5 + 0.9 * n);
-    foam = max(foam, smoothstep(${WATER.foamCrest.toFixed(2)}, ${(WATER.foamCrest + 0.05).toFixed(2)}, ripple.r));
-    foam = max(foam, smoothstep(0.32, 0.38, ripple.b * (0.55 + 0.9 * noise(p * 9.0))));
+    foam = max(foam, max(rippleFoam(ripple, p), max(duckFoam(p, uDuck, uTime), twinkles(p, uTime, 1.0))));
     if (uFront < uBox.x + uBox.z - 0.1) foam = max(foam, step(uRimX, p.x) * smoothstep(ragged - 0.9, ragged - 0.2, p.x + 0.8 * (n - 0.5)));
     float side = min(p.y - uBox.y, uBox.y + uBox.w - p.y);
     side = min(side, p.x - uBox.x);
@@ -114,7 +97,7 @@ const fragment = /* glsl */ `
     for (int i = 0; i < ${COUNTER_POSTS.length}; i++) side = min(side, length(p - uPosts[i].xy) - uPosts[i].z);
     for (int i = 0; i < ${COUNTER_BOXES.length}; i++) side = min(side, length(max(abs(p - uBoxes[i].xy) - uBoxes[i].zw, 0.0)));
     side = min(side, board);
-    foam = max(foam, 1.0 - smoothstep(0.05, 0.07, side - 0.09 * n));
+    foam = max(foam, edgeFoam(side, p, uTime, 1.0));
     float land = length(p - uTap.xy);
     foam = max(foam, step(0.3, uTap.z) * (1.0 - smoothstep(0.42, 0.46, land + 0.25 * (noise(p * 6.0 - uTime * 3.0) - 0.5))));
     // The open plughole: water swirling down into the dark
@@ -182,36 +165,36 @@ export class SwellTextures {
 /** A box for a shader: its middle, and half its size each way. */
 export const boxUniform = (o: Bounds) => new THREE.Vector4((o.minX + o.maxX) / 2, (o.minY + o.maxY) / 2, (o.maxX - o.minX) / 2, (o.maxY - o.minY) / 2);
 
-/** The uniforms every kitchen water sheet shares: its box, waves, ripples, colours and light. */
+/** The uniforms every sheet of water that lies flat shares: its box, waves, ripples, the duck, colours and light. */
 export function sheetUniforms(box: Bounds, res: { x: number; y: number }): Record<string, THREE.IUniform> {
   const none = new THREE.DataTexture(new Uint8Array(4), 1, 1);
   none.needsUpdate = true;
-  const sun = sunDirection(), water = new THREE.Color(PALETTE.water);
   return {
-    ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
+    ...waterLight(),
+    ...waterColours(),
     uBox: { value: new THREE.Vector4(box.minX, box.minY, box.maxX - box.minX, box.maxY - box.minY) },
     uTexel: { value: new THREE.Vector2(1 / res.x, 1 / res.y) },
     uHeight: { value: none },
     uHeightScale: { value: WATER.heightScale },
+    uBand: { value: bandFor((box.maxX - box.minX) / res.x) },
     uSwell: { value: none },
     uSwellBox: { value: new THREE.Vector4(0, 0, 1, 1) },
     uSwellTexel: { value: new THREE.Vector2(1, 1) },
-    uColor: { value: water },
-    uDeep: { value: water.clone().multiply(new THREE.Color(0.78, 0.86, 0.95)) },
-    uFoam: { value: new THREE.Color(PALETTE.bubble) },
-    uSunColor: { value: new THREE.Color(1.0, 0.97, 0.9) },
-    uAmbient: { value: AMBIENT },
-    uSun: { value: SUN },
-    uSunDir: { value: new THREE.Vector2(sun.x, -sun.z).normalize() },
-    uTime: { value: 0 },
+    uDuck: { value: new THREE.Vector4() },
   };
 }
 
-/** The duck's live ripples over a box of water, if this GPU can (and `ripples` is on). */
-export function rippleLayer(renderer: THREE.WebGLRenderer, box: Bounds, res: { x: number; y: number }, opts: WaterOptions) {
-  if (!opts.ripples || !canRenderHalfFloat(renderer)) return undefined;
-  const opening = new THREE.Vector3((box.maxX - box.minX) / 2 - CELL, (box.maxY - box.minY) / 2 - CELL, 0.1);
-  return new RippleLayer(renderer, { box, res, opening }, opts.sync);
+/** How strongly the slopes of ripples `cell` units apart band the light, so they look alike whatever the grid. */
+export const bandFor = (cell: number) => (1.2 * CELL) / cell;
+
+/** Show where the duck is on the water (null: it isn't on this one), for the foam round it. */
+export function showDuck(u: Record<string, THREE.IUniform>, duck: WaterInput | null) {
+  if (duck) u.uDuck.value.set(duck.pos.x, duck.pos.y, duck.heading, 1); else u.uDuck.value.w = 0;
+}
+
+/** The duck's live ripples over a grid of water, if this GPU can (and `ripples` is on). `advect`: for running water, see RippleLayer. */
+export function rippleLayer(renderer: THREE.WebGLRenderer, grid: RippleGrid, opts: WaterOptions, advect?: THREE.Texture) {
+  return opts.ripples && canRenderHalfFloat(renderer) ? new RippleLayer(renderer, grid, opts.sync, advect) : undefined;
 }
 
 /** `ripples: false` leaves out the duck's live ripples (play tests, slow GPUs). `sync`: read them back at once (test mode). */
@@ -228,8 +211,8 @@ export class KitchenWater {
 
   constructor(private readonly level: KitchenLevel, scene: THREE.Scene, renderer: THREE.WebGLRenderer, private readonly b: ToThree, opts: WaterOptions) {
     const box = { minX: ROOM.sinkMinX, maxX: ROOM.edgeX, minY: ROOM.minY, maxY: ROOM.maxY };
-    const res = { x: Math.ceil(LENGTH / CELL), y: Math.ceil(WIDTH / CELL) };
-    this.layer = rippleLayer(renderer, box, res, opts);
+    const grid = gridOver(box, CELL), { res } = grid;
+    this.layer = rippleLayer(renderer, grid, opts);
     const br = ROOM.board;
     this.uniforms = {
       ...sheetUniforms(box, res),
@@ -259,6 +242,7 @@ export class KitchenWater {
   update(dt: number, duck: WaterInput | null) {
     const { level: k, uniforms: u } = this;
     if (this.layer) { this.layer.step(dt, duck); u.uHeight.value = this.layer.texture; }
+    showDuck(u, duck);
     this.flowed += dt * (k.flooding ? KITCHEN.river * 1.3 : 0);
     u.uTime.value = k.t;
     u.uFlowed.value = this.flowed;

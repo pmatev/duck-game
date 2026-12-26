@@ -4,14 +4,14 @@
  * leave a foam trail that spreads and fades. Bumps and squeaks send out rings that bounce off the
  * tub sides. Foam also hugs the duck and the sides.
  *
- * The simulation, and what the duck does to the water, are shared with the pipes: src/ripples.ts.
- * This file draws the surface. Positions are Blender xy.
+ * The simulation, and what the duck does to the water, are shared by every level (src/ripples.ts), and so is
+ * the painting (src/waterLook.ts). This file draws the bath's surface with them. Positions are Blender xy.
  */
 import * as THREE from "three";
-import { AMBIENT, PALETTE, SUN, sunDirection } from "./style";
 import { M, TUB, TUB_WATER } from "./bathroom";
 import type { Waves } from "./waves";
 import { canRenderHalfFloat, HULL_CALM, RippleLayer, shapes, WATER, type HullWater, type WaterInput } from "./ripples";
+import { noise, waterColours, waterLight, waterLook } from "./waterLook";
 
 /** The visible opening inside the rim (half-size, corner radius), and the water box reaching just under the rim. */
 const OPENING = { hx: TUB_WATER.maxX - TUB.bevel, hy: TUB_WATER.maxY - TUB.bevel, r: 0.06 * M };
@@ -46,9 +46,6 @@ const surfaceVertex = /* glsl */ `
 `;
 
 const surfaceFragment = /* glsl */ `
-  uniform vec3 uColor;
-  uniform vec3 uDeep;
-  uniform vec3 uFoam;
   uniform vec3 uSunColor;
   uniform float uAmbient;
   uniform float uSun;
@@ -56,8 +53,7 @@ const surfaceFragment = /* glsl */ `
   uniform sampler2D uHeight;
   uniform vec2 uTexel;
   uniform float uTime;
-  uniform vec3 uDuck;          // x, y, heading
-  uniform float uFoamCrest;
+  uniform vec4 uDuck;          // x, y, heading, 1 (always afloat)
   uniform sampler2D uSwell;
   uniform vec4 uSwellBox;
   uniform vec2 uSwellTexel;    // one big-wave cell, in units
@@ -73,13 +69,8 @@ const surfaceFragment = /* glsl */ `
   varying vec2 vP;
   varying vec2 vUv;
 
-  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float noise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-  }
-  float line(float d, float w) { return 1.0 - smoothstep(w - 0.006, w + 0.006, abs(d)); }
+  ${noise}
+  ${waterLook}
 
   void main() {
     vec2 p = vP;
@@ -88,42 +79,23 @@ const surfaceFragment = /* glsl */ `
     vec3 c = mix(uDeep, uColor, smoothstep(-0.7, -0.15, side));
 
     // Hard light bands from the slope: faces turned to the sun lighter, faces turned away darker
-    float h = texture2D(uHeight, vUv).r;
-    vec2 grad = 1.2 * vec2(
-      texture2D(uHeight, vUv + vec2(uTexel.x, 0.0)).r - texture2D(uHeight, vUv - vec2(uTexel.x, 0.0)).r,
-      texture2D(uHeight, vUv + vec2(0.0, uTexel.y)).r - texture2D(uHeight, vUv - vec2(0.0, uTexel.y)).r);
+    vec4 ripple = texture2D(uHeight, vUv);
+    vec2 grad = 1.2 * slopeOf(uHeight, vUv, uTexel);
     // Big waves: their slopes band the light too, and their tops turn white
     vec2 su = (p - uSwellBox.xy) / uSwellBox.zw, sd = uSwellTexel / uSwellBox.zw;
     float swell = texture2D(uSwell, su).r;
-    vec2 swellGrad = vec2(
-      texture2D(uSwell, su + vec2(sd.x, 0.0)).r - texture2D(uSwell, su - vec2(sd.x, 0.0)).r,
-      texture2D(uSwell, su + vec2(0.0, sd.y)).r - texture2D(uSwell, su - vec2(0.0, sd.y)).r) / (2.0 * uSwellTexel);
+    vec2 swellGrad = slopeOf(uSwell, su, sd) / (2.0 * uSwellTexel);
     grad += uSwellBands * swellGrad;
     float s = -dot(grad, uSunDir);
-    c = mix(c, uColor * 1.12 + 0.05, smoothstep(0.05, 0.08, s));
-    c = mix(c, uDeep * 0.9, smoothstep(0.05, 0.08, -s));
+    c = lightBands(c, s);
 
-    // Foam: high crests, glints on the steepest sunny faces, round the duck, along the sides, sparkles
-    float foam = smoothstep(uFoamCrest, uFoamCrest + 0.05, h);
+    // Foam: high crests and the duck's trail, glints on the steepest sunny faces, round the duck, along the sides, sparkles
+    float foam = rippleFoam(ripple, p);
     foam = max(foam, smoothstep(uSwellFoam, uSwellFoam + 0.04, swell) * (0.6 + 0.8 * noise(p * 5.0 + uTime * 0.5)));
-    // The foam trail, broken up into patches as it thins out
-    float trail = texture2D(uHeight, vUv).b * (0.55 + 0.9 * noise(p * 9.0));
-    foam = max(foam, smoothstep(0.32, 0.38, trail));
     foam = max(foam, smoothstep(0.30, 0.34, s));
-    vec2 fwd = vec2(cos(uDuck.z), sin(uDuck.z));
-    vec2 q = p - uDuck.xy;
-    vec2 local = vec2(dot(q, fwd), dot(q, vec2(-fwd.y, fwd.x)));
-    float ang = atan(local.y, local.x);
-    float body = length(local / vec2(0.36, 0.27)) - 1.0;
-    body += 0.07 * sin(ang * 6.0 + uTime * 3.0) * (0.5 + 0.5 * sin(uTime * 1.7 + ang));
-    foam = max(foam, line(body * 0.3 - 0.02, 0.014));
-    float wob = 0.022 * sin(atan(p.y - uBox.y, p.x - uBox.x) * 11.0 + uTime * 1.2) + 0.03 * noise(p * 4.0 + uTime * 0.4);
-    foam = max(foam, line(side + 0.035 + wob, 0.012));
-    foam = max(foam, 0.75 * line(side + 0.11 + wob * 1.6, 0.007) * step(0.45, noise(p * 6.0 - uTime * 0.3)));
-    vec2 cell = floor(p * 7.0);
-    float twinkle = smoothstep(0.75, 0.95, sin(uTime * 2.0 + hash(cell) * 40.0));
-    vec2 f = fract(p * 7.0) - 0.5;
-    foam = max(foam, step(0.92, hash(cell + 3.1)) * twinkle * (1.0 - smoothstep(0.05, 0.07, length(f * vec2(1.0, 1.7)))));
+    foam = max(foam, duckFoam(p, uDuck, uTime));
+    foam = max(foam, edgeFoam(-side, p, uTime, 1.0));
+    foam = max(foam, twinkles(p, uTime, 1.0));
 
     c = mix(c, uFoam, clamp(foam, 0.0, 1.0));
     float vis = getShadowMask();
@@ -173,25 +145,15 @@ export class Water {
       this.layer = new RippleLayer(renderer, { box, res, opening }, syncReadback);
     } else console.warn("Water ripples are off: this browser can't render to half-float textures.");
     this.flat.needsUpdate = true;
-    const sun = sunDirection(); // three.js world: Blender xy is (x, -z)
-    const water = new THREE.Color(PALETTE.water);
     this.uniforms = {
-      ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
+      ...waterLight(),
+      ...waterColours(),
       uBox: { value: new THREE.Vector4(cx, cy, hx, hy) },
       uOpening: { value: opening },
       uTexel: { value: new THREE.Vector2(1 / res.x, 1 / res.y) },
-      uColor: { value: water },
-      uDeep: { value: water.clone().multiply(new THREE.Color(0.78, 0.86, 0.95)) },
-      uFoam: { value: new THREE.Color(PALETTE.bubble) },
-      uSunColor: { value: new THREE.Color(1.0, 0.97, 0.9) },
-      uAmbient: { value: AMBIENT },
-      uSun: { value: SUN },
-      uSunDir: { value: new THREE.Vector2(sun.x, -sun.z).normalize() },
       uHeight: { value: this.layer?.texture ?? this.flat },
       uHeightScale: { value: WATER.heightScale },
-      uTime: { value: 0 },
-      uDuck: { value: new THREE.Vector3() },
-      uFoamCrest: { value: WATER.foamCrest },
+      uDuck: { value: new THREE.Vector4(0, 0, 0, 1) },
       uSwell: { value: this.flat },
       uSwellBox: { value: new THREE.Vector4(0, 0, 1, 1) },
       uSwellTexel: { value: new THREE.Vector2(1, 1) },
@@ -219,7 +181,7 @@ export class Water {
   /** Advance one frame of `dt` seconds. With dt = 0 it only refreshes what is drawn. */
   update(t: number, dt: number, w: WaterInput) {
     this.uniforms.uTime.value = t;
-    this.uniforms.uDuck.value.set(w.pos.x, w.pos.y, w.heading);
+    this.uniforms.uDuck.value.set(w.pos.x, w.pos.y, w.heading, 1);
     if (this.layer?.step(dt, w)) this.uniforms.uHeight.value = this.layer.texture;
   }
 

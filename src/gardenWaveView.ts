@@ -5,10 +5,11 @@
 import * as THREE from "three";
 import type { GardenLevel } from "./garden";
 import { FENCE, PARK, SURGE } from "./gardenWave";
-import { Bits } from "./gardenWater";
+import { Bits } from "./splash";
 import { SlideLevel } from "./slide";
-import { buildFlume, colour, clock, painted } from "./slideScene";
-import { flatMaterial, PALETTE } from "./style";
+import { buildFlume, clock, painted } from "./slideScene";
+import { flatMaterial } from "./style";
+import { waterColours, waterLook } from "./waterLook";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -36,10 +37,10 @@ export class WaveView {
     for (let i = 1; i < ROWS.length; i++) for (let j = 1; j < n; j++) { const k = i * n + j; index.push(k - n - 1, k - n, k - 1, k - n, k, k - 1); }
     this.geo.setIndex(index);
     for (const [name, size] of [["position", 3], ["uv", 2], ["aWhite", 1]] as const) this.geo.setAttribute(name, new THREE.Float32BufferAttribute(new Float32Array(ROWS.length * n * size), size));
-    this.wave = new THREE.Mesh(this.geo, painted("garden-wave", { uColor: colour(PALETTE.water), uDeep: colour("#5FB9D6"), uFoam: colour(PALETTE.bubble) }, "uniform vec3 uColor, uDeep, uFoam;", `
+    this.wave = new THREE.Mesh(this.geo, painted("garden-wave", waterColours(), waterLook, `
       float run = vUv.x + uTime * 7.0, d = vUv.y, n = noise(vec2(run * 0.9, d * 1.7));
       c = mix(uDeep, uColor, 0.35 + 0.65 * noise(vec2(run * 0.16, d * 0.5)));
-      c = mix(c, uColor * 1.12 + 0.05, smoothstep(0.34, 0.40, noise(vec2(run * 0.35, d * 1.6)) * noise(vec2(run * 0.6 + 7.0, d * 0.9))));
+      c = streaks(c, vec2(run * 0.64, d * 0.4), 1.0); // (as big as it is)
       c = mix(c, uFoam, step(1.0 - vWhite, 0.15 + 0.8 * n) * step(0.04, vWhite));
     `, THREE.DoubleSide));
     this.wave.frustumCulled = false;
