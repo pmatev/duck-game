@@ -1,11 +1,11 @@
 /**
  * Drawing the kitchen's appliances and furniture, rough version: the kettle, toaster, coffee machine and basil on
  * the counter, and the cooker, fridge, bin, step stool and mop bucket down on the floor. Where the solid ones stand
- * is in ROOM (src/kitchen.ts) and FLOOR (src/kitchenFloor.ts).
+ * is in ROOM (src/kitchenMap.ts) and FLOOR (src/kitchenFloor.ts).
  */
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { ROOM } from "./kitchen";
+import { ROOM } from "./kitchenMap";
 import { FLOOR } from "./kitchenFloor";
 import type { Builder } from "./kitchenFloorView";
 import type { PaletteKey } from "./style";

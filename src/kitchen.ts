@@ -11,108 +11,15 @@
  */
 import * as THREE from "three";
 import { easeLevel } from "./floaters";
-import { FLOOR, FLOOR_BOUNDS, KitchenFloor, FLOOR_POSTS, LAKE } from "./kitchenFloor";
+import { FLOOR, FLOOR_BOUNDS, KitchenFloor, LAKE } from "./kitchenFloor";
+import { COUNTER_BOXES, COUNTER_POSTS, KITCHEN, ROOM } from "./kitchenMap";
+import { FLOOR_TOYS, keepIn, pushOffIslands, pushOffPosts } from "./kitchenObstacles";
 import { Bubbles, BUBBLES, onPan, onShelf, onTray, Scales, SCALES, SHELF, TRAY } from "./kitchenToys";
 import { DuckSim, EDGE_PAD, MAX_DT, type Bounds } from "./sim";
 import { Waves } from "./waves";
 
-/** The room, in units (1 unit = 10 cm; the sink is storybook-sized). */
-export const ROOM = {
-  /** The sink's ends, the counter's far edge, and the front and back of both. */
-  sinkMinX: -6, sinkMaxX: 6, edgeX: 30, minY: -3.5, maxY: 3.5,
-  /** Counter top above the floor. */
-  counterZ: -FLOOR.z,
-  sinkDepth: 3,
-  hole: { x: -3, y: -0.5, r: 0.55 },
-  /** The tap on the back rim: where it stands, and where its stream lands. */
-  tap: { x: 1.5, y: 1.6 },
-  /** A chopping board lying on the counter: an island above the flood, with a dry middle. */
-  board: { minX: 21.5, maxX: 26.5, minY: -3.5, maxY: -0.3, top: 0.5 },
-  /** Jars on the counter: against the back, or with room for the duck on both sides, so nothing wedges beside them. */
-  kettle: { x: 10.5, y: 3, r: 0.9, top: 2.1 },
-  toaster: { minX: 10.9, maxX: 13, minY: -1.25, maxY: 0.15, top: 1.9 },
-  coffee: { minX: 19.1, maxX: 21.1, minY: 2.2, maxY: 3.5, top: 3.6 },
-  basil: { x: 28, y: 2.8, r: 0.6, top: 1.2 },
-  magnet: { x: 24, y: -2 },
-};
-
-export const KITCHEN = {
-  /** Water height with the plughole open, when it runs over the counter, and how deep the flood gets. */
-  lowLevel: -1,
-  floodLevel: 0.3,
-  /** How fast (units/s) the sink fills, the counter's flood deepens, and it all drains again. */
-  fillRate: 0.11,
-  floodRate: 0.06,
-  drainRate: 0.08,
-  /** The flood's front edge runs along the counter as fast as a big wave rolls. */
-  frontSpeed: 3,
-  /** The water has to be this deep to float the duck. */
-  floatDepth: 0.1,
-  /** The river: its speed along the counter, the extra pull near the far edge and where that starts. */
-  river: 1.1,
-  edgePull: 1.4,
-  edgePullFrom: 25,
-  /** While it runs over, a glug from the tap sends a wave down the river this often (s). */
-  glugEvery: 9,
-  glugSize: 0.4,
-  /** The tap: hitting the back of the sink within `tapReach` of it turns it; its stream pushes things outwards. */
-  tapReach: 1.4,
-  tapHit: 0.2,
-  tapWait: 0.6,
-  /** Or lean on it this long (s), having slid along to it. It turns once per visit. */
-  tapLean: 0.35,
-  tapRamp: 0.8,
-  tapPush: 0.9,
-  /** The open plughole draws floating things in, so the sponge finds it in the end wherever it's left. */
-  drainPull: 0.35,
-  /** Eddies along the sink's sides push the sponge back out, within this far of them, so the duck can get behind it. */
-  sideEddy: 0.5,
-  sideEddyReach: 2,
-  /** The burst: seconds of rumbling, then the speed the duck is thrown up and sideways, and its spin (radians/s). */
-  rumble: 0.7,
-  burstUp: 9,
-  burstAcross: 1.5,
-  burstSpin: 9,
-  /** Hopping: speed up and along (a duck already going faster keeps its speed), and gravity. High enough for Biscuit's bed from a dry floor. */
-  hopUp: 5.4,
-  hopAlong: 2.8,
-  gravity: 12,
-  /** Steering in the air: how fast the duck's speed can change (units/s per s). Without steering it flies on as it was going. */
-  airAccel: 10,
-  /** Forgiving hops: this long (s) after slipping off an edge the duck can still hop, and a hop asked for this long before landing happens as it lands. */
-  coyote: 0.15,
-  hopEarly: 0.15,
-  /** A hop that comes down this little (units) short of the top of a step still makes it. */
-  ledge: 0.2,
-  /** Share of its speed the duck keeps on landing, and on each bounce of Biscuit's bed. */
-  landKeep: 0.8,
-  bounceKeep: 0.6,
-  /** Drag afloat after letting go (the bath's is TUNING.settle): a longer glide, so there's still way on for a hop. It still stops within about a second. */
-  settle: 4,
-  /** Skidding on the wet counter: push, drag and turning (degrees/s). On the dry it waddles, slower and stopping sooner. */
-  skidAccel: 4,
-  skidDrag: 1.3,
-  skidTurn: 260,
-  dryAccel: 5,
-  dryDrag: 3.5,
-  /** Seconds the counter stays wet once the water has gone, and how far waves wet the chopping board's edge. */
-  wetTime: 15,
-  boardWet: 0.9,
-  /** The duck's radius against posts, boxes and floating things. */
-  duckR: 0.55,
-  /** Riding over the counter's edge: at least this fast along, and this hop up, so the duck clears the foot of the falls. */
-  edgeSpeed: 2.6,
-  edgeUp: 1.5,
-  /** Biscuit's bed is springy: landing on it throws the duck back up at this share of its speed (above `bedStill`), and hops from it go this high. */
-  bedBounce: 0.6,
-  bedStill: 2.5,
-  bedHop: 7,
-  /** Bursting out of the dog flap: speed out and up, the stream outside's speed, and seconds until the finale. */
-  outAlong: 7,
-  outUp: 3.5,
-  gardenFlow: 1.6,
-  finaleAfter: 3.2,
-};
+// The level's map and tuning live in src/kitchenMap.ts; re-exported so everything else keeps importing the level from here.
+export * from "./kitchenMap";
 
 /** `bubble`: riding one up. `tray`: on the baking tray, off the shelf and across the floor. `out`: through the dog flap, flying and then floating off down the garden. */
 export type Mode = "burst" | "air" | "water" | "land" | "bubble" | "tray" | "out";
@@ -143,8 +50,6 @@ export const GOALS = [
 ] as const;
 export type GoalName = (typeof GOALS)[number]["name"];
 
-/** What stands on the counter: round things, then square ones. */
-export const COUNTER_POSTS = [ROOM.kettle, ROOM.basil], COUNTER_BOXES = [ROOM.toaster, ROOM.coffee];
 /** What the river parts round, as posts. */
 const PARTS = [...COUNTER_POSTS, ...COUNTER_BOXES.map((o) => ({ x: (o.minX + o.maxX) / 2, y: (o.minY + o.maxY) / 2, r: (o.maxX - o.minX + o.maxY - o.minY) / 4 }))];
 const inside = (o: Bounds, x: number, y: number) => x > o.minX && x < o.maxX && y > o.minY && y < o.maxY;
@@ -884,78 +789,3 @@ export class KitchenLevel {
 }
 
 export type KitchenState = ReturnType<KitchenLevel["state"]>;
-
-/** Most the board's side pushes something out in a step (units), so a duck slipping off its edge slides clear instead of jumping. */
-const BOARD_EASE = 0.06;
-/** ...and the same for the posts, for a duck that comes down on one. */
-const POST_EASE = 0.15;
-
-/** Round things in the way, up to their tops: the counter's, then the floor's. */
-const POSTS = [
-  ...COUNTER_POSTS, BUBBLES.bottle, { x: SCALES.standX, y: SCALES.y, r: SCALES.standR, top: 2.4 },
-  ...FLOOR_POSTS.map((o) => ({ ...o, top: FLOOR.z + o.top })),
-];
-type Side = readonly [side: "minX" | "maxX" | "minY" | "maxY", x: number, y: number];
-const WEST: Side = ["minX", -1, 0], EAST: Side = ["maxX", 1, 0], BACK: Side = ["maxY", 0, 1], FRONT: Side = ["minY", 0, -1];
-/** Things to get up on, and the sides something caught inside them comes out by. The shelf only stops what is just under it. */
-const ISLANDS: { minX: number; maxX: number; minY: number; maxY: number; top: number; under?: number; sides: readonly Side[] }[] = [
-  { ...ROOM.board, sides: [WEST, EAST, BACK] }, // (its front is against the counter's lip)
-  { ...ROOM.toaster, sides: [WEST, EAST, BACK, FRONT] },
-  { ...ROOM.coffee, sides: [WEST, EAST, FRONT] },
-  { ...FLOOR.bed, top: FLOOR.z + FLOOR.bed.top, sides: [WEST, EAST, BACK] },
-  ...FLOOR.steps.map((o) => ({ ...o, top: FLOOR.z + o.top, sides: [WEST, EAST, BACK, FRONT] })),
-  { ...SHELF, under: SHELF.top - SHELF.body, sides: [WEST, EAST, FRONT] },
-];
-
-/** Where toys float on the floor: clear of the counter's end, since anything short of ROOM.edgeX counts as up on it. */
-const FLOOR_TOYS: Bounds = { ...FLOOR_BOUNDS, minX: ROOM.edgeX };
-
-/** Bounce something of radius `r` off the sides of a box. */
-function keepIn(pos: THREE.Vector2, vel: THREE.Vector2, r: number, b: Bounds) {
-  for (const [axis, lo, hi] of [["x", b.minX + r, b.maxX - r], ["y", b.minY + r, b.maxY - r]] as const) {
-    if (pos[axis] < lo) { pos[axis] = lo; vel[axis] = Math.abs(vel[axis]) * 0.3; }
-    if (pos[axis] > hi) { pos[axis] = hi; vel[axis] = -Math.abs(vel[axis]) * 0.3; }
-  }
-}
-
-/** Move something out along (nx, ny) by `depth`, stopping it going further in. Returns how fast it hit. */
-function pushOff(pos: THREE.Vector2, vel: THREE.Vector2, nx: number, ny: number, depth: number) {
-  pos.x += nx * depth;
-  pos.y += ny * depth;
-  const into = Math.max(0, -(vel.x * nx + vel.y * ny));
-  vel.x += nx * into * 1.2;
-  vel.y += ny * into * 1.2;
-  return into;
-}
-
-/** Push something of radius `r` at height `z` off the posts. Returns how fast it hit. */
-function pushOffPosts(pos: THREE.Vector2, vel: THREE.Vector2, r: number, z: number) {
-  let hit = 0;
-  for (const j of POSTS) {
-    if (z >= j.top) continue;
-    const dx = pos.x - j.x, dy = pos.y - j.y, d = Math.hypot(dx, dy) || 1e-6;
-    if (d < j.r + r) hit = Math.max(hit, pushOff(pos, vel, dx / d, dy / d, Math.min(j.r + r - d, POST_EASE)));
-  }
-  return hit;
-}
-
-/** Push something of radius `r` at height `z` off the sides of the islands it isn't above, and of the scales' low pan unless that is `panUp`. Returns how fast it hit. */
-function pushOffIslands(pos: THREE.Vector2, vel: THREE.Vector2, r: number, z: number, panUp: boolean) {
-  let hit = 0;
-  for (const b of ISLANDS) {
-    if (z >= b.top - 0.02 || z < (b.under ?? -Infinity)) continue;
-    const nx = pos.x - clamp(pos.x, b.minX, b.maxX), ny = pos.y - clamp(pos.y, b.minY, b.maxY), d = Math.hypot(nx, ny);
-    if (d > 0 && d < r) hit = Math.max(hit, pushOff(pos, vel, nx / d, ny / d, Math.min(r - d, BOARD_EASE)));
-    else if (d === 0) {
-      // Right inside it: out by the nearest open side
-      const deep = ([side]: Side) => (side === "minX" || side === "minY" ? pos[side === "minX" ? "x" : "y"] - b[side] : b[side] - pos[side === "maxX" ? "x" : "y"]);
-      const side = b.sides.reduce((p, c) => (deep(c) < deep(p) ? c : p));
-      hit = Math.max(hit, pushOff(pos, vel, side[1], side[2], Math.min(deep(side) + r, BOARD_EASE)));
-    }
-  }
-  if (!panUp && z > -1 && z < SCALES.low - 0.02) {
-    const dx = pos.x - SCALES.panX, dy = pos.y - SCALES.y, d = Math.hypot(dx, dy) || 1e-6, gap = SCALES.panR + r - d;
-    if (gap > 0) hit = Math.max(hit, pushOff(pos, vel, dx / d, dy / d, Math.min(gap, BOARD_EASE)));
-  }
-  return hit;
-}
