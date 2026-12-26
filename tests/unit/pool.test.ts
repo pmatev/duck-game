@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BASIN, FEED, FLING, PoolLevel, RACK, SWIM } from "../../src/pool";
 import { FINALE } from "../../src/poolFinale";
+import { chainsFrom } from "../../src/poolSave";
 import { ROUND } from "../../src/poolDucklings";
 import { promptText } from "../../src/poolHud";
 import { PLACES, TRIP, type PlaceName } from "../../src/poolTrips";
@@ -463,5 +464,12 @@ describe("the giant plug", () => {
     g.restart();
     expect(g.finale).toBe(null);
     expect(g.giant.level).toBe(0);
+  });
+});
+
+describe("remembering the chains", () => {
+  it("reads back what was kept, and shrugs off anything else", () => {
+    expect(chainsFrom('["blue","red"]')).toEqual(["red", "blue"]);
+    for (const odd of [null, "", "{}", "null", "3", '["giant","cat"]', "not json"]) expect(chainsFrom(odd), String(odd)).toEqual([]);
   });
 });

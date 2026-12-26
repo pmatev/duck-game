@@ -12,6 +12,7 @@ import { BASIN, FLING, PoolLevel, RACK, SWIM, type ToyKind } from "./pool";
 import { FINALE } from "./poolFinale";
 import { PoolHud } from "./poolHud";
 import { buildPool, PLUG_COLOURS } from "./poolScene";
+import { loadChains, saveChains } from "./poolSave";
 import { PLACES } from "./poolTrips";
 import { striped } from "./slideView";
 import { celMaterial, flatMaterial, makeSun, sunDirection } from "./style";
@@ -59,6 +60,9 @@ function sign(text: string) {
 
 export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParams, fov: number): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: PoolHooks } {
   const zoom = Number(params.get("zoom")) || 1, level = new PoolLevel();
+  // The chains that came off on an earlier visit are still off
+  for (const name of loadChains()) level.loose.add(name);
+  let kept = level.loose.size;
   scene.background = new THREE.Color("#BFE3F2");
   scene.fog = null;
   const sun = makeSun(34, new THREE.Vector3(), 80);
@@ -369,7 +373,9 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
     placeCamera(dt);
     if (g.finale && g.gulped >= 0) light.show = (g.gulped - 0.6) / (FINALE.leave - 0.7);
     else if (light.show) light.show -= Math.min(dt, 0.05) / 0.5;
-    if (g.leaving && !left) { left = true; location.search = onwardSearch(location.search, "bath", "pool"); }
+    if (g.loose.size !== kept) { kept = g.loose.size; saveChains(g.loose); }
+    // (gone home: the next visit is a new game, with all the chains on again)
+    if (g.leaving && !left) { left = true; saveChains([]); location.search = onwardSearch(location.search, "bath", "pool"); }
   };
   placeCamera(0);
   return { camera: cam, update, hooks: { level } };

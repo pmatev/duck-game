@@ -136,6 +136,7 @@ test("pool: the giant plug spins everything down, and the duck and ducklings pop
   await game.step(40).catch(() => {}); // (the page may leave before it answers)
   await home;
   await game.page.waitForFunction(() => (window as any).__ready && (window as any).__game.view === "bath");
+  expect(await game.page.evaluate(() => localStorage.getItem("duck-pool-chains"))).toBe("[]"); // (the next visit is a new game)
   await game.seconds(8);
   const bath = (await game.state()) as unknown as { arriving: boolean; x: number; ducklings: { state: string }[] };
   expect(bath.arriving).toBe(false);
@@ -144,6 +145,21 @@ test("pool: the giant plug spins everything down, and the duck and ducklings pop
   // And it's the player's duck again
   await game.play([{ hold: ["ArrowLeft"], seconds: 1.5 }]);
   expect(Math.abs((await game.state()).x - bath.x)).toBeGreaterThan(0.4);
+});
+
+test("pool: a chain that came off is still off on the next visit, until R", async ({ game }) => {
+  const again = async () => { await game.page.reload(); await game.page.waitForFunction(() => (window as any).__ready); await game.step(1); };
+  await place(game, RED.x + 5, RED.y);
+  await game.page.evaluate(() => (window as any).__game.pool.feed(8));
+  await game.seconds(3);
+  expect((await state(game)).loose).toEqual(["red"]);
+  await again();
+  expect((await state(game)).loose).toEqual(["red"]);
+  await expect(game.page.locator("#todo")).toContainText("Free the giant plug (1/4)");
+  await game.page.keyboard.press("r");
+  await game.step(1);
+  await again();
+  expect((await state(game)).loose).toEqual([]);
 });
 
 test("pool: R starts it again", async ({ game }) => {
