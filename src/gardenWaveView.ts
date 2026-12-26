@@ -40,7 +40,7 @@ export class WaveView {
     this.wave = new THREE.Mesh(this.geo, painted("garden-wave", waterColours(), waterLook, `
       float run = vUv.x + uTime * 7.0, d = vUv.y, n = noise(vec2(run * 0.9, d * 1.7));
       c = mix(uDeep, uColor, 0.35 + 0.65 * noise(vec2(run * 0.16, d * 0.5)));
-      c = streaks(c, vec2(run * 0.64, d * 0.4), 1.0); // (as big as it is)
+      c = lightWeb(c, vec2(run, d), uTime, 2.0, 2.6);
       c = mix(c, uFoam, step(1.0 - vWhite, 0.15 + 0.8 * n) * step(0.04, vWhite));
     `, THREE.DoubleSide));
     this.wave.frustumCulled = false;

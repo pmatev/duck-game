@@ -164,11 +164,14 @@ export function buildFlume(scene: THREE.Object3D, b: ToThree, level: SlideLevel,
   const water = painted("slide-water", waterColours(), waterLook, `
     float run = vUv.x - uTime * 9.0, d = vUv.y;
     c = mix(uDeep, uColor, smoothstep(0.1, 0.9, abs(d)));
-    // (stretched out, as in any fast water: the duck goes by at up to 30 units a second)
-    c = streaks(c, vec2(run * 0.6, d * 1.6), 1.0);
-    float n = noise(vec2(run * 1.6, d * 9.0));
-    c = mix(c, uFoam, step(1.0 - 0.07 - 0.12 * n, abs(d)));
-    c = mix(c, uFoam, step(1.0 - max(vWhite, 0.22), 0.2 + 0.75 * n));
+    vec2 p = vec2(run, ${((FLUME.radius - FLUME.depth) * WET).toFixed(2)} * d);
+    // (drawn out further than a stream's: the duck goes by at up to 30 units a second)
+    c = lightWeb(c, p, uTime, 0.6, 7.0);
+    float n = noise(vec2(run * 0.8, d * 9.0));
+    float foam = edgeFoam(${((FLUME.radius - FLUME.depth) * WET).toFixed(2)} - abs(p.y), p * vec2(0.4, 1.0), uTime, 1.4);
+    // White only where it's steep, or a jump lands
+    foam = max(foam, step(1.0 - vWhite, 0.2 + 0.75 * n) * step(0.05, vWhite));
+    c = mix(c, uFoam, foam);
   `, THREE.DoubleSide);
   const WAVES = 12;
   for (const k of laid) {
@@ -328,7 +331,7 @@ export function buildSlide(scene: THREE.Scene, renderer: THREE.WebGLRenderer, op
     float side = 14.0 - 1.2 - (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0));
     if (side < -0.6) discard; // (outside the rounded corners)
     c = mix(uColor, uDeep, smoothstep(1.0, 9.0, side + 2.0 * noise(p * 0.2)));
-    c = sunWeb(c, p, uTime, 2.0);
+    c = lightWeb(c, p, uTime, 2.0, 1.0);
     float foam = max(edgeFoam(side, p, uTime, 2.0), twinkles(p, uTime, 2.0));
     if (all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
       c = lightBands(c, -dot(uBand * slopeOf(uHeight, uv, uTexel), uSunDir));

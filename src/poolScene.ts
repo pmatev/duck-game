@@ -40,7 +40,7 @@ function waterMaterial(level: PoolLevel, res: { x: number; y: number }) {
     vec2 q = abs(vP) - vec2(${(BASIN.x - BASIN.corner).toFixed(1)}, ${(BASIN.y - BASIN.corner).toFixed(1)});
     float side = ${BASIN.corner.toFixed(1)} - (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0));
     c = mix(uColor, uDeep, smoothstep(1.0, 8.0, side + 2.0 * noise(vP * 0.2)));
-    c = sunWeb(c, vP, uTime, 2.0);
+    c = lightWeb(c, vP, uTime, 2.0, 1.0);
     vec2 uv = vP / vec2(${(2 * BASIN.x).toFixed(1)}, ${(2 * BASIN.y).toFixed(1)}) + 0.5;
     c = lightBands(c, -dot(uBand * slopeOf(uHeight, uv, uTexel), uSunDir));
     for (int i = 0; i < ${n}; i++) {

@@ -1,6 +1,6 @@
 /**
  * How water looks, in every level: its colours, the hard bands of light on its slopes, foam (along edges, round the
- * duck, on crests, in the duck's trail), the streaks on running water, and the sun's light on open water.
+ * duck, on crests, in the duck's trail), and the web of light on open water, which a current carries along and draws out.
  * The bath set the style. Each level's water file decides where its water is and what stands in it, and paints it with these.
  *
  * What differs on purpose: the pipes keep their own clear, glowing water (src/pipesWater.ts), as they are dark.
@@ -68,14 +68,12 @@ export const waterLook = /* glsl */ `
     float on = smoothstep(0.75, 0.95, sin(t * 2.0 + hash(cell) * 40.0));
     return step(0.92, hash(cell + 3.1)) * on * (1.0 - smoothstep(0.05, 0.07, length(f * vec2(1.0, 1.7))));
   }
-  /** Running water's streaks of light, at p = (along, across) on the water itself, so they go along with it. */
-  vec3 streaks(vec3 c, vec2 p, float on) {
-    float s = noise(vec2(p.x * 0.55, p.y * 4.5)) * noise(vec2(p.x * 0.8 + 7.0, p.y * 2.2));
-    return mix(c, uColor * 1.15 + 0.06, on * smoothstep(0.36, 0.42, s));
-  }
-  /** Still water out in the sun: a web of light drifting over it. */
-  vec3 sunWeb(vec3 c, vec2 p, float t, float size) {
-    vec2 q = p * 0.9 / size;
+  /**
+   * The web of light on open water, still or running. p = (along, across) on the water itself, so that it goes along with
+   * a current, and 'pull' is how much longer the current draws it out (1 = still water).
+   */
+  vec3 lightWeb(vec3 c, vec2 p, float t, float size, float pull) {
+    vec2 q = p * vec2(0.9 / pull, 0.9) / size;
     float web = abs(noise(q + t * 0.35) - noise(q - t * 0.3 + vec2(9.0, -5.0)));
     return mix(c, uColor * 1.1 + 0.05, 0.8 * (1.0 - smoothstep(0.03, 0.06, web)));
   }
