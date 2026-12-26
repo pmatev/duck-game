@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { noise } from "./kitchenWater";
 import type { SlideLevel } from "./slide";
+import { WHIRL } from "./slideWhirl";
 import { FLUME, POOL, type Frame, type Stretch } from "./slideCourse";
 import { AMBIENT, celMaterial, flatMaterial, PALETTE, SUN, type PaletteKey } from "./style";
 
@@ -306,14 +307,20 @@ export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
   for (const [sx, sy, from] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]]) for (let i = 0; i <= 8; i++) { const a = ((from + i / 8) * Math.PI) / 2; ring.push(new THREE.Vector3(sx * (POOL.long / 2 - corner) + corner * Math.cos(a), 0, -(sy * (POOL.half - corner) + corner * Math.sin(a)))); }
   rim.add(new THREE.CatmullRomCurve3(ring, true, "centripetal"));
   (["coldTap", "sponge", "hotTap"] as const).forEach((key, i) => { const m = mesh(new THREE.TubeGeometry(rim as unknown as THREE.Curve<THREE.Vector3>, 160, 1.35, 14, true), celMaterial(key)); m.position.copy(b(pool.x, pool.y, 1.1 + 1.55 * i)); m.rotation.y = turn; });
+  /** The plughole, once it's there: where, how hard it swirls, and 1 (0: none yet). And how far its foam has turned. */
+  const hole = { value: new THREE.Vector4() }, spun = { value: 0 };
   const rippleAt = Array.from({ length: 8 }, () => new THREE.Vector3(0, 0, -99));
-  const poolWater = painted("slide-pool", { uColor: colour(PALETTE.water), uDeep: colour("#6CC3DB"), uFoam: colour(PALETTE.bubble), uRipple: { value: rippleAt }, uHalf: { value: new THREE.Vector2(POOL.long / 2, POOL.half) } }, "uniform vec3 uColor, uDeep, uFoam; uniform vec3 uRipple[8]; uniform vec2 uHalf;", `
+  const poolWater = painted("slide-pool", { uColor: colour(PALETTE.water), uDeep: colour("#6CC3DB"), uFoam: colour(PALETTE.bubble), uRipple: { value: rippleAt }, uHalf: { value: new THREE.Vector2(POOL.long / 2, POOL.half) }, uHole: hole, uTurn: spun, uDark: colour("#1F4B63") }, "uniform vec4 uHole; uniform float uTurn; uniform vec3 uColor, uDeep, uFoam, uDark; uniform vec3 uRipple[8]; uniform vec2 uHalf;", `
     vec2 q = abs(vUv) - uHalf + 14.0;
     float side = 14.0 - 1.2 - (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0)), n = noise(vP * 0.7 + uTime * 0.5);
     if (side < -0.6) discard; // (outside the rounded corners)
+    // Round the plughole a finer sheet (vWhite = 1) takes over, which can sink into a funnel
+    vec2 d = vP - uHole.xy;
+    float off = length(d), on = uHole.z;
+    if (uHole.w > 0.0 && vWhite < 0.5 && off < WHIRL_REACH - 0.1) discard;
     c = mix(uColor, uDeep, smoothstep(1.0, 9.0, side + 2.0 * noise(vP * 0.2)));
-    // Light dancing on the bottom
-    float web = abs(noise(vP * 0.45 + uTime * 0.35) - noise(vP * 0.45 - uTime * 0.3 + 9.0));
+    // Light dancing on the bottom (the two shifted apart unevenly, so they never line up and flash)
+    float web = abs(noise(vP * 0.45 + uTime * 0.35) - noise(vP * 0.45 - uTime * 0.3 + vec2(9.0, -5.0)));
     c = mix(c, uColor * 1.1 + 0.06, 1.0 - smoothstep(0.03, 0.06, web));
     float foam = 1.0 - smoothstep(0.25, 0.35, side - 0.4 * n);
     for (int i = 0; i < 8; i++) {
@@ -323,13 +330,35 @@ export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
       foam = max(foam, step(abs(r - 1.0 - 5.0 * age), 0.45 * k + 0.25 * k * n));
       foam = max(foam, step(r, 2.2 * k * (0.6 + 0.7 * n)));
     }
-    c = mix(c, uFoam, foam);`);
+    if (uHole.w > 0.0 && off < WHIRL_REACH) {
+      // The whirlpool: darker towards the middle, with arms of foam winding in
+      float k = 1.0 - smoothstep(0.5, 1.0, off / WHIRL_REACH);
+      c = mix(c, uDeep * 0.84, on * k * (1.0 - step(WHIRL_WIDE * 1.9, off)));
+      c = mix(c, uDark * 1.6, on * (1.0 - step(WHIRL_WIDE, off)));
+      float turn = 4.0 * (atan(d.y, d.x) + 1.7 * log(off + 0.15)) / 6.28318 - uTurn, wide = 0.08 + 0.1 * noise(vec2(turn * 1.5, off * 0.9)) + 0.05 * k;
+      foam = max(foam, step(abs(fract(turn) - 0.5), wide * k) * step(0.25, on * k + 0.1 * n));
+      float mouth = 1.05 * smoothstep(0.0, 0.2, on);
+      if (off < mouth) { c = uDark; foam = 0.0; } else if (off < mouth + 0.16 && on > 0.0) foam = 1.0;
+    }
+    c = mix(c, uFoam, foam);`.replaceAll("WHIRL_REACH", WHIRL.reach.toFixed(2)).replaceAll("WHIRL_WIDE", WHIRL.wide.toFixed(2)));
+  // (the same shape as Whirl.heightAt)
+  poolWater.vertexShader = poolWater.vertexShader.replace("void main() {", "uniform vec4 uHole;\n  void main() {").replace("#include <begin_vertex>", `#include <begin_vertex>
+    vec4 at = modelMatrix * vec4(position, 1.0);
+    float off = length(vec2(at.x, -at.z) - uHole.xy);
+    if (uHole.w > 0.0 && aWhite > 0.5 && off < ${WHIRL.reach.toFixed(2)}) transformed.y -= ${WHIRL.deep.toFixed(2)} * uHole.z * (1.0 - smoothstep(0.45, 1.0, off / ${WHIRL.reach.toFixed(2)})) / (1.0 + off * off / ${(WHIRL.wide ** 2).toFixed(3)});`);
   const sheet = new THREE.PlaneGeometry(POOL.long, 2 * POOL.half).rotateX(-Math.PI / 2), su = sheet.getAttribute("uv");
   for (let i = 0; i < su.count; i++) su.setXY(i, (su.getX(i) - 0.5) * POOL.long, (su.getY(i) - 0.5) * 2 * POOL.half);
   sheet.setAttribute("aWhite", new THREE.Float32BufferAttribute(new Array(su.count).fill(0), 1));
   const poolMesh = mesh(sheet, poolWater, false);
   poolMesh.position.copy(b(pool.x, pool.y, POOL.z));
   poolMesh.rotation.y = turn;
+  // The finer sheet round the plughole
+  const patch = new THREE.RingGeometry(0.01, WHIRL.reach, 96, 48).rotateX(-Math.PI / 2), pu = patch.getAttribute("uv"), pp = patch.getAttribute("position");
+  patch.setAttribute("aWhite", new THREE.Float32BufferAttribute(new Array(pu.count).fill(1), 1));
+  const patchMesh = mesh(patch, poolWater, false);
+  patchMesh.rotation.y = turn;
+  patchMesh.visible = false;
+  patchMesh.frustumCulled = false;
 
   // Parasols and towels round it
   const shades = { a: [] as Place[], b: [] as Place[], pole: [] as Place[], towel: [] as Place[] };
@@ -352,9 +381,22 @@ export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
     /** Rings spreading over the pool from a splash. */
     ripple(p: THREE.Vector3) { rippleAt[next = (next + 1) % rippleAt.length].set(p.x, p.y, level.t); },
     clear() { for (const r of rippleAt) r.z = -99; },
+    /** Open the plughole at a spot in the world. */
+    open(p: THREE.Vector3) {
+      hole.value.set(p.x, p.y, 0, 1);
+      const way = { x: Math.cos(turn), y: Math.sin(turn) };
+      const x = (p.x - pool.x) * way.x + (p.y - pool.y) * way.y, y = (p.y - pool.y) * way.x - (p.x - pool.x) * way.y;
+      for (let i = 0; i < pu.count; i++) pu.setXY(i, x + pp.getX(i), y - pp.getZ(i));
+      pu.needsUpdate = true;
+      patchMesh.position.copy(b(p.x, p.y, POOL.z));
+      patchMesh.visible = true;
+    },
     update(dt: number) {
       clock.value = level.t;
       sum += dt;
+      if (!level.whirl.on) { hole.value.w = 0; patchMesh.visible = false; }
+      hole.value.z = level.whirl.level;
+      spun.value += 1.6 * dt * level.whirl.level;
       balloons.forEach((g, i) => { g.position.y += 0.6 * Math.sin(sum * 0.4 + 2 * i) * dt; });
     },
   };

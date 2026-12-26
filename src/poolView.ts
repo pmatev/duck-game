@@ -193,7 +193,8 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
   };
 
   // Down the giant plughole the light fills the picture, and the next page fades in from it: home, in the bath
-  const light = new Whiteout(scene, 0);
+  // (and out of the slide's plughole this page fades in from the light)
+  const light = new Whiteout(scene, params.get("from") === "slide" ? 1 : 0);
   let left = false;
   // (Back in the browser may bring this page as it was: down the hole, all light)
   addEventListener("pageshow", (e) => { if (e.persisted && left) location.reload(); });
@@ -366,7 +367,8 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
     pool.update(dt);
     hud.update(dt);
     placeCamera(dt);
-    light.show = g.finale && g.gulped >= 0 ? (g.gulped - 0.6) / (FINALE.leave - 0.7) : 0;
+    if (g.finale && g.gulped >= 0) light.show = (g.gulped - 0.6) / (FINALE.leave - 0.7);
+    else if (light.show) light.show -= Math.min(dt, 0.05) / 0.5;
     if (g.leaving && !left) { left = true; location.search = onwardSearch(location.search, "bath", "pool"); }
   };
   placeCamera(0);
