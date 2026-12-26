@@ -203,7 +203,7 @@ export function buildPool(scene: THREE.Scene, b: ToThree, level: PoolLevel) {
     m.frustumCulled = false;
     m.castShadow = true;
     scene.add(m);
-    return { m, name: p.name, off: 0, at: (i: number) => { const d = from + ((i + 0.5) / count) * (to - from); return { x: giant.x + (dx / l) * d, y: giant.y + (dy / l) * d }; }, turn: Math.atan2(dy, dx) };
+    return { m, name: p.name, off: level.loose.has(p.name) ? 1 : 0, at: (i: number) => { const d = from + ((i + 0.5) / count) * (to - from); return { x: giant.x + (dx / l) * d, y: giant.y + (dy / l) * d }; }, turn: Math.atan2(dy, dx) };
   });
   const o = new THREE.Object3D();
   return {
