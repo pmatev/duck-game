@@ -38,8 +38,12 @@ test.describe("slide", () => {
 
   test("ripples: a squeak on the pool sends out rings", async ({ game }) => {
     await call(game, "slide", "place", (await call(game, "slide", "where", "ramp3") as { from: number }).from);
-    for (let i = 0; i < 120 && !(await game.state() as unknown as { finished: boolean }).finished; i++) await game.step(20, undefined, false);
-    await game.seconds(8, false);
+    for (let i = 0; i < 120; i++) {
+      const now = await game.state() as unknown as { kind: string; speed: number };
+      if (now.kind === "pool" && now.speed < 0.05) break;
+      await game.step(20, undefined, false);
+    }
+    await game.seconds(4, false); // (calmer, but before the plug pops out)
     const calm = await game.waterPeak();
     await game.page.keyboard.press("Space");
     await game.step(12, undefined, false);
