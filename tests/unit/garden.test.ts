@@ -55,19 +55,21 @@ describe("garden: riding the stream", () => {
     for (let seed = 1; seed <= 12; seed++) {
       const g = make();
       let r = seed, last = 0, since = 0;
+      const where = () => `seed ${seed} at ${g.s.toFixed(1)}, ${g.d.toFixed(1)}`;
       const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
       for (let i = 0; i < 60 * 240 && !g.onPond; i++) {
         if (i % 40 === 0) g.sim.setStick(rnd() * 2 - 1, rnd() * 2 - 0.9);
         if (rnd() < 0.02) g.squeak();
         g.step(DT);
-        expect(Number.isFinite(g.z + g.sim.pos.x + g.sim.pos.y)).toBe(true);
-        expect(Math.abs(g.d)).toBeLessThan(g.course.half(g.s) + 0.1);
+        // (plain checks: expect() on every one of these many steps nearly doubles the time)
+        if (!Number.isFinite(g.z + g.sim.pos.x + g.sim.pos.y)) throw new Error(`${where()}: lost its place`);
+        if (!(Math.abs(g.d) < g.course.half(g.s) + 0.1)) throw new Error(`${where()}: out of the water`);
         if (g.s > last + 1) { last = g.s; since = 0; } else since += DT;
-        expect(since, `seed ${seed} held up at ${g.s.toFixed(1)}, ${g.d.toFixed(1)}`).toBeLessThan(15);
+        if (!(since < 15)) throw new Error(`${where()}: held up`);
       }
       expect(g.onPond, `seed ${seed}`).toBe(true);
     }
-  });
+  }, 20_000); // (twelve whole rides: a busy CI machine has needed over 5 s)
 
   it("hops over a log, keeping its speed", () => {
     const g = make(), log = STREAM.logs[0];
