@@ -1,4 +1,5 @@
 /** The water slide, rough version (?level=slide): one fast ride, with loops, jumps, flips and a pool to skim across. */
+import type { PoolState } from "../../src/pool";
 import type { SlideState } from "../../src/slide";
 import { expect, test, type Game } from "./game";
 
@@ -15,6 +16,16 @@ async function ride(game: Game, seconds: number, done: (s: SlideState) => boolea
     s = await state(game);
   }
   return s;
+}
+
+const atRest = (s: SlideState) => s.speed < 1.6 && s.kind === "pool";
+/** On down the plughole until the pool level has loaded (it takes over in the middle of a step, so that call may never answer). */
+async function toPool(game: Game) {
+  await Promise.all([
+    game.page.waitForURL(/level=pool/),
+    game.page.evaluate(() => { const g = (window as any).__game; setTimeout(() => { for (let i = 0; i < 900 && !g.state().finished; i++) g.step(1, 1 / 60, false); }, 0); }),
+  ]);
+  await game.page.waitForFunction(() => (window as any).__ready === true && (window as any).__game?.view === "pool");
 }
 
 test.use({ query: "level=slide" });
@@ -42,11 +53,11 @@ test("slide: a flip on the big jump", async ({ game }) => {
   expect(s.kind).toBe("flume");
 });
 
-test("slide: skims over the pool to the score card, and slides again", async ({ game }) => {
+test("slide: skims over the pool to the score card, slides again, and R works in the whirlpool too", async ({ game }) => {
   await slide(game, "place", (await where(game, "ramp3")).from);
   await expect(game.page.locator("#finale")).toBeHidden();
-  const s = await ride(game, 30, (s) => s.finished);
-  expect(s.finished).toBe(true);
+  const s = await ride(game, 30, atRest);
+  await game.seconds(2);
   expect(s.skips).toBeGreaterThan(3);
   await game.step(1);
   await expect(game.page.locator("#finale")).toContainText("points!");
@@ -54,6 +65,25 @@ test("slide: skims over the pool to the score card, and slides again", async ({ 
   await game.step(1);
   expect((await state(game)).s).toBeLessThan(10);
   await expect(game.page.locator("#finale")).toBeHidden();
+  await slide(game, "place", (await where(game, "ramp3")).from);
+  await ride(game, 40, (s) => s.whirl.t > 3);
+  await expect(game.page.locator("#finale")).toBeHidden(); // (out of the way of the whirlpool)
+  await game.page.keyboard.press("KeyR");
+  await game.step(2);
+  const again = await state(game);
+  expect(again.s).toBeLessThan(10);
+  expect(again.whirl.t).toBe(-1);
+});
+
+test("slide: the plug pops, and everyone goes down the plughole into the swimming pool", async ({ game }) => {
+  await slide(game, "place", (await where(game, "ramp3")).from);
+  await ride(game, 40, (s) => s.whirl.t > 0);
+  await toPool(game);
+  expect(game.page.url()).toContain("from=slide");
+  // Out of the tube, over the water
+  expect((await game.state() as unknown as PoolState).air).toBe(true);
+  await game.seconds(2);
+  expect((await game.state() as unknown as PoolState).air).toBe(false);
 });
 
 test.describe("slide showcase", () => {
@@ -67,11 +97,12 @@ test.describe("slide showcase", () => {
     });
   });
 
-  test("the ducklings splash into the pool and gather round", async ({ game }) => {
+  test("down the plughole and into the swimming pool", async ({ game }) => {
     test.skip(!game.recording, "only for the clips");
-    await slide(game, "place", (await where(game, "bend7")).to - 10);
-    await ride(game, 25, (s) => s.finished, true);
-    await game.seconds(4);
+    await slide(game, "place", (await where(game, "jump3")).to + 35); // (a clip is 20 s at most)
+    await ride(game, 25, (s) => s.whirl.t > 6.4, true);
+    await toPool(game);
+    await game.seconds(3);
   });
 
   test("the first drop, the bends and over the hill", async ({ game }) => {
@@ -89,6 +120,6 @@ test.describe("slide showcase", () => {
     test.skip(!game.recording, "only for the clips");
     await slide(game, "place", (await where(game, "bend5")).to - 12);
     await ride(game, 20, undefined, true);
-    await ride(game, 12, (s) => s.finished, true);
+    await ride(game, 12, atRest, true);
   });
 });

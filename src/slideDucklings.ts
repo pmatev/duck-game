@@ -12,7 +12,7 @@ export const BROOD = {
   /** The highest up the wall they go (radians). */
   highest: 1.4,
   /** Resting round the duck: how far off (units), and how quickly they get there (units/s, and radians/s round it). */
-  ring: 2.3, swim: 1.6, round: 0.7,
+  ring: 2.3, swim: 1.8, round: 1,
 };
 
 /** What the duck was doing at a spot. */
@@ -22,14 +22,16 @@ export interface SlideDuckling extends Mark {
   turn: number;
   /** Set for one step: it hit the water. */
   splashed: boolean;
+  /** 0..1, how far down the plughole it has gone. */
+  down: number;
 }
 interface Leader extends Mark { rest: number }
 
 /** The pool's across is measured in radians too: this many units each. */
-const PER = FLUME.radius - FLUME.depth;
+export const PER = FLUME.radius - FLUME.depth;
 
 export class Brood {
-  readonly list: SlideDuckling[] = Array.from({ length: BROOD.count }, () => ({ s: 0, a: 0, h: 0, vh: 0, flipping: -1, flipSide: 0, turn: 0, splashed: false }));
+  readonly list: SlideDuckling[] = Array.from({ length: BROOD.count }, () => ({ s: 0, a: 0, h: 0, vh: 0, flipping: -1, flipSide: 0, turn: 0, splashed: false, down: 0 }));
   /** The way the duck has come, newest last. */
   private trail: Mark[] = [];
 
@@ -39,7 +41,7 @@ export class Brood {
   /** Line them up behind the duck, wherever it has been put. */
   reset(duck: Leader) {
     this.trail = [];
-    this.list.forEach((k, i) => Object.assign(k, this.placeBehind(duck, i), { turn: 0, splashed: false }));
+    this.list.forEach((k, i) => Object.assign(k, this.placeBehind(duck, i), { turn: 0, splashed: false, down: 0 }));
   }
 
   /** `kindAt`: what the slide is like at a spot. Call `clearSplashes` before a batch of these. */
