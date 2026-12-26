@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open the URL Vite prints. Use the arrow keys or WASD to paddle and Space (or a tap) to squeak. Touch and gamepads work too; see [docs/gameplay.md](docs/gameplay.md) for all the controls. Add `?view=poses` to the URL to see the duck's model sheet, which should match `art/renders/duck_pose_sheet.png`, or `?level=pipes` to jump straight to level 2, `?level=kitchen` for level 3, the kitchen, `?level=garden` for level 4, the garden, and `?level=slide` for level 5, the water slide. All the views are listed in [docs/gameplay.md](docs/gameplay.md#views-and-test-mode).
+Open the URL Vite prints. Use the arrow keys or WASD to paddle and Space (or a tap) to squeak. Touch and gamepads work too; see [docs/gameplay.md](docs/gameplay.md) for all the controls. Add `?view=poses` to the URL to see the duck's model sheet, which should match `art/renders/duck_pose_sheet.png`, or `?level=pipes` to jump straight to level 2, `?level=kitchen` for level 3, the kitchen, `?level=garden` for level 4, the garden, `?level=slide` for level 5, the water slide, and `?level=pool` for level 6, the swimming pool. The Levels button in the corner jumps between them too. All the views are listed in [docs/gameplay.md](docs/gameplay.md#views-and-test-mode).
 
 `npm run build` type-checks the code and writes a static site to `dist/`, ready for any static host.
 
@@ -24,7 +24,7 @@ npm run test:play   # all checks, about 2 minutes
 npm run playtest    # the same, plus an MP4 of every test in playtest-output/videos/
 ```
 
-Open `playtest-output/index.html` to watch the clips. The tests cover paddling in every direction, the tub sides and corners, stuck keys, long frame gaps, five minutes of random input, squeaks, touch, the water's wake and settling, big waves and surfing, the soap foam, the tap's current, the plug's whirlpool, the NPCs' clips and head turns, the pipes level (the long pipe and its buttons, the spiral up to the kitchen, the flowing water and its lighting), the kitchen (the burst into the sink, the flood and waterfall, hopping, the dog flap), window sizes and six approved screenshots (`tests/play/__screenshots__/`).
+Open `playtest-output/index.html` to watch the clips. The tests cover paddling in every direction, the tub sides and corners, stuck keys, long frame gaps, five minutes of random input, squeaks, touch, the water's wake and settling, big waves and surfing, the soap foam, the tap's current, the plug's whirlpool, the NPCs' clips and head turns, the pipes level (the long pipe and its buttons, the spiral up to the kitchen, the flowing water and its lighting), the kitchen (the burst into the sink, the flood and waterfall, hopping, the toys, the dog flap), the garden (the stream, the ducklings, Mum's wave), the water slide, the swimming pool's plugs, the level menu, window sizes and six approved screenshots (`tests/play/__screenshots__/`).
 
 GitHub Actions runs `npm run test:play` (no video) on every pull request and push to `main`. Recording videos is slow on GitHub's machines, so the showcase clips are recorded nightly on `main`, on demand from the Actions tab, and on any pull request labelled `videos`. The clips are attached to the run as the `playtest-videos` artifact.
 
@@ -42,8 +42,10 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `art/scenes/` | Blender Python scripts: style, metaball rig, model sheet, bathroom render, game export |
 | `art/renders/` | Reference renders and `.blend` files (stored with Git LFS) |
 | `scripts/screenshot.mjs` | Takes a headless screenshot of the game |
+| `src/levels.ts`, `src/levelMenu.ts` | The list of levels, and the menu that jumps between them |
+| `public/levels/` | The menu's picture of each level, retaken by `node scripts/level-pictures.mjs` |
 | `src/sim.ts` | The duck's floating and paddling, separate from rendering so tests can inspect it |
-| `src/ripples.ts` | Live water ripples, shared by the bath and the pipes: the duck's pushes on the water, the simulation on the GPU, the ripples under its hull and their tuning |
+| `src/ripples.ts` | Live water ripples, shared by the bath, the pipes and the kitchen: the duck's pushes on the water, the simulation on the GPU, the ripples under its hull and their tuning |
 | `src/water.ts` | The bath water as drawn: its cel colours, the duck's wake and foam |
 | `src/waves.ts` | Big waves: a coarse shallow-water grid the duck and foam float and drift on |
 | `src/foam.ts`, `src/foamView.ts` | The soap foam's drift, clumping and merging, and its looks (`?foam=`) |
@@ -52,7 +54,9 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/pipes.ts`, `src/pipesView.ts`, `src/pipesLight.ts` | Level 2, the pipes: its behaviour, its drawing and its baked glowing-water lighting |
 | `src/pipesMap.ts` | The pipes level's map and tuning: the numbers that set how the pipes feel, and where the fixed pipes run |
 | `src/pipesWind.ts` | The long winding pipe, made up as the duck rides it |
+| `src/pipesRide.ts`, `src/pipesSoap.ts` | The whole pipe ride as one line, so the water carries on through every joint, and the soap foam that drifts along it |
 | `src/kitchen.ts`, `src/kitchenFloor.ts` | The kitchen (rough version): rules for the sink, the flood, hopping and the floating things, and for the floor and the dog flap |
+| `src/kitchenMap.ts`, `src/kitchenObstacles.ts` | The kitchen's map and tuning, and what gets in the way: posts, islands to hop up on and sides |
 | `src/kitchenToys.ts`, `src/kitchenToysView.ts` | The kitchen's toys (top shelf, scales, bubbles, baking tray): their rules, and drawing them |
 | `src/kitchenView.ts`, `src/kitchenFloorView.ts` | Drawing the kitchen, its floor and back door |
 | `src/kitchenFurnitureView.ts` | Drawing the kitchen's appliances and furniture |

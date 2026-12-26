@@ -19,7 +19,7 @@ You're a rubber duck floating in a bathtub. There is no failure and no timer yet
 
 The level menu opens with the Levels button in the top right corner, M, Esc or Start on a gamepad. Pick a level with a click or tap, the arrows and Enter, its number, or the d-pad and A.
 
-In the kitchen, squeaking out of the sink is also a hop. R starts the pipe ride or the kitchen again.
+Squeaking is also a hop in the kitchen (once out of the sink), the garden, the water slide and the swimming pool. R starts any level but the bath again.
 
 Directions are screen directions: up paddles away from the camera, whatever way the duck is facing. Held keys are released when the window loses focus, so the duck never paddles on by itself.
 
