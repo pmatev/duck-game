@@ -2,15 +2,20 @@
 /**
  * Shows that a refactor changed nothing a player could notice.
  *
- *   node scripts/same-behaviour.mjs [base-ref]      (default: origin/main)
+ *   node scripts/same-behaviour.mjs [base-ref] [--notes]      (default: origin/main)
  *
  * Builds the base ref (in a temporary git worktree) and the working tree, plays the same scripted
  * sessions in both in test mode (fixed 60 Hz timestep, so runs are repeatable), and compares:
  *   - the game state after every frame (position, speed, heading, squeak, bob, ripples, camera, ...)
- *   - the to-do lists and notes on screen, and the picture at every checkpoint, pixel for pixel
+ *   - the words of the to-do lists and notes on screen, and the picture at every checkpoint, pixel for pixel
+ *   - where those notes sit and how they're drawn (place, size, colours, font)
  *   - console errors
  * Exits 0 and prints "SAME" when everything matches; otherwise prints the first differences, saves the
  * differing pictures to playtest-output/same-behaviour/, and exits 1.
+ *
+ * With --notes, the last of these may differ (the levels' notes being matched to each other): it prints
+ * "SAME except the notes", lists what moved, and saves the whole page before and after. Everything else must
+ * still match.
  *
  * Used by the nightly maintainability check (docs/maintainability.md): a refactor may only auto-merge when
  * this says SAME.
@@ -22,7 +27,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { cpus, tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 
-const base = process.argv[2] ?? "origin/main";
+const args = process.argv.slice(2);
+const unknown = args.find((a) => a.startsWith("--") && a !== "--notes");
+if (unknown) { console.error(`Unknown option ${unknown}`); process.exit(2); }
+/** Whether the notes may be drawn differently. */
+const notesMayDiffer = args.includes("--notes");
+const base = args.find((a) => !a.startsWith("--")) ?? "origin/main";
 const root = resolve(import.meta.dirname, "..");
 const outDir = join(root, "playtest-output/same-behaviour");
 /** Numbers may differ by this much (float noise from reordered arithmetic); anything more is a change. */
@@ -51,6 +61,8 @@ function wander(seed, steps) {
   return moves;
 }
 
+const PHONE = { width: 390, height: 844 };
+
 /**
  * The sessions played on both builds. Keep these broad: they are the proof that nothing changed.
  * Each move: hold these keys for some seconds, after an optional resize, key tap, click or test hook
@@ -76,7 +88,7 @@ const SESSIONS = [
     { hold: ["ArrowUp", "ArrowRight"], seconds: 8 }, { hold: ["ArrowDown", "ArrowLeft"], seconds: 9 }, { seconds: 1 },
   ] },
   { name: "random wander", moves: wander(7, 40) },
-  { name: "phone portrait", viewport: { width: 390, height: 844 }, moves: [{ hold: ["ArrowUp"], seconds: 1 }, { hold: ["ArrowLeft"], seconds: 1 }] },
+  { name: "phone portrait", viewport: PHONE, moves: [{ hold: ["ArrowUp"], seconds: 1 }, { hold: ["ArrowLeft"], seconds: 1 }] },
   { name: "ultrawide", viewport: { width: 2560, height: 1080 }, moves: [{ hold: ["ArrowRight", "ArrowUp"], seconds: 1.5 }] },
   { name: "resize mid-game", moves: [
     { hold: ["ArrowRight"], seconds: 0.5 }, { resize: { width: 500, height: 900 }, seconds: 0.5 }, { hold: ["ArrowLeft"], seconds: 0.5 },
@@ -135,6 +147,15 @@ const SESSIONS = [
     { call: ["pool.unchain"], seconds: 0.1 }, { call: ["pool.place", 1.5, -5.5, 0], seconds: 6 }, { hold: ["ArrowLeft"], seconds: 2 },
   ] },
   { name: "bath: home from the pool", query: "level=bath&from=pool", moves: [{ seconds: 6 }, { hold: ["ArrowLeft"], seconds: 2 }] },
+  // The menu and the notes: where they sit and how they're drawn, on a wide and on a phone-sized window
+  // (the card is up from about 7 to 12 seconds after the last ramp, until the whirlpool takes over)
+  { name: "slide: the card at the end", query: "level=slide", moves: [
+    { call: ["slide.place", 1240, 0], seconds: 1.5 }, { tap: "Space", seconds: 1 }, { seconds: 8 }, { resize: PHONE, seconds: 0.5 },
+  ] },
+  { name: "level menu", query: "level=kitchen", moves: [
+    { seconds: 0.5 }, { tap: "KeyM", seconds: 0.1 }, { hold: ["ArrowRight"], seconds: 0.1 }, { resize: PHONE, seconds: 0.1 }, { tap: "KeyM", seconds: 0.5 },
+  ] },
+  ...["pipes", "kitchen", "garden", "slide", "pool"].map((level) => ({ name: `${level}: notes on a phone`, query: `level=${level}`, viewport: PHONE, moves: [{ seconds: 1 }] })),
   { name: "pose sheet", query: "view=poses", moves: [{ seconds: 0.1 }] },
 ];
 
@@ -175,6 +196,8 @@ async function play(browser, url, s) {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(`${url}/?test${s.query ? "&" + s.query : ""}`);
   await page.waitForFunction(() => window.__ready === true, null, { timeout: 60_000 });
+  // The notes' own animations run on the real clock, not the game's: without them, every run draws the same
+  await page.addStyleTag({ content: "* { transition: none !important; animation: none !important; }" });
   const extra = () => page.evaluate(() => {
     const g = window.__game;
     const pick = (f) => { try { return f(); } catch { return undefined; } };
@@ -184,8 +207,26 @@ async function play(browser, url, s) {
       text: document.body.innerText, // the to-do lists and notes drawn over the picture
     };
   });
+  /** How each note, button and card in sight is drawn over the picture: its words, its place and its style. */
+  const layout = () => page.evaluate(async () => {
+    // (the level menu loads its pictures when it opens)
+    await Promise.all([...document.images].filter((img) => img.checkVisibility()).map((img) => img.decode()));
+    const STYLE = ["color", "backgroundColor", "borderRadius", "padding", "font", "textAlign", "textShadow", "textDecorationLine", "boxShadow", "borderTopWidth", "transform"];
+    const out = [];
+    for (const el of document.body.querySelectorAll("*")) {
+      if (/^(CANVAS|SCRIPT|STYLE)$/.test(el.tagName) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const css = getComputedStyle(el), words = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join("").trim();
+      // (a plain wrapper draws nothing of its own)
+      if (!words && css.backgroundColor === "rgba(0, 0, 0, 0)" && css.borderTopWidth === "0px" && el.tagName !== "IMG") continue;
+      const box = el.getBoundingClientRect();
+      let opacity = 1;
+      for (let e = el; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+      out.push({ words, place: [box.x, box.y, box.width, box.height].map((n) => Math.round(n * 10) / 10), opacity: Math.round(opacity * 1000) / 1000, ...Object.fromEntries(STYLE.map((k) => [k, css[k]])) });
+    }
+    return out;
+  });
   const frames = [await page.evaluate(() => window.__game.step(0))];
-  const shots = [];
+  const shots = [], notes = [], pages = [];
   for (const m of s.moves) {
     if (m.resize) {
       await page.setViewportSize(m.resize);
@@ -219,10 +260,12 @@ async function play(browser, url, s) {
     }, [n, SAMPLE_EVERY]);
     frames.push(...res.out, await extra());
     shots.push(Buffer.from(res.shot.slice(res.shot.indexOf(",") + 1), "base64"));
+    notes.push(await layout());
+    if (notesMayDiffer) pages.push(await page.screenshot());
     for (const k of m.hold ?? []) await page.keyboard.up(k);
   }
   await page.close();
-  return { name: s.name, frames, shots, errors };
+  return { name: s.name, frames, shots, notes, pages, errors };
 }
 
 /** First difference between two JSON-like values, as a path and both values, or null when equal. */
@@ -261,7 +304,7 @@ try {
   const runs = await pool([baseUrl, headUrl].flatMap((url) => SESSIONS.map((s) => () => play(browser, url, s))), Math.max(2, cpus().length));
   const before = runs.slice(0, SESSIONS.length), after = runs.slice(SESSIONS.length);
 
-  const problems = [];
+  const problems = [], moved = [];
   let frameCount = 0, shotCount = 0;
   for (let i = 0; i < SESSIONS.length; i++) {
     const a = before[i], b = after[i];
@@ -281,6 +324,20 @@ try {
         break;
       }
     }
+    for (let c = 0; c < a.notes.length; c++) {
+      const d = diff(a.notes[c], b.notes[c]);
+      if (!d) continue;
+      let saved = "";
+      if (notesMayDiffer) {
+        mkdirSync(outDir, { recursive: true });
+        const stem = join(outDir, `${a.name.replace(/\W+/g, "-")}-${c}-notes`);
+        writeFileSync(`${stem}-before.png`, a.pages[c]);
+        writeFileSync(`${stem}-after.png`, b.pages[c]);
+        saved = ` (saved ${stem}-{before,after}.png)`;
+      }
+      (notesMayDiffer ? moved : problems).push(`${a.name}: notes drawn differently at checkpoint ${c}: ${d.path} was ${JSON.stringify(d.a)}, now ${JSON.stringify(d.b)}${saved}`);
+      if (!notesMayDiffer) break; // (otherwise each one is saved, to look at)
+    }
     const fresh = b.errors.filter((e) => !a.errors.includes(e));
     if (fresh.length || b.errors.length !== a.errors.length) problems.push(`${a.name}: console errors changed: ${(fresh.length ? fresh : b.errors).join(" | ")}`);
   }
@@ -290,7 +347,8 @@ try {
     for (const p of problems) console.log(`  - ${p}`);
     process.exitCode = 1;
   } else {
-    console.log(`SAME as ${base}: ${SESSIONS.length} sessions, ${frameCount} state samples and ${shotCount} pictures match.`);
+    for (const m of moved) console.log(`  - ${m}`);
+    console.log(`SAME ${moved.length ? "except the notes, " : ""}as ${base}: ${SESSIONS.length} sessions, ${frameCount} state samples and ${shotCount} pictures match.`);
   }
 } finally {
   await browser?.close();
