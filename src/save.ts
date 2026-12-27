@@ -12,6 +12,8 @@ export interface Save {
   picked: Record<string, string>;
   /** By level, then by day (2026-12-27): seconds played. */
   played: Record<string, Record<string, number>>;
+  /** Goals whose rubber ducks have been seen in the bath: any others drop in on the next visit. */
+  bath: string[];
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -29,6 +31,7 @@ export function saveFrom(kept: string | null): Save {
     goals: only(s.goals, (x) => only(x, seconds)),
     picked: only(s.picked, (x) => (typeof x === "string" ? x : undefined)),
     played: only(s.played, (x) => only(x, seconds)),
+    bath: Array.isArray(s.bath) ? s.bath.filter((x) => typeof x === "string") : [],
   };
 }
 

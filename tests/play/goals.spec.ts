@@ -89,6 +89,8 @@ test.describe("goals on a phone", () => {
     await game.step(1);
     await note(game).tap();
     await expect(page(game)).toBeVisible();
+    const just = game.page.locator(".just-play");
+    expect(await just.evaluate((el) => el.scrollHeight <= el.clientHeight && el.getBoundingClientRect().height < 50), "its words fit").toBe(true);
     await card(game, "bullseye").tap();
     await game.step(1);
     await expect(note(game)).toHaveText("Dive off the board into a rubber ring");

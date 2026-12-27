@@ -12,10 +12,10 @@ beforeEach(() => {
 
 describe("what's kept between visits", () => {
   it("leaves out anything that isn't what it should be", () => {
-    const nothing = { goals: {}, picked: {}, played: {} };
-    for (const spoilt of [null, "", "{", "null", "[1]", '{"goals":3,"picked":[1],"played":"x"}']) expect(saveFrom(spoilt), String(spoilt)).toEqual(nothing);
-    expect(saveFrom('{"goals":{"pool":{"a":3,"b":"x"},"bath":4},"picked":{"pool":"a","bath":2},"played":{"pool":{"2026-12-27":-1,"2026-12-28":9}}}'))
-      .toEqual({ goals: { pool: { a: 3 }, bath: {} }, picked: { pool: "a" }, played: { pool: { "2026-12-28": 9 } } });
+    const nothing = { goals: {}, picked: {}, played: {}, bath: [] };
+    for (const spoilt of [null, "", "{", "null", "[1]", '{"goals":3,"picked":[1],"played":"x","bath":{}}']) expect(saveFrom(spoilt), String(spoilt)).toEqual(nothing);
+    expect(saveFrom('{"goals":{"pool":{"a":3,"b":"x"},"bath":4},"picked":{"pool":"a","bath":2},"played":{"pool":{"2026-12-27":-1,"2026-12-28":9}},"bath":["a",5]}'))
+      .toEqual({ goals: { pool: { a: 3 }, bath: {} }, picked: { pool: "a" }, played: { pool: { "2026-12-28": 9 } }, bath: ["a"] });
   });
 
   it("a browser that refuses to keep anything still plays", () => {
