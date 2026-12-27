@@ -12,6 +12,7 @@ import { FENCE } from "./gardenWave";
 import { WaveView } from "./gardenWaveView";
 import { gushMaterial, noise } from "./kitchenWater";
 import { AMBIENT, celMaterial, flatMaterial, PALETTE, SUN, type PaletteKey } from "./style";
+import { sceneRandom } from "./sums";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 const { lerp, smoothstep, clamp } = THREE.MathUtils;
@@ -78,8 +79,7 @@ export function buildGarden(scene: THREE.Scene, b: ToThree, level: GardenLevel) 
   const mats = new Map<string, THREE.Material>();
   const C = (k: PaletteKey) => mats.get("c" + k) ?? mats.set("c" + k, celMaterial(k)).get("c" + k)!;
   const F = (k: PaletteKey) => mats.get("f" + k) ?? mats.set("f" + k, flatMaterial(k)).get("f" + k)!;
-  let seed = 11;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const rnd = sceneRandom(11);
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material, at: THREE.Vector3, shadow = true) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.copy(at);

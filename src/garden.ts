@@ -12,6 +12,7 @@ import { Course, LOST, LOST_POND, POND, STREAM } from "./gardenCourse";
 import { PARK, Surge } from "./gardenWave";
 import { DuckSim, EDGE_PAD, MAX_DT, type Bounds } from "./sim";
 import { FLUME, SlideCourse } from "./slideCourse";
+import { angleTo } from "./sums";
 import { CALM, Waves } from "./waves";
 
 const { clamp } = THREE.MathUtils;
@@ -339,8 +340,7 @@ export class GardenLevel {
     m.vel.set(vx, over > 0 ? 0 : vy);
     m.flow.copy(m.vel); // (it goes along with the water)
     m.pos.set(x, y);
-    const turn = 0.05 * m.vel.y - m.heading;
-    m.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-5 * dt));
+    m.heading += angleTo(0.05 * m.vel.y, m.heading) * (1 - Math.exp(-5 * dt));
     if (this.hopZ > 0 || this.hopV > 0) {
       this.hopV -= g.gravity * dt;
       this.hopZ += this.hopV * dt;
@@ -405,8 +405,7 @@ export class GardenLevel {
     if (wish.lengthSq() > 0) {
       const room = g.airTop * strength - m.vel.dot(wish);
       if (room > 0) m.vel.addScaledVector(wish, Math.min(room, g.airAccel * strength * dt));
-      const d = Math.atan2(wish.y, wish.x) - m.heading;
-      m.heading += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-5 * dt));
+      m.heading += angleTo(Math.atan2(wish.y, wish.x), m.heading) * (1 - Math.exp(-5 * dt));
     }
     this.stirDuck(dt);
     m.flow.set(0, 0);
@@ -707,8 +706,7 @@ export class GardenLevel {
     // Off the sides, the nest and the stump
     const mx = (b.minX + b.maxX) / 2, my = (b.minY + b.maxY) / 2;
     if (k.called === 0 && (Math.abs(k.pos.x - mx) > (b.maxX - b.minX) / 2 - 5 || Math.abs(k.pos.y - my) > POND.half - 3.5)) turnTo = Math.atan2(my - k.pos.y, mx - k.pos.x);
-    const d = turnTo - k.heading;
-    k.heading += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-3 * dt));
+    k.heading += angleTo(turnTo, k.heading) * (1 - Math.exp(-3 * dt));
     k.pos.x = clamp(k.pos.x + Math.cos(k.heading) * speed * dt, b.minX + 2, b.maxX - 2);
     k.pos.y = clamp(k.pos.y + Math.sin(k.heading) * speed * dt, b.minY + 2, b.maxY - 2);
     for (const [x, y, r] of [[this.nest.x, this.nest.y, POND.nest.r], [this.course.mouth.x + POND.stump.x, this.course.mouth.y + POND.stump.y, POND.stump.r]]) {

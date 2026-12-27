@@ -8,6 +8,7 @@ import { GARDEN, type GardenLevel } from "./garden";
 import { POND, STREAM, type Course } from "./gardenCourse";
 import { noise, sheetUniforms, SwellTextures, waterVertex, gushMaterial } from "./kitchenWater";
 import { flatMaterial } from "./style";
+import { sceneRandom } from "./sums";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -182,7 +183,7 @@ export class GardenWater {
   private laid = 0;
   private spray = 0;
   /** Own random numbers, so test runs always look the same. */
-  private seed = 1;
+  private readonly rnd = sceneRandom(1);
 
   constructor(private readonly level: GardenLevel, scene: THREE.Scene, b: ToThree) {
     const c = level.course, COLUMNS = 13;
@@ -234,8 +235,6 @@ export class GardenWater {
     this.drops = new Bits(scene, b, new THREE.IcosahedronGeometry(1, 1), white, 260, GARDEN.gravity, (k) => 1 - 0.6 * k);
     this.foam = new Bits(scene, b, new THREE.CylinderGeometry(1, 1, 0.02, 14), white, 90, 0, (k) => Math.sin(Math.PI * Math.min(1, 0.25 + 0.75 * k)));
   }
-
-  private rnd() { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 2147483647; }
 
   /** Drops flying up from a splash this hard (0..1). */
   splash(x: number, y: number, z: number, hard: number) {

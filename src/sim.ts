@@ -4,6 +4,7 @@
  * Positions are in Blender's ground plane (x right, y into the room).
  */
 import * as THREE from "three";
+import { angleTo } from "./sums";
 
 export interface Bounds { minX: number; maxX: number; minY: number; maxY: number }
 
@@ -223,8 +224,8 @@ export class DuckSim {
     const waveFlow = new THREE.Vector2(flow?.waveFlowX ?? this.flow.x, flow?.waveFlowY ?? this.flow.y);
     this.surf(dt, fwd, waveFlow, paddling, flow?.height ?? 0, flow?.slopeX ?? 0, flow?.slopeY ?? 0);
 
-    this.heading = Math.atan2(Math.sin(this.heading), Math.cos(this.heading));
-    const turned = Math.atan2(Math.sin(this.heading - prevHeading), Math.cos(this.heading - prevHeading));
+    this.heading = angleTo(this.heading, 0);
+    const turned = angleTo(this.heading, prevHeading);
     this.turnRate = dt > 0 ? turned / dt : 0;
     this.buildRunUp(dt, paddling);
     this.cushionSides(dt);
@@ -277,7 +278,7 @@ export class DuckSim {
     const speed = this.vel.length();
     // Turn toward the pressed direction: quick on the spot, wider arcs at speed
     const target = Math.atan2(wish.y, wish.x);
-    const d = Math.atan2(Math.sin(target - this.heading), Math.cos(target - this.heading));
+    const d = angleTo(target, this.heading);
     const maxTurn = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(TUNING.turnStill, TUNING.turnFast, Math.min(1, speed / TUNING.topSpeed)))
       * (this.surfing ? TUNING.surfTurn : 1) * dt;
     this.heading += THREE.MathUtils.clamp(d * Math.min(1, 10 * dt), -maxTurn, maxTurn);
