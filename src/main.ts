@@ -40,6 +40,8 @@ import { setupPool, type PoolHooks } from "./poolView";
 import { setupSlide, type SlideHooks } from "./slideView";
 import { WHIRL, Whirlpool } from "./whirlpool";
 import { WhirlView } from "./whirlView";
+import { ROW } from "./bathDucks";
+import { BathDucksView } from "./bathDucksView";
 import { HomecomingView } from "./homecomingView";
 import { LEVELS, levelFrom, levelSearch } from "./levels";
 import { GoalBook } from "./goals";
@@ -121,6 +123,7 @@ let slide: SlideHooks | undefined;
 let pool: PoolHooks | undefined;
 let whirl: Whirlpool | undefined;
 let home: HomecomingView | undefined;
+let won: BathDucksView | undefined;
 
 if (view === "poses") {
   camera = setupPoseSheet();
@@ -403,6 +406,8 @@ function setupBath(): THREE.Camera {
   const back = params.get("from") === "pool"
     ? (home = new HomecomingView(scene, b, TUB_WATER, TUB_WATER.z, wp, s.pos, (x, y) => shownSwell(wv.heightAt(x, y), x, y), (x, y, height) => wv.splash(x, y, height, 0.8, 0.8)))
     : undefined;
+  // The rubber ducks won for goals; new ones drop in, once the ducklings are home. &ducks=all shows every one
+  const toys = (won = new BathDucksView(scene, b, TUB_WATER, TUB_WATER.z, (x, y) => shownSwell(wv.heightAt(x, y), x, y), back && 6, params.get("ducks") === "all"));
   if (back) { s.heading = back.level.duck.turn; f.snap(new THREE.Vector2(wp.x, wp.y)); }
 
   const rollAxis = new THREE.Vector3();
@@ -418,6 +423,7 @@ function setupBath(): THREE.Camera {
     const here = wv.sample(s.pos.x, s.pos.y), current = tp.flowAt(s.pos.x, s.pos.y), swirl = wp.flowAt(s.pos.x, s.pos.y);
     back?.update(dt, s.pos, flowAt);
     const arriving = back?.level.arriving ? back.level.duck : undefined;
+    toys.update(dt, [...(arriving ? [] : [{ x: s.pos.x, y: s.pos.y, size: ROW.duck }]), ...(back?.level.ducklings ?? []).filter((k) => k.state === "afloat").map(({ x, y }) => ({ x, y, size: ROW.duckling }))], flowAt);
     if (arriving) s.t += dt; // (the water, the tap and the whirlpool run on its clock)
     s.step(arriving ? 0 : dt, {
       ...here, flowX: here.flowX + current.x + swirl.x, flowY: here.flowY + current.y + swirl.y,
@@ -562,6 +568,7 @@ if (params.has("test")) {
         ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0,
         wave: float?.waveHeight ?? 0, wavePitch: float?.wavePitch ?? 0, waveRoll: float?.waveRoll ?? 0,
         ripple: { ...(float?.ripple ?? { height: 0, along: 0, side: 0 }) },
+        ...(won?.level.ducks.length ? { won: won.level.ducks.map((k) => ({ id: k.id, x: k.x, y: k.y, state: k.state })) } : {}),
         ...(home ? { arriving: home.level.arriving, ducklings: home.level.ducklings.map((k) => ({ x: k.x, y: k.y, state: k.state })) } : {}),
       };
     },
