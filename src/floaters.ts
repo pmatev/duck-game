@@ -1,7 +1,6 @@
 /**
- * What the bath's water features share: a level that eases up and down as they turn on and off, little
- * floating bits (the tap's bubbles, the whirlpool's motes) carried on the water and kept inside the tub,
- * and a small fixed-seed generator so play tests see the same bits every run.
+ * What the bath's water features share: a level that eases up and down as they turn on and off, and little
+ * floating bits (the tap's bubbles, the whirlpool's motes) carried on the water and kept inside the tub.
  * Plain logic in Blender's ground plane, used by src/tap.ts and src/whirlpool.ts.
  */
 import type { Bounds } from "./sim";
@@ -33,12 +32,4 @@ export function drift(floaters: Floater[], b: Bounds, flowAt: FlowAt, dt: number
     p.y = Math.min(b.maxY - p.r, Math.max(b.minY + p.r, p.y + f.flowY * dt));
     p.age += dt;
   }
-}
-
-/** A small fixed-seed generator (Park-Miller): numbers in [0, 1), the same sequence for the same seed. */
-export function seededRandom(seed: number): () => number {
-  return () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
 }

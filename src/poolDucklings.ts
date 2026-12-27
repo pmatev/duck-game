@@ -3,7 +3,7 @@
  * carries them round and round. The duck swims round with them and each one it touches falls in behind it. One that
  * reaches the hole goes down, and is squirted back out for another go. Plain code, stepped by src/pool.ts.
  */
-import { seededRandom } from "./floaters";
+import { angleTo, seededRandom } from "./sums";
 
 export const ROUND = {
   /** Seconds the plug stays out, how close counts as a touch, and how far apart they follow. */
@@ -125,14 +125,14 @@ export class DucklingGame {
       } else if (k.state === "line") {
         const p = this.along((this.line.indexOf(k) + 1) * ROUND.gap), ease = 1 - Math.exp(-9 * dt);
         k.x += (p.x - k.x) * ease; k.y += (p.y - k.y) * ease; k.z += (p.z - k.z) * ease;
-        k.turn += Math.atan2(Math.sin(p.heading - k.turn), Math.cos(p.heading - k.turn)) * ease;
+        k.turn += angleTo(p.heading, k.turn) * ease;
       } else if (k.state === "home") {
         const dx = k.homeX - k.x, dy = k.homeY - k.y, r = Math.hypot(dx, dy), go = Math.min(r, 6 * dt), water = waterAt(k.x, k.y);
         // (one that was up in the air drops down first, and one from down the hole bobs up)
         if (k.z > water + 0.05) { k.vz -= GRAVITY * dt; k.z = Math.max(water, k.z + k.vz * dt); } else { k.vz = 0; k.z += (water - k.z) * (1 - Math.exp(-9 * dt)); }
         if (r < 0.05) { this.go(k, "dozing"); continue; }
         k.x += (dx / r) * go; k.y += (dy / r) * go;
-        if (r > 0.3) k.turn += Math.atan2(Math.sin(Math.atan2(dy, dx) - k.turn), Math.cos(Math.atan2(dy, dx) - k.turn)) * (1 - Math.exp(-6 * dt));
+        if (r > 0.3) k.turn += angleTo(Math.atan2(dy, dx), k.turn) * (1 - Math.exp(-6 * dt));
       } else {
         // Dozing: the duck nudges them aside, and they bob back
         const dx = k.x - duck.x, dy = k.y - duck.y, r = Math.hypot(dx, dy) || 0.01, near = duck.z < 1 ? Math.max(0, 1.1 - r) : 0, back = 1 - Math.exp(-1.2 * dt);

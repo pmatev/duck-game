@@ -12,7 +12,6 @@ Goal: a new level starts from shared parts instead of a copy of the last level. 
 | The big cheer word | `shout.ts`, and again in `poolHud.ts` |
 | Keys, touch, gamepad, mouse, letting go when the window loses focus, R to restart | `pipesView.ts`, `kitchenView.ts`, `gardenView.ts`, `slideView.ts`, `poolView.ts` |
 | Fading in from the last level and out to the next, and coming back with the browser's Back button | the same five |
-| Turning by the shortest way round, seeded random numbers | most level files (`floaters.ts` has a `seededRandom` already) |
 | Ducklings: following in a line, and being drawn | `garden.ts`, `slideDucklings.ts`, `poolDucklings.ts` and the three views |
 | Starting a level, and its test hooks | one branch and one block per level in `main.ts` |
 
@@ -20,10 +19,7 @@ Goal: a new level starts from shared parts instead of a copy of the last level. 
 
 Each is one PR or more, within the size limits, and leaves every level working. Do them in this order unless open work is in the way. Re-read the code before each one: levels change quickly, so correct this page when it's out of date.
 
-1. [ ] **Small sums.** One module, `src/sums.ts`: `angleTo` for the shortest way round and `sceneRandom` for seeded random numbers. Same numbers in the same order as now.
-   - [x] The module, the bath's duck and the garden.
-   - [x] The slide, and the kitchen's three turns.
-   - [ ] The pool and the homecoming, with `seededRandom` moved in from `floaters.ts` (its sums round slightly differently, so it stays beside `sceneRandom`).
+1. [x] **Small sums.** `src/sums.ts`: `angleTo` turns by the shortest way round, and `sceneRandom` gives the same random numbers every run, for scenery, splashes and drops. (`seededRandom` is the same with slightly different rounding, for the rules that already use it.)
 2. [ ] **Notes.** One module for the paper look, the to-do note, the count, the hint strip and keeping them apart, with `goalLines` moved out of `pipesHud.ts`. Move one or two levels a PR. Small differences in place, size and style may be matched (see "Notes and menus").
 3. [ ] **Cheers.** The pool uses `Shout` like the slide and garden.
 4. [ ] **Controls.** One function wires up keys, touch, gamepad, mouse and focus for a level. Each level passes what its button does and how it restarts, so its own rules stay (the slide restarts from its card, the garden doesn't restart while leaving).

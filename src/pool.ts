@@ -11,10 +11,11 @@
  * water's surface at z = 0; "up" on the screen is +y.
  */
 import * as THREE from "three";
-import { easeLevel, seededRandom } from "./floaters";
+import { easeLevel } from "./floaters";
 import { DucklingGame, ROUND } from "./poolDucklings";
 import { FINALE, PoolFinale, type Swept } from "./poolFinale";
 import { PLACES, TRIP, type PlaceName, type Trip } from "./poolTrips";
+import { angleTo, seededRandom } from "./sums";
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 
@@ -115,7 +116,6 @@ function rack(): Bottle[] {
 }
 
 const KEYS = { left: ["ArrowLeft", "KeyA"], right: ["ArrowRight", "KeyD"], up: ["ArrowUp", "KeyW"], down: ["ArrowDown", "KeyS"] };
-const angleTo = (to: number, from: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 /** Something that happened this step, for the view: splashes, glugs, burps. */
 export interface Happening { what: "splash" | "glug" | "hiccup" | "burp" | "pop" | "plug" | "knock" | "fling" | "bump" | "chain" | "join" | "rumble" | "spout" | "dive"; x: number; y: number; hard: number; /** How high, when that isn't the pool's own water. */ z?: number }

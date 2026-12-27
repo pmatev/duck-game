@@ -8,6 +8,7 @@ import { BASIN, SPOUT, type PlugName, type PoolLevel } from "./pool";
 import { PLACES, TRIP } from "./poolTrips";
 import { clock, colour, painted } from "./slideScene";
 import { celMaterial, flatMaterial, PALETTE, type PaletteKey } from "./style";
+import { sceneRandom } from "./sums";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -83,8 +84,7 @@ function waterMaterial(level: PoolLevel) {
 }
 
 export function buildPool(scene: THREE.Scene, b: ToThree, level: PoolLevel) {
-  let seed = 9;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const rnd = sceneRandom(9);
   const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material, cast = true) => {
     const m = new THREE.Mesh(geo, mat);
     m.castShadow = cast;

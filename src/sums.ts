@@ -13,3 +13,14 @@ export const angleTo = (to: number, from: number) => Math.atan2(Math.sin(to - fr
 export function sceneRandom(seed: number): () => number {
   return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 }
+
+/**
+ * The same generator scaled to start from exactly 0, as the bath's and the pool's game rules use it. A new level can use
+ * `sceneRandom`: the two differ in the last digits, enough to move what's already placed.
+ */
+export function seededRandom(seed: number): () => number {
+  return () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+}

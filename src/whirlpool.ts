@@ -6,8 +6,9 @@
  * and then heads off straight shoots out (see TUNING.coastDrag in sim.ts).
  * Plain logic in Blender's ground plane, so tests can inspect it; src/whirlView.ts draws it.
  */
-import { drift, easeLevel, onlyFlow, seededRandom, type Floater, type FlowAt } from "./floaters";
+import { drift, easeLevel, onlyFlow, type Floater, type FlowAt } from "./floaters";
 import type { Bounds } from "./sim";
+import { seededRandom } from "./sums";
 
 export const WHIRL = {
   /** The plug hole: this far in from the far end (+x), on the centre line (units). */
