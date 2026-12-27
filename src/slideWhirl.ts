@@ -6,6 +6,7 @@
  * Positions are on the paddling pool: `s` along it, and `y` across it to the right of the slide's middle line (units).
  */
 import * as THREE from "three";
+import { angleTo } from "./sums";
 
 const { clamp, smoothstep } = THREE.MathUtils;
 
@@ -83,7 +84,7 @@ export class Whirl {
       p.r = p.r0 * (1 - u * u);
       p.angle -= Math.min(W.most, W.spin / Math.max(p.r, 0.1)) * this.level * dt;
       const s = this.s + p.r * Math.cos(p.angle), y = this.y + p.r * Math.sin(p.angle), ds = s - k.s, dy = y - k.y;
-      if (Math.hypot(ds, dy) > 0.3 * dt) { const d = Math.atan2(-dy, ds) - k.turn; k.turn += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-7 * dt)); }
+      if (Math.hypot(ds, dy) > 0.3 * dt) k.turn += angleTo(Math.atan2(-dy, ds), k.turn) * (1 - Math.exp(-7 * dt));
       k.s = s;
       k.y = y;
       k.h = this.heightAt(p.r);
