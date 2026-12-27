@@ -185,8 +185,9 @@ export class DuckSim {
   }
 
   keyDown(code: string) {
+    const again = this.keys.has(code); // a held key repeats: that's one squeak, not many
     this.keys.add(code);
-    if (code === "Space") this.squeakNow();
+    if (code === "Space" && !again) this.squeakNow();
   }
   keyUp(code: string) { this.keys.delete(code); }
   /**

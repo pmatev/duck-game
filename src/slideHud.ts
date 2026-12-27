@@ -25,9 +25,9 @@ export class SlideHud {
   constructor(private readonly level: SlideLevel, again: () => void) {
     const paper = { position: "fixed", background: "rgba(255,248,236,0.92)", color: "#6b5546", borderRadius: "10px", userSelect: "none" };
     this.note.id = "todo";
-    Object.assign(this.note.style, paper, { top: "12px", left: "12px", padding: "8px 12px", font: "600 13px/1.45 system-ui, sans-serif", whiteSpace: "pre", pointerEvents: "none" });
+    Object.assign(this.note.style, paper, { top: "12px", left: "12px", padding: "8px 12px", font: "600 13px/1.45 system-ui, sans-serif", whiteSpace: "pre-wrap", maxWidth: "calc(100vw - 102px)", pointerEvents: "none" });
     this.counter.id = "score";
-    Object.assign(this.counter.style, paper, { top: "64px", right: "12px", padding: "6px 16px", borderRadius: "18px", font: "700 17px/1.4 system-ui, sans-serif", pointerEvents: "none" });
+    Object.assign(this.counter.style, paper, { top: "116px", right: "12px", padding: "6px 16px", borderRadius: "18px", font: "700 17px/1.4 system-ui, sans-serif", pointerEvents: "none" });
     this.card.id = "finale";
     Object.assign(this.card.style, paper, { left: "50%", bottom: "5%", transform: "translateX(-50%)", padding: "12px 26px", font: "600 15px/1.6 system-ui, sans-serif", textAlign: "center", display: "none", width: "max-content", maxWidth: "88vw", boxSizing: "border-box", whiteSpace: "pre-line" });
     this.title.style.font = "700 22px/1.4 system-ui, sans-serif";
@@ -47,12 +47,12 @@ export class SlideHud {
 
   update(dt: number) {
     const g = this.level, note = "Things to do\n" + goalLines(g.goals()), count = `${g.score} points`;
-    if (note !== this.noteText) this.note.textContent = this.noteText = note;
+    if (note !== this.noteText) { this.note.textContent = this.noteText = note; this.width = 0; } // (it may have grown or shrunk a line)
     if (count !== this.countText) this.counter.textContent = this.countText = count;
     if (innerWidth !== this.width) {
       this.width = innerWidth;
       // On a phone held upright the points go under the note, not over it
-      this.counter.style.top = innerWidth < 520 ? `${this.note.offsetTop + this.note.offsetHeight + 10}px` : "64px";
+      this.counter.style.top = innerWidth < 520 ? `${this.note.offsetTop + this.note.offsetHeight + 10}px` : "116px";
     }
     this.shout.update(dt, g.cheer);
     if (g.carded && !this.shown) {

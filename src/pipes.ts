@@ -143,8 +143,9 @@ export class PipesLevel {
   get current() { return this.pipes[this.pipe]; }
 
   keyDown(code: string) {
+    const again = this.keys.has(code); // a held key repeats: that's one squeak, not many
     this.keys.add(code);
-    if (code === "Space") this.squeakNow();
+    if (code === "Space" && !again) this.squeakNow();
   }
   keyUp(code: string) { this.keys.delete(code); }
   releaseAll() { this.keys.clear(); this.stick.set(0, 0); }

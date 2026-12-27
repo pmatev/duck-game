@@ -48,6 +48,10 @@ import { GoalBook } from "./goals";
 import { LevelMenu } from "./levelMenu";
 import { PlayClock } from "./playClock";
 import { POOL_GOALS } from "./poolGoals";
+import { bathScene, Ears, gardenScene, kitchenScene, pipesScene, poolScene, slideScene, type Scene } from "./heard";
+import { soundtrack, type Taped } from "./sound";
+import { addSound } from "./soundButton";
+import { sceneRandom } from "./sums";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? levelFrom(params);
@@ -107,12 +111,33 @@ if (clock) {
   for (const type of ["keydown", "pointerdown", "pointermove"]) addEventListener(type, () => clock.touched(), true);
   addEventListener("pagehide", () => clock.save());
 }
+/** The sound, on the playable levels, and what the last frame sounded like. */
+const sound = playable ? addSound() : undefined;
+const ears = new Ears();
+const QUIET: Taped = { sounds: [], water: { loud: 0, bright: 0 } };
+let heard = QUIET;
 function tick(dt: number) {
   if (menu?.poll()) clock?.touched();
-  if (menu?.open) return;
-  clock?.step(dt);
-  update(dt);
-  for (const npc of npcs) npc.update(dt);
+  if (menu?.open) heard = QUIET;
+  else {
+    clock?.step(dt);
+    update(dt);
+    for (const npc of npcs) npc.update(dt);
+    const now = dt > 0 ? heardNow() : undefined;
+    heard = now ? { sounds: ears.listen(now, dt), water: now.water } : { ...heard, sounds: [] };
+  }
+  if (!params.has("test")) sound?.hear(heard.sounds, heard.water); // (test mode's time isn't real time)
+}
+/** This frame of the level being played, for the ears. */
+function heardNow(): Scene | undefined {
+  if (pipes) return pipesScene(pipes.level);
+  if (kitchen) return kitchenScene(kitchen.level);
+  if (garden) return gardenScene(garden.level);
+  if (slide) return slideScene(slide.level);
+  if (pool) return poolScene(pool.level);
+  if (!sim) return undefined;
+  const { squeak, bump, surfing, vel, flow } = sim, speed = Math.hypot(vel.x - flow.x, vel.y - flow.y);
+  return bathScene({ squeak, bump, surfing, speed }, tap?.level ?? 0, whirl?.level ?? 0, whirl?.gulped ?? -1, !!won?.level.landed.length || !!home?.level.happened.some((h) => h.what === "splash"));
 }
 let waves: Waves | undefined;
 let tap: Tap | undefined;
@@ -546,16 +571,24 @@ if (params.has("test")) {
     },
     /** Advance n frames, grabbing the picture every `every` frames as a JPEG data URL (for play test videos). */
     film(n: number, every = 2) {
-      const shots: string[] = [];
+      const shots: string[] = [], tape: Taped[] = [];
       for (let i = 1; i <= n; i++) {
         tick(FIXED_DT); frame++;
+        tape.push(heard);
         if (i % every === 0) {
           draw();
           shots.push(renderer.domElement.toDataURL("image/jpeg", 0.85));
         }
       }
       draw();
-      return { state: game.state(), shots };
+      return { state: game.state(), shots, tape };
+    },
+    /** What the last frame sounded like: the sounds that started, and how the water runs. */
+    get heard() { return heard; },
+    /** The soundtrack of filmed frames, as a WAV data URL. */
+    async soundtrack(tape: Taped[]) {
+      const wav = await soundtrack(tape, sceneRandom(5)), reader = new FileReader();
+      return new Promise<string>((done) => { reader.onload = () => done(reader.result as string); reader.readAsDataURL(new Blob([wav as BlobPart], { type: "audio/wav" })); });
     },
     state() {
       if (pipes) return { ...pipes.level.state(), frame };
