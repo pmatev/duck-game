@@ -210,19 +210,13 @@ test.describe("pool on a phone", () => {
 test.describe("pool showcase", () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
-  test("goals: pick one from the page, and hop into a ring", async ({ game }) => {
+  test("goals: hop into a ring, ride in it, and hop out", async ({ game }) => {
     test.skip(!game.recording, "only for the clips");
-    const page = game.page;
-    await page.evaluate(() => {
+    await game.page.evaluate(() => {
       const L = (window as any).__game.pool.level, r = L.toys.find((k: { kind: string }) => k.kind === "ring");
-      localStorage.setItem("duck-save", "{}");
       L.place(r.x - 4, r.y - 1, 15);
     });
-    await game.seconds(1);
-    await page.keyboard.press("g");
-    await page.waitForTimeout(2500);
-    await page.locator("[data-goal=ring]").click();
-    await game.seconds(0.6);
+    await game.seconds(1.6);
     await hopIntoRing(game, true);
     await game.seconds(1.5);
     await game.play([{ hold: ["ArrowRight"], seconds: 2.5 }, { hold: ["ArrowDown"], seconds: 1.5 }]);
