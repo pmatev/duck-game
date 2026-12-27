@@ -37,17 +37,41 @@ async function goTo(game: Game, name: string, draw = false) {
   expect(s.trip).toEqual({ phase: "there", place: name });
 }
 
+/** Hop into the nearest rubber ring: up to it, over it and down in the middle. */
+async function hopIntoRing(game: Game, draw = false) {
+  const look = () => game.page.evaluate(() => {
+    const L = (window as any).__game.pool.level;
+    const [r] = L.toys.filter((k: any) => k.kind === "ring" && k.state === "afloat").sort((a: any, b: any) => Math.hypot(a.x - L.x, a.y - L.y) - Math.hypot(b.x - L.x, b.y - L.y));
+    return { dx: r.x - L.x, dy: r.y - L.y, air: L.air as boolean, worn: !!L.worn };
+  });
+  const towards = (dx: number, dy: number) => [dx > 0.25 ? "ArrowRight" : dx < -0.25 ? "ArrowLeft" : "", dy > 0.25 ? "ArrowUp" : dy < -0.25 ? "ArrowDown" : ""].filter(Boolean);
+  for (let i = 0; i < 150; i++) {
+    const { dx, dy, air, worn } = await look();
+    if (worn) return;
+    if (!air && Math.hypot(dx, dy) < 2.6) await game.page.keyboard.press("Space");
+    await game.play([{ hold: towards(dx, dy), seconds: 1 / 15 }], { draw });
+  }
+  throw new Error("never got into the ring");
+}
+/** Paddle the lilo at the bottles, until `down` of them are over or the time is up. */
+async function bowl(game: Game, seconds: number, draw = false) {
+  for (let i = 0; i < seconds * 6 && (await state(game)).down < 4; i++) {
+    const s = await state(game), [head] = await game.page.evaluate(() => (window as any).__game.pool.level.bottles.map((k: any) => ({ x: k.x, y: k.y })));
+    const dx = head.x - s.x, dy = head.y - s.y;
+    await game.play([{ hold: [dx > 0.4 ? "ArrowRight" : dx < -0.4 ? "ArrowLeft" : "", dy > 0.4 ? "ArrowUp" : dy < -0.4 ? "ArrowDown" : ""].filter(Boolean), seconds: 1 / 6 }], { draw });
+  }
+}
+
 test.use({ query: "level=pool" });
 
 test("pool: out of the slide with a splash, then paddle to the red plug and feed it", async ({ game }) => {
   await game.seconds(2);
   expect((await state(game)).air).toBe(false);
-  await expect(game.page.locator("#score")).toHaveText("Swim to one of the coloured plugs");
+  await expect(game.page.locator("#score"), "nothing to say until a plug is out").toBeHidden();
   const s = await feed(game, 45, (s) => s.fed > 0);
   expect(s.fed).toBeGreaterThan(0);
   await game.step(1);
   await expect(game.page.locator("#score")).toContainText(`Fed ${s.fed}`);
-  await expect(game.page.locator("#todo")).toContainText("☑ Pull the red plug and feed it a toy");
 });
 
 test("pool: the burp throws the toys and the duck up, and a chain comes off", async ({ game }) => {
@@ -59,8 +83,7 @@ test("pool: the burp throws the toys and the duck up, and a chain comes off", as
   const s = await state(game);
   expect(s.toys.every((k) => k.state === "afloat")).toBe(true);
   expect(s.loose).toEqual(["red"]);
-  await expect(game.page.locator("#score")).toHaveText("Best: 8 toys fed");
-  await expect(game.page.locator("#todo")).toContainText("Free the giant plug (1/4)");
+  await expect(game.page.locator("#score")).toBeHidden();
 });
 
 test("pool: wind up, let go and knock the bottles down", async ({ game }) => {
@@ -84,8 +107,8 @@ test("pool: round up all ten ducklings from the green whirlpool", async ({ game 
   expect(s.line).toBe(10);
   expect(s.loose).toEqual(["green"]);
   await game.step(1);
-  await expect(game.page.locator("#score")).toContainText("ducklings in");
-  await expect(game.page.locator("#todo")).toContainText("☑ Pull the green plug and line up all ten ducklings");
+  await expect(game.page.locator("#score"), "the game's over").toBeHidden();
+  await expect(game.page.locator("#todo")).toContainText("✓Get");
 });
 
 test("pool: down the blue plughole, out over the diving board, and dive", async ({ game }) => {
@@ -128,7 +151,7 @@ test("pool: the giant plug spins everything down, and the duck and ducklings pop
   await place(game, 1.5, -5.5);
   await game.step(2);
   await expect(game.page.locator("#score")).toHaveText("37 still swirling");
-  await expect(game.page.locator("#todo")).toContainText("☑ Pull the giant plug!");
+  await expect(game.page.locator("#todo")).toHaveText("✓Pull the giant plug");
   let s = await state(game);
   // (nothing here looks at the picture, and drawing the whole pool 50 times took a minute on GitHub)
   for (let i = 0; i < 60 && !(s.gulped > 1); i++) { await game.step(20, undefined, false); s = await state(game); }
@@ -156,7 +179,6 @@ test("pool: a chain that came off is still off on the next visit, until R", asyn
   expect((await state(game)).loose).toEqual(["red"]);
   await again();
   expect((await state(game)).loose).toEqual(["red"]);
-  await expect(game.page.locator("#todo")).toContainText("Free the giant plug (1/4)");
   await game.page.keyboard.press("r");
   await game.step(1);
   await again();
@@ -176,7 +198,9 @@ test("pool: R starts it again", async ({ game }) => {
 test.describe("pool on a phone", () => {
   test.use({ viewport: { width: 390, height: 780 } });
   test("the notes don't sit on top of each other", async ({ game }) => {
-    await game.step(1);
+    await place(game, RED.x + 1, RED.y);
+    await game.seconds(1.5);
+    await expect(game.page.locator("#score")).toContainText("Fed 0");
     const note = (await game.page.locator("#todo").boundingBox())!, pill = (await game.page.locator("#score").boundingBox())!;
     expect(pill.y).toBeGreaterThanOrEqual(note.y + note.height);
     expect(pill.x + pill.width).toBeLessThanOrEqual(390);
@@ -185,6 +209,36 @@ test.describe("pool on a phone", () => {
 
 test.describe("pool showcase", () => {
   test.use({ viewport: { width: 1280, height: 720 } });
+
+  test("goals: pick one from the page, and hop into a ring", async ({ game }) => {
+    test.skip(!game.recording, "only for the clips");
+    const page = game.page;
+    await page.evaluate(() => {
+      const L = (window as any).__game.pool.level, r = L.toys.find((k: { kind: string }) => k.kind === "ring");
+      localStorage.setItem("duck-save", "{}");
+      L.place(r.x - 4, r.y - 1, 15);
+    });
+    await game.seconds(1);
+    await page.keyboard.press("g");
+    await page.waitForTimeout(2500);
+    await page.locator("[data-goal=ring]").click();
+    await game.seconds(0.6);
+    await hopIntoRing(game, true);
+    await game.seconds(1.5);
+    await game.play([{ hold: ["ArrowRight"], seconds: 2.5 }, { hold: ["ArrowDown"], seconds: 1.5 }]);
+    await game.page.keyboard.press("Space");
+    await game.play([{ hold: ["ArrowDown", "ArrowLeft"], seconds: 2.5 }]);
+  });
+
+  test("goals: bowling with the lilo", async ({ game }) => {
+    test.skip(!game.recording, "only for the clips");
+    await place(game, BLUE.x - 3, BLUE.y + 1);
+    await game.play([{ hold: ["ArrowRight"], seconds: 0.6 }]);
+    await goTo(game, "lilo", true);
+    await game.seconds(0.6);
+    await bowl(game, 9, true);
+    await game.seconds(2.5);
+  });
 
   test("splash in and feed the plughole", async ({ game }) => {
     test.skip(!game.recording, "only for the clips");

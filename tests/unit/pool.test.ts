@@ -285,7 +285,7 @@ describe("down the blue plughole", () => {
     const g = calm();
     for (const p of PLACES) { goTo(g, p.name); expect(Math.hypot(g.x - p.x, g.y - p.y)).toBeLessThan(0.3); }
     expect([...g.loose]).toEqual(["blue"]);
-    expect(g.goals().find((k) => k.name === "places")!.done).toBe(true);
+    expect([...["baby", "lilo"] as const].every((k) => g.done.has(k))).toBe(true);
   });
 
   it("comes out by itself if nothing is picked", () => {
@@ -424,7 +424,7 @@ describe("the giant plug", () => {
     g.place(g.giant.x + 1.5, g.giant.y);
     run(g, 2);
     expect(g.finale).toBe(null);
-    expect(g.goals().some((k) => k.name === "giant")).toBe(false);
+    expect(g.done.has("giant")).toBe(false);
   });
 
   it("spins everything down, the duck last of all", () => {

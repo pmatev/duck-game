@@ -14,6 +14,7 @@ import * as THREE from "three";
 import { easeLevel } from "./floaters";
 import { DucklingGame, ROUND } from "./poolDucklings";
 import { FINALE, PoolFinale, type Swept } from "./poolFinale";
+import { GOAL, type PoolGoal } from "./poolGoals";
 import { PLACES, TRIP, type PlaceName, type Trip } from "./poolTrips";
 import { angleTo, seededRandom } from "./sums";
 
@@ -161,7 +162,14 @@ export class PoolLevel {
   /** The last finished go at each game, so the score can say how it went; and how many goes there have been. */
   last = { fed: 0, down: 0, time: 0 };
   goes = { fed: 0, down: 0, time: 0 };
-  readonly done = new Set<string>();
+  /** The goals done since the level (re)started (src/poolGoals.ts); src/goals.ts remembers them between visits. */
+  readonly done = new Set<PoolGoal>();
+  /** The rubber ring the duck is sitting in, after landing in the middle of it (null: none). */
+  worn: Toy | null = null;
+  /** The one it has just hopped out of, which it can't come straight back down into. */
+  private left: Toy | null = null;
+  /** Let go of the slingshot and still flying along: whether it has hit a side, and whether the player has paddled (null: not flung). */
+  private flight: { banked: boolean; paddled: boolean } | null = null;
   /** Chains off the giant plug. */
   readonly loose = new Set<PlugName>();
   happened: Happening[] = [];
@@ -194,7 +202,7 @@ export class PoolLevel {
     this.last = { fed: 0, down: 0, time: 0 };
     this.goes = { fed: 0, down: 0, time: 0 };
     this.round.restart();
-    this.trip = this.finale = null;
+    this.trip = this.finale = this.worn = this.left = this.flight = null;
     this.buoys = this.plugs.slice(0, 4).map(({ name, x, y }) => ({ name, x, y }));
     this.found.clear();
     this.lilo = { x: PLACES[2].x - TRIP.seat, y: PLACES[2].y, vx: 0, vy: 0, awake: 0 };
@@ -285,6 +293,7 @@ export class PoolLevel {
     this.cheer = this.wind > 0.95 ? "Super fling!" : "Wheee!";
     this.happen("fling", this.x, this.y, 0.4 + 0.6 * this.wind);
     this.done.add("fling");
+    this.flight = { banked: false, paddled: false };
     this.wind = -1;
   }
 
@@ -372,6 +381,7 @@ export class PoolLevel {
     }
     this.squeak = 1;
     this.happen("plug", p.x, p.y);
+    if ([this.red, this.yellow, this.green, this.blue].every((o) => o.out > 0)) this.done.add("whirls");
   }
 
   // --- The finale ---
@@ -427,7 +437,6 @@ export class PoolLevel {
   private unhook(name: PlugName) {
     if (this.loose.has(name)) return;
     this.loose.add(name);
-    this.done.add("chains");
     this.cheer = "A chain's come off!";
     this.happen("chain", this.giant.x, this.giant.y);
   }
@@ -440,10 +449,10 @@ export class PoolLevel {
     this.happen("burp", red.x, red.y, Math.min(1, 0.4 + this.fed / 10));
     this.last.fed = this.fed;
     this.goes.fed++;
-    this.done.add("burp");
     if (this.gulped < 0 && Math.hypot(this.x - red.x, this.y - red.y) < FEED.blast) {
       // Up goes the duck, on top of it all (off the lilo too)
       if (this.trip) this.leave();
+      this.done.add("burp");
       this.jump(lerp(9, FEED.up, Math.min(1, this.fed / 8)));
       this.vx = (this.x - red.x) * 0.5; this.vy = (this.y - red.y) * 0.5;
       this.squeak = 1;
@@ -466,6 +475,7 @@ export class PoolLevel {
     this.heading = way;
     this.squeak = 1;
     this.cheer = "Pop!";
+    this.done.add("pop");
     this.happen("pop", this.by.x, this.by.y);
   }
 
@@ -488,11 +498,13 @@ export class PoolLevel {
     this.x += this.vx * dt;
     this.y += this.vy * dt;
     this.sides();
+    this.follow(input.hard > 0);
     // Sucked down
     const hole = this.afloat && [this.red, this.green, this.blue, this.giant].find((p) => p.level > 0.7 && p.out > 0 && Math.hypot(this.x - p.x, this.y - p.y) < (p === this.giant ? FINALE.hole : FEED.mouth));
     this.stuckFor = hole ? this.stuckFor + dt : 0;
     if (hole && this.stuckFor > 0.15) {
       this.gulped = this.stuckFor = 0;
+      this.flight = null;
       this.by = hole;
       this.x = hole.x; this.y = hole.y; this.vx = this.vy = 0;
       this.happen("glug", hole.x, hole.y);
@@ -502,9 +514,19 @@ export class PoolLevel {
 
   private land() {
     this.happen(this.diving ? "dive" : "splash", this.x, this.y, clamp(-this.vh / 15, 0.2, 1));
-    if (this.diving) this.cheer = "SPLOOOSH!";
+    const ring = this.toys.find((k) => k.kind === "ring" && k !== this.left && k.state === "afloat" && Math.hypot(k.x - this.x, k.y - this.y) < GOAL.ring);
+    if (ring) { this.worn = ring; this.done.add(this.diving ? "bullseye" : "ring"); }
+    if (this.diving) { this.cheer = ring ? "BULLSEYE!" : "SPLOOOSH!"; this.done.add("dive"); }
     this.h = this.vh = 0;
     this.air = this.diving = false;
+  }
+
+  /** How a fling is going: it's over once the duck has slowed to paddling speed, or gone down a plughole. */
+  private follow(paddling: boolean) {
+    if (!this.flight) return;
+    this.flight.paddled ||= paddling;
+    if (!this.flight.paddled && this.x < GOAL.farEnd) this.done.add("far");
+    if (this.wind >= 0 || (!this.air && !this.skimming)) this.flight = null;
   }
 
   private paddle(dt: number, input: { x: number; y: number; hard: number }, wish: number) {
@@ -535,7 +557,7 @@ export class PoolLevel {
     if (round.joined) {
       this.happen("join", this.x, this.y);
       this.squeak = 1;
-      this.done.add("ducklings");
+      if (round.line.length >= GOAL.line) this.done.add("three");
       this.cheer = round.all ? "All ten ducklings!" : `${round.line.length} in line!`;
     }
     if (green.out <= 0) return;
@@ -548,7 +570,7 @@ export class PoolLevel {
     if (round.over >= 0 || round.list.every((k) => k.state === "dozing" || k.state === "home" || k.state === "arriving")) return;
     green.out = 0;
     // (only a whole line counts for the best time)
-    if (round.all) { this.last.time = round.took; this.goes.time++; this.done.add("line"); }
+    if (round.all) { this.last.time = round.took; this.goes.time++; this.done.add("line"); if (round.took <= GOAL.quick) this.done.add("quick"); }
     else this.cheer = `${round.line.length} of 10 in line!`;
     if (round.line.length >= ROUND.need) this.unhook("green");
     round.end();
@@ -655,7 +677,7 @@ export class PoolLevel {
     trip.bounces = 0;
     this.go(trip, "there");
     this.found.add(place.name);
-    this.done.add("trip");
+    if (place.name !== "board") this.done.add(place.name);
     this.cheer = place.name === "lilo" ? "QUACK?!" : `${place.label}!`;
     if (place.name === "lilo") this.lilo.awake = 1;
     if (place.name === "board") this.heading = Math.PI;
@@ -688,13 +710,16 @@ export class PoolLevel {
       if (this.afloat) this.clearOfLilo(this, SWIM.size, dt);
     }
     l.x += l.vx * dt; l.y += l.vy * dt;
-    // It slides along the sides, and round the buoys and the bottles
-    const posts = [...this.plugs.map((p) => ({ x: p.x, y: p.y, r: p.name === "giant" ? 1.7 : 1 })), { x: RACK.x + 1.3 * RACK.gap, y: RACK.y, r: 2.6 }];
+    // It slides along the sides and round the buoys; adrift it keeps off the bottles too, but steered at them it bowls them over
+    const posts = this.plugs.map((p) => ({ x: p.x, y: p.y, r: p.name === "giant" ? 1.7 : 1 }));
+    if (!riding) posts.push({ x: RACK.x + 1.3 * RACK.gap, y: RACK.y, r: 2.6 });
     for (const side of [-TRIP.half, TRIP.half]) {
       const end = { x: l.x + side, y: l.y, vx: l.vx, vy: l.vy };
       for (const p of posts) {
         const dx = end.x - p.x, dy = end.y - p.y, r = Math.hypot(dx, dy) || 0.01, far = p.r + TRIP.lilo;
-        if (r < far) { end.x = p.x + (dx / r) * far; end.y = p.y + (dy / r) * far; }
+        // (eased out, as the duck may hop off in the middle of the bottles)
+        const out = Math.min(far - r, GOAL.easeOut * dt);
+        if (out > 0) { end.x += (dx / r) * out; end.y += (dy / r) * out; }
       }
       this.keepIn(end, TRIP.lilo, 0.6);
       l.x = end.x - side; l.y = end.y; l.vx = end.vx; l.vy = end.vy;
@@ -718,6 +743,7 @@ export class PoolLevel {
   /** Keep the duck in the pool, bouncing off its sides and rounded corners. */
   private sides() {
     const n = this.keepIn(this, SWIM.size, SWIM.bounce);
+    if (n > 1.5 && this.flight) this.flight.banked = true;
     if (n > 1.5 && this.h < 1) {
       this.bump = Math.max(this.bump, Math.min(1, n / 8));
       this.happen("bump", this.x, this.y, Math.min(1, n / 16));
@@ -752,6 +778,12 @@ export class PoolLevel {
     }
     for (const k of this.toys) {
       if (k.state === "inside") continue;
+      if (k === this.worn) {
+        // Round the duck's middle, until it hops out or goes somewhere else
+        if (!this.afloat || this.finale) { this.left = k; this.worn = null; }
+        else { Object.assign(k, { x: this.x, y: this.y, vx: this.vx, vy: this.vy }); continue; }
+      }
+      if (k === this.left && !this.air && Math.hypot(k.x - this.x, k.y - this.y) > k.r + 0.5) this.left = null;
       if (k.state === "swallowed") {
         k.down += dt;
         k.turn += 14 * dt;
@@ -798,14 +830,16 @@ export class PoolLevel {
     k.state = "swallowed";
     k.down = 0;
     this.fed++;
-    this.done.add("feed");
+    if (this.fed >= GOAL.feed) this.done.add("feed");
+    if (this.fed >= GOAL.feast) this.done.add("feast");
+    if (this.fed >= GOAL.banquet) this.done.add("banquet");
     this.cheer = this.fed === 1 ? "Glug!" : `Glug! ${this.fed}`;
     this.happen("glug", this.red.x, this.red.y);
   }
 
   /** The duck pushes a toy along in front of it. */
   private shoveToy(k: Toy) {
-    if (this.gulped >= 0 || this.trip || this.h > 0.8) return;
+    if (this.gulped >= 0 || this.trip || this.h > 0.8 || (k.kind === "ring" && this.air)) return; // (it can drop into a ring)
     const dx = k.x - this.x, dy = k.y - this.y, r = Math.hypot(dx, dy) || 0.01, over = k.r + SWIM.size - r;
     if (over <= 0) return;
     const nx = dx / r, ny = dy / r, into = (this.vx - k.vx) * nx + (this.vy - k.vy) * ny;
@@ -839,7 +873,22 @@ export class PoolLevel {
       b.vx += push * nx; b.vy += push * ny;
       this.vx -= F.weight * push * nx; this.vy -= F.weight * push * ny;
       // (paddling into them only nudges them along)
-      if (into > 1.6 * SWIM.paddle) topple(b, b.vx, b.vy);
+      if (into <= 1.6 * SWIM.paddle) continue;
+      if (this.flight?.banked && this.since < 0) this.done.add("bank"); // (the first one hit: not one it comes back to after running through the rest)
+      topple(b, b.vx, b.vy);
+    }
+    // Bowling: the lilo, steered by the duck, sweeps them aside
+    if (this.perched && PLACES[this.trip!.at].name === "lilo") for (const b of this.bottles) for (const side of [-TRIP.half, TRIP.half]) {
+      const l = this.lilo, dx = b.x - l.x - side, dy = b.y - l.y, r = Math.hypot(dx, dy) || 0.01, over = F.bottle + TRIP.lilo - r;
+      if (over <= 0) continue;
+      const nx = dx / r, ny = dy / r, into = (l.vx - b.vx) * nx + (l.vy - b.vy) * ny;
+      b.x += nx * over; b.y += ny * over;
+      if (into <= 0) continue;
+      b.vx += 1.5 * into * nx; b.vy += 1.5 * into * ny;
+      l.vx -= 0.03 * into * nx; l.vy -= 0.03 * into * ny;
+      const before = this.down;
+      topple(b, b.vx, b.vy);
+      if (this.down > before) this.done.add("bowl");
     }
     for (let i = 0; i < this.bottles.length; i++) for (let j = i + 1; j < this.bottles.length; j++) {
       const p = this.bottles[i], q = this.bottles[j], dx = q.x - p.x, dy = q.y - p.y, r = Math.hypot(dx, dy) || 0.01, over = 2 * F.bottle - r;
@@ -882,19 +931,9 @@ export class PoolLevel {
     this.jump(9);
   }
 
-  goals() {
-    const list: [string, string, string?][] = [
-      ["feed", "Pull the red plug and feed it a toy"], ["burp", "Make the plughole burp"],
-      ["fling", "Pull the yellow plug and get flung"], ["strike", "Knock down all ten bottles"],
-      ["line", "Pull the green plug and line up all ten ducklings"], ["places", "Go down the blue plug to every place", `${this.found.size}/${PLACES.length}`],
-      ["chains", "Free the giant plug", `${this.loose.size}/4`], ...(this.loose.size === 4 ? [["giant", "Pull the giant plug!"] as [string, string]] : []),
-    ];
-    return list.map(([name, label, count]) => ({ name, label, done: name === "chains" ? this.loose.size >= 4 : name === "places" ? this.found.size === PLACES.length : this.done.has(name), ...(count ? { count } : {}) }));
-  }
-
   /** Put the duck somewhere, still (for tests). */
   place(x: number, y: number, headingDeg = 0) {
-    Object.assign(this, { x, y, h: 0, air: false, trip: null, diving: false, vx: 0, vy: 0, vh: 0, free: 0, wind: -1, gulped: -1, heading: THREE.MathUtils.degToRad(headingDeg) });
+    Object.assign(this, { x, y, h: 0, air: false, trip: null, worn: null, left: null, flight: null, diving: false, vx: 0, vy: 0, vh: 0, free: 0, wind: -1, gulped: -1, heading: THREE.MathUtils.degToRad(headingDeg) });
   }
 
   /** Have `n` toys down the red plughole already, about to be burped (for tests). */
@@ -915,7 +954,7 @@ export class PoolLevel {
       red: this.red.out, redLevel: this.red.level, yellow: this.yellow.out, yellowLevel: this.yellow.level,
       green: this.green.out, blue: this.blue.out, line: this.round.line.length, ducklings: this.round.list.map((k) => ({ x: k.x, y: k.y, state: k.state })),
       trip: this.trip && { phase: this.trip.phase, place: PLACES[this.trip.at].name }, found: [...this.found], finale: this.finale && { t: this.finale.t, left: this.finale.left, leaving: this.leaving }, lilo: { x: this.lilo.x, y: this.lilo.y },
-      toys: this.toys.map((k) => ({ x: k.x, y: k.y, r: k.r, state: k.state })), loose: [...this.loose], goalsDone: [...this.done], squeak: this.squeak, t: this.t,
+      toys: this.toys.map((k) => ({ x: k.x, y: k.y, r: k.r, state: k.state })), worn: !!this.worn, loose: [...this.loose], goalsDone: [...this.done], squeak: this.squeak, t: this.t,
     };
   }
 }

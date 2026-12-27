@@ -17,7 +17,7 @@ You're a rubber duck floating in a bathtub. There is no failure and no timer yet
 | Touch | Put a finger down anywhere and drag. A thumbstick appears under the finger, and a longer drag pushes harder | Quick tap, with the same finger or a second one while paddling |
 | Gamepad | Left stick (a gentle tilt is slow) or d-pad | A |
 
-The level menu opens with the Levels button in the top right corner, M, Esc or Start on a gamepad. Pick a level with a click or tap, the arrows and Enter, its number, or the d-pad and A.
+The level menu opens with the Levels button in the top right corner, M, Esc or Start on a gamepad. Pick a level with a click or tap, the arrows and Enter, its number, or the d-pad and A. In the swimming pool it has a second page with the level's goals (G, or LB and RB on a gamepad). The browser remembers which goals are done, and how long each level has been played; nothing is sent anywhere.
 
 Squeaking is also a hop in the kitchen (once out of the sink), the garden, the water slide and the swimming pool. R starts any level but the bath again.
 
@@ -108,6 +108,8 @@ Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squa
 - **Green: duckling merry-go-round.** The whirlpool carries the ten ducklings round for up to 75 s, slowly drawing them in. Touching one adds it to a line behind the duck. One that reaches the hole goes down and is squirted back out for another go. Afterwards they paddle back to the plug.
 - **Blue: down one, up another.** The whirlpool swallows the duck, and three fountains light up in turn. Squeaking picks the lit one (after 7 s it goes by itself). The diving board bounces the duck higher each time and ends in a dive. The baby pool is for paddling in until it hops back out. On the lilo a hen is asleep until the duck lands, and then the duck can steer it round the pool.
 - **The giant plug.** Four chains hold it, and it bounces the duck off until they're gone. Feeding 3 toys in one go takes the red one off, knocking down 7 bottles in one go the yellow one, having 6 ducklings in line at the end the green one, and visiting all three places the blue one. The browser remembers which chains are off, so the four games can be won over several visits; R or pulling the giant plug puts them all back on. Then bumping it pulls it: everything afloat spins round the whole pool and down the hole, with the duck last of all (about 16 s). They come up through the bath's plughole, and the ten ducklings stay to bob round the bath for that visit.
+- **Rubber rings.** Hop so the duck comes down in the middle of a floating ring and it wears it, until it hops again.
+- **Twenty goals.** A small note in the corner shows one goal at a time, with a picture. Any of the twenty counts whenever it is done; the note is ticked and moves on to the next. G, a press on the note, or the Goals page of the level menu shows them all: pick one, or "No goal, just play" to have a clear screen. They run from easy (feed the red plughole 3 toys) to skilled (dive off the board into a rubber ring); the list is in `src/poolGoals.ts`, and each picture is taken by `node scripts/goal-pictures.mjs`.
 - **Best scores.** Most toys fed and most bottles down in one go, and the quickest line of ten ducklings, kept in the browser. R starts again any time.
 
 ## Views and test mode
