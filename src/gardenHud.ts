@@ -26,7 +26,7 @@ export class GardenHud {
   constructor(private readonly level: GardenLevel) {
     const paper = { position: "fixed", background: "rgba(255,248,236,0.92)", color: "#6b5546", borderRadius: "10px", userSelect: "none" };
     this.note.id = "todo";
-    Object.assign(this.note.style, paper, { top: "12px", left: "12px", padding: "8px 12px", font: "600 13px/1.45 system-ui, sans-serif", whiteSpace: "pre", pointerEvents: "none" });
+    Object.assign(this.note.style, paper, { top: "12px", left: "12px", padding: "8px 12px", font: "600 13px/1.45 system-ui, sans-serif", whiteSpace: "pre-wrap", maxWidth: "calc(100vw - 102px)", pointerEvents: "none" });
     this.counter.id = "ducklings";
     Object.assign(this.counter.style, paper, { top: "12px", left: "50%", transform: "translateX(-50%)", padding: "6px 16px", borderRadius: "18px", font: "700 17px/1.4 system-ui, sans-serif", pointerEvents: "none", transition: "transform 0.15s" });
     document.body.append(this.note, this.counter);

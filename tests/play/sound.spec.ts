@@ -40,19 +40,24 @@ test("sound: the button turns it off without squeaking, and it stays off next ti
 });
 
 for (const level of ["bath", "pipes", "kitchen", "garden", "slide", "pool"]) {
-  test.describe(`on a phone, ${level}`, () => {
-    test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, query: `level=${level}` });
-    test("sound: the button is clear of the notes and the menu's button", async ({ game }) => {
-      await game.seconds(3);
-      const covered = await button(game).evaluate((el) => {
-        const a = el.getBoundingClientRect();
-        return [...document.querySelectorAll("body *")].filter((o) => {
-          if (o === el || el.contains(o) || o.contains(el) || o.tagName === "CANVAS" || o.closest("#levels-menu") || !o.textContent) return false;
-          const b = o.getBoundingClientRect(), s = getComputedStyle(o);
-          return s.display !== "none" && s.visibility !== "hidden" && Number(s.opacity) > 0 && !["SCRIPT", "STYLE"].includes(o.tagName) && b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-        }).map((o) => o.id || o.textContent!.slice(0, 40));
-      });
-      expect(covered).toEqual([]);
+  test.describe(level, () => {
+    test.use({ query: `level=${level}` });
+    test("sound: the button is clear of the notes and the menu's button, on any screen", async ({ game }) => {
+      // A small phone, a usual one (with wide letters too, as phones have their own fonts) and a computer
+      for (const [width, height, spread] of [[320, 568, 0], [390, 664, 0], [390, 664, 1.5], [1280, 720, 0]]) {
+        await game.page.setViewportSize({ width, height });
+        await game.page.addStyleTag({ content: `body * { letter-spacing: ${spread}px }` });
+        await game.seconds(3);
+        const covered = await button(game).evaluate((el) => {
+          const a = el.getBoundingClientRect();
+          return [...document.querySelectorAll("body *")].filter((o) => {
+            if (o === el || el.contains(o) || o.contains(el) || o.tagName === "CANVAS" || o.closest("#levels-menu") || !o.textContent) return false;
+            const b = o.getBoundingClientRect(), s = getComputedStyle(o);
+            return s.display !== "none" && s.visibility !== "hidden" && Number(s.opacity) > 0 && !["SCRIPT", "STYLE"].includes(o.tagName) && b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+          }).map((o) => o.id || o.textContent!.slice(0, 40));
+        });
+        expect(covered, `${width} wide, letters ${spread}px apart`).toEqual([]);
+      }
     });
   });
 }

@@ -63,7 +63,7 @@ export class PoolHud {
   constructor(private readonly level: PoolLevel, private readonly goals: GoalBook, showGoals: () => void) {
     const paper = { position: "fixed", background: "rgba(255,248,236,0.92)", color: "#6b5546", borderRadius: "10px", userSelect: "none", pointerEvents: "none" };
     this.note.id = "todo";
-    Object.assign(this.note.style, paper, { top: "12px", left: "12px", display: "none", alignItems: "center", gap: "10px", maxWidth: "min(290px, calc(100vw - 90px))", padding: "6px 14px 6px 6px", border: "none", font: "600 14px/1.3 system-ui, sans-serif", textAlign: "left", cursor: "pointer", pointerEvents: "auto", touchAction: "manipulation" });
+    Object.assign(this.note.style, paper, { top: "12px", left: "12px", display: "none", alignItems: "center", gap: "10px", maxWidth: "min(290px, calc(100vw - 102px))", padding: "6px 14px 6px 6px", border: "none", font: "600 14px/1.3 system-ui, sans-serif", textAlign: "left", cursor: "pointer", pointerEvents: "auto", touchAction: "manipulation" });
     Object.assign(this.picture.style, { width: "64px", height: "40px", objectFit: "cover", borderRadius: "6px", flex: "none" });
     this.picture.alt = "";
     Object.assign(this.tick.style, { position: "absolute", left: "25px", top: "50%", width: "26px", height: "26px", marginTop: "-13px", borderRadius: "13px", background: "#F2C94C", color: "#5a4636", font: "800 17px/26px system-ui, sans-serif", textAlign: "center" });

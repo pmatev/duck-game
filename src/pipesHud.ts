@@ -28,7 +28,7 @@ export class PipesHud {
     note.id = "todo";
     Object.assign(note.style, {
       position: "fixed", top: "12px", left: "12px", padding: "8px 12px", borderRadius: "8px", background: "rgba(255,248,236,0.88)",
-      font: "600 13px/1.45 system-ui, sans-serif", color: "#6b5546", pointerEvents: "none", userSelect: "none", whiteSpace: "pre",
+      font: "600 13px/1.45 system-ui, sans-serif", color: "#6b5546", pointerEvents: "none", userSelect: "none", whiteSpace: "pre-wrap", maxWidth: "calc(100vw - 102px)",
     });
     document.body.appendChild(note);
 

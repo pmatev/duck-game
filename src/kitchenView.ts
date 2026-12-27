@@ -362,7 +362,7 @@ class KitchenHud {
     this.note.id = "todo";
     Object.assign(this.note.style, {
       position: "fixed", background: "rgba(255,248,236,0.92)", color: "#6b5546", borderRadius: "10px", userSelect: "none", top: "12px", left: "12px", padding: "8px 12px",
-      font: "600 13px/1.45 system-ui, sans-serif", whiteSpace: "pre", pointerEvents: "none",
+      font: "600 13px/1.45 system-ui, sans-serif", whiteSpace: "pre-wrap", maxWidth: "calc(100vw - 102px)", pointerEvents: "none",
     });
     document.body.append(this.note);
   }
