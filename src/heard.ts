@@ -80,7 +80,7 @@ export function bathScene(duck: { squeak: number; bump: number; speed: number; s
 export function pipesScene(g: PipesLevel): Scene {
   const riding = g.mode === "pipe";
   return {
-    squeak: g.squeak, splash: g.splashed ? 0.8 : 0, found: g.wind.caught + g.found.size, goals: [g.passedUBend, g.buttonsDone, g.rodeSpiral].filter(Boolean).length,
+    squeak: g.squeak, splash: g.splashed ? 0.8 : 0, found: g.wind.caught + g.found.size, goals: g.goals().filter((o) => o.done).length,
     // (underground: rushing but dull)
     water: { loud: riding ? unit(0.2 + 0.035 * g.v + (g.surfing ? 0.15 : 0)) : 0.25, bright: riding ? unit(0.02 * g.v) : 0.1 },
   };

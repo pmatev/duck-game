@@ -3,9 +3,10 @@ import { describe, expect, it } from "vitest";
 import { Ears, gardenScene, kitchenScene, pipesScene, poolScene, slideScene, type Scene, type Sound } from "../../src/heard";
 import { GardenLevel } from "../../src/garden";
 import { KitchenLevel } from "../../src/kitchen";
-import { PipesLevel } from "../../src/pipes";
+import { LOST, PipesLevel } from "../../src/pipes";
 import { PoolLevel } from "../../src/pool";
 import { saveFrom } from "../../src/save";
+import { DuckSim } from "../../src/sim";
 import { SlideLevel } from "../../src/slide";
 
 const DT = 1 / 60, water = { loud: 0, bright: 0 };
@@ -75,6 +76,26 @@ describe("the levels", () => {
     const g = new PipesLevel(), { heard, loudest } = play(() => g.step(DT), () => pipesScene(g), 30);
     expect(heard).toContain("splash");
     expect(loudest).toBeGreaterThan(0.3);
+  });
+
+  it("the last lost thing in the pipes plays a goal's tune, not a ding", () => {
+    const g = new PipesLevel(), ears = new Ears();
+    LOST.slice(1).forEach((l) => g.found.add(l.name));
+    ears.listen(pipesScene(g), DT);
+    g.found.add(LOST[0].name);
+    expect(names(ears.listen(pipesScene(g), DT))).toEqual(["cheer"]);
+  });
+
+  it("holding Space down is one squeak in the bath and the pipes", () => {
+    for (const g of [new PipesLevel(), new DuckSim({ minX: -8, maxX: 8, minY: -3, maxY: 3 }, new THREE.Vector2(0, 1))]) {
+      g.keyDown("Space");
+      g.squeak = 0.5;
+      g.keyDown("Space"); // the key repeating
+      expect(g.squeak).toBe(0.5);
+      g.keyUp("Space");
+      g.keyDown("Space");
+      expect(g.squeak).toBe(1);
+    }
   });
 
   it("the kitchen bursts up and lands with a splash, and the tap can be heard", () => {
