@@ -22,7 +22,7 @@ Each is one PR or more, within the size limits, and leaves every level working. 
 
 1. [ ] **Small sums.** One module, `src/sums.ts`: `angleTo` for the shortest way round and `sceneRandom` for seeded random numbers. Same numbers in the same order as now.
    - [x] The module, the bath's duck and the garden.
-   - [ ] The slide, and the kitchen's three turns.
+   - [x] The slide, and the kitchen's three turns.
    - [ ] The pool and the homecoming, with `seededRandom` moved in from `floaters.ts` (its sums round slightly differently, so it stays beside `sceneRandom`).
 2. [ ] **Notes.** One module for the paper look, the to-do note, the count, the hint strip and keeping them apart, with `goalLines` moved out of `pipesHud.ts`. Move one or two levels a PR. Small differences in place, size and style may be matched (see "Notes and menus").
 3. [ ] **Cheers.** The pool uses `Shout` like the slide and garden.

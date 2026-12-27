@@ -15,6 +15,7 @@ import { WHIRL } from "./slideWhirl";
 import { SlideHud } from "./slideHud";
 import { buildSlide } from "./slideScene";
 import { celMaterial, flatMaterial, makeSun, sunDirection } from "./style";
+import { angleTo, sceneRandom } from "./sums";
 import { Whiteout } from "./whiteout";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
@@ -151,8 +152,7 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   });
 
   const drops = new Bits(scene, b, new THREE.IcosahedronGeometry(1, 1), flatMaterial("bubble"), 360, SLIDE.gravity, (k) => 1 - 0.7 * k);
-  let seed = 3;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const rnd = sceneRandom(3);
   /** Drops flying up round a spot, carried along at `v`. */
   const burst = (p: THREE.Vector3, up: THREE.Vector3, v: THREE.Vector3, count: number, hard: number, size = 0.12) => {
     for (let i = 0; i < count; i++) {
@@ -374,7 +374,7 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
       p.y = mumAt.y + 0.12 * Math.sin(t * 1.8) + 0.5 * joy;
       const off = Math.max(0, whirl.since - MUM_OFF), fly = Math.min(1, off / 0.5), ahead = v3(f.along);
       mum.object.position.copy(ahead).multiplyScalar(7 * off * off).setY(5 * off + 1.5 * off * off);
-      const look = Math.atan2(-(to.z - p.z), to.x - p.x), on = Math.atan2(-ahead.z, ahead.x), swing = Math.atan2(Math.sin(on - look), Math.cos(on - look));
+      const look = Math.atan2(-(to.z - p.z), to.x - p.x), on = Math.atan2(-ahead.z, ahead.x), swing = angleTo(on, look);
       mum.setPose({ turn: THREE.MathUtils.radToDeg(look + swing * fly), beak_open: 26 * joy, wing_flap: fly ? 50 + 35 * Math.sin(t * 16) : 50 * joy, eyes: near ? "happy" : "open" });
     }
     park.update(dt);

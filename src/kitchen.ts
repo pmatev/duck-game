@@ -16,6 +16,7 @@ import { COUNTER_BOXES, COUNTER_POSTS, KITCHEN, ROOM } from "./kitchenMap";
 import { FLOOR_TOYS, keepIn, pushOffIslands, pushOffPosts } from "./kitchenObstacles";
 import { Bubbles, BUBBLES, onPan, onShelf, onTray, Scales, SCALES, SHELF, TRAY } from "./kitchenToys";
 import { DuckSim, EDGE_PAD, MAX_DT, type Bounds } from "./sim";
+import { angleTo } from "./sums";
 import { Waves } from "./waves";
 
 // The level's map and tuning live in src/kitchenMap.ts; re-exported so everything else keeps importing the level from here.
@@ -450,7 +451,7 @@ export class KitchenLevel {
 
   /** Turn the beak towards `wish`, out of the water. */
   private turnTo(wish: THREE.Vector2, dt: number) {
-    const s = this.sim, target = Math.atan2(wish.y, wish.x), d = Math.atan2(Math.sin(target - s.heading), Math.cos(target - s.heading));
+    const s = this.sim, target = Math.atan2(wish.y, wish.x), d = angleTo(target, s.heading);
     const most = THREE.MathUtils.degToRad(KITCHEN.skidTurn) * dt;
     s.heading += clamp(d, -most, most);
   }
@@ -603,8 +604,7 @@ export class KitchenLevel {
     const { wish, strength } = s.wishedDirection();
     s.vel.lerp(wish.clone().multiplyScalar(k.steer * strength), 1 - Math.exp(-k.ease * dt));
     if (wish.lengthSq() > 0) {
-      const target = Math.atan2(wish.y, wish.x);
-      s.heading += Math.atan2(Math.sin(target - s.heading), Math.cos(target - s.heading)) * (1 - Math.exp(-3 * dt));
+      s.heading += angleTo(Math.atan2(wish.y, wish.x), s.heading) * (1 - Math.exp(-3 * dt));
     }
     s.stillFor = 0;
     this.z += Math.min(k.climb * Math.min(1, this.modeFor / 0.6) * dt, (k.ceiling - this.z) * (1 - Math.exp(-2 * dt)));
@@ -633,7 +633,7 @@ export class KitchenLevel {
     const s = this.sim, k = TRAY, tray = this.tray;
     s.stillFor = 0;
     if (!this.traySlid) {
-      s.heading += Math.atan2(Math.sin(-s.heading), Math.cos(-s.heading)) * (1 - Math.exp(-8 * dt));
+      s.heading += angleTo(0, s.heading) * (1 - Math.exp(-8 * dt));
       if (this.modeFor > k.sit) s.vel.x += k.accel * dt;
       s.pos.y += (k.y - s.pos.y) * (1 - Math.exp(-6 * dt));
       this.coast(dt);
@@ -657,8 +657,8 @@ export class KitchenLevel {
       const { wish } = s.wishedDirection();
       let speed = s.vel.length() * Math.exp(-k.drag * dt), dir = Math.atan2(s.vel.y, s.vel.x);
       if (wish.lengthSq() > 0) {
-        const d = Math.atan2(wish.y, wish.x) - dir, most = THREE.MathUtils.degToRad(k.turn) * dt;
-        dir += clamp(Math.atan2(Math.sin(d), Math.cos(d)), -most, most);
+        const most = THREE.MathUtils.degToRad(k.turn) * dt;
+        dir += clamp(angleTo(Math.atan2(wish.y, wish.x), dir), -most, most);
       }
       s.vel.set(Math.cos(dir), Math.sin(dir)).multiplyScalar(speed);
       s.heading = dir;

@@ -4,6 +4,7 @@
  */
 import * as THREE from "three";
 import { FLUME, type Kind } from "./slideCourse";
+import { angleTo } from "./sums";
 
 export const BROOD = {
   count: 10,
@@ -85,8 +86,8 @@ export class Brood {
       const toward = (from: number, to: number, most: number) => from + THREE.MathUtils.clamp(to - from, -most, most);
       const r2 = toward(r, g.ring, g.swim * dt), round2 = r > g.ring + 1.5 ? round : toward(round, wantRound, g.round * dt);
       const nx = -r2 * Math.cos(round2), ny = r2 * Math.sin(round2), moved = Math.hypot(nx - x, ny - y) > 0.3 * g.swim * dt;
-      const face = moved ? Math.atan2(-(ny - y), nx - x) : Math.atan2(ny, -nx), d = face - k.turn;
-      k.turn += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-5 * dt));
+      const face = moved ? Math.atan2(-(ny - y), nx - x) : Math.atan2(ny, -nx);
+      k.turn += angleTo(face, k.turn) * (1 - Math.exp(-5 * dt));
       k.s = duck.s + nx;
       k.a = duck.a + ny / PER;
     });

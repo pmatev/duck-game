@@ -9,6 +9,7 @@ import type { SlideLevel } from "./slide";
 import { WHIRL } from "./slideWhirl";
 import { FLUME, POOL, type Frame, type Stretch } from "./slideCourse";
 import { AMBIENT, celMaterial, flatMaterial, PALETTE, SUN, type PaletteKey } from "./style";
+import { sceneRandom } from "./sums";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 const { lerp, clamp, degToRad } = THREE.MathUtils;
@@ -248,8 +249,7 @@ export function buildFlume(scene: THREE.Object3D, b: ToThree, level: SlideLevel,
 
 export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
   const { mesh, many, white, lowest, nearPool, inPool, pool, turn } = buildFlume(scene, b, level);
-  let seed = 5;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const rnd = sceneRandom(5);
 
   // --- The park ---
   const mid = { x: 125, y: 100 };
