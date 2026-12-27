@@ -9,6 +9,7 @@ import { Bits } from "./gardenWater";
 import { SlideLevel } from "./slide";
 import { buildFlume, colour, clock, painted } from "./slideScene";
 import { flatMaterial, PALETTE } from "./style";
+import { sceneRandom } from "./sums";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -27,7 +28,7 @@ export class WaveView {
   /** Seconds since the fence burst (-1: still standing). */
   private burst = -1;
   private spraying = 0;
-  private seed = 9;
+  private readonly rnd = sceneRandom(9);
 
   /** `bank`: how high the lawn is above the pond's water. */
   constructor(private readonly level: GardenLevel, scene: THREE.Scene, private readonly b: ToThree, bank: number) {
@@ -54,8 +55,6 @@ export class WaveView {
     this.park.traverse((o) => { o.castShadow = o.receiveShadow = false; });
     scene.add(this.park);
   }
-
-  private rnd() { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 2147483647; }
 
   /** A plank of the fence that the wave will knock out. */
   addPlank(mesh: THREE.Mesh) {
