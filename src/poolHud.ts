@@ -1,9 +1,11 @@
-/** The swimming pool's on-screen notes: the to-do list, how the game you're in is going, and cheers. It only reads the level. */
-import { goalLines } from "./pipesHud";
+/** The swimming pool's on-screen notes: the goal being gone for, how the game you're in is going, and cheers. It only reads the level. */
+import type { Goal, GoalBook } from "./goals";
 import type { PoolLevel } from "./pool";
 import { PLACES, TRIP } from "./poolTrips";
 
 const BEST = "duck-pool-best";
+/** Seconds a goal that has just been done stays up, ticked. */
+const TICKED = 3.2;
 /** (`time`: seconds to line up all ten ducklings, 0 = not done yet) */
 interface Best { fed: number; down: number; time: number }
 
@@ -13,7 +15,7 @@ function best(): Best {
 }
 function keep(b: Best) { try { localStorage.setItem(BEST, JSON.stringify(b)); } catch { /* (private windows may refuse: then it's just not kept) */ } }
 
-/** What the pill at the top says. */
+/** What the pill at the top says ("" when no game is going: then it's not there). */
 export function statusText(g: Pick<PoolLevel, "red" | "hiccup" | "fed" | "wind" | "since" | "down" | "trip" | "found" | "green" | "blue" | "round" | "finale" | "loose">, b: Best): string {
   if (g.finale) return g.finale.left ? `${g.finale.left} still swirling` : "Down you go, duck!";
   if (g.wind >= 0) return g.wind >= 1 ? "Fully wound up!" : "Winding up…";
@@ -24,8 +26,7 @@ export function statusText(g: Pick<PoolLevel, "red" | "hiccup" | "fed" | "wind" 
   if (g.red.out > 0) return `Fed ${g.fed}${b.fed ? ` · best ${b.fed}` : ""} · ${Math.ceil(g.red.out)} s`;
   if (g.loose.size === 4) return "Pull the giant plug!";
   if (g.blue.out > 0) return "Let the whirlpool have you!";
-  const bests = [b.fed ? `${b.fed} toys fed` : "", b.down ? `${b.down} bottles` : "", b.time ? `ducklings in ${b.time.toFixed(1)} s` : ""].filter(Boolean);
-  return bests.length ? `Best: ${bests.join(" · ")}` : "Swim to one of the coloured plugs";
+  return "";
 }
 
 /** What Space does just now, when that's worth saying big ("" when it only hops). */
@@ -38,7 +39,15 @@ export function promptText(g: Pick<PoolLevel, "wind" | "trip" | "perched">, key:
 }
 
 export class PoolHud {
-  private readonly note = document.createElement("div");
+  /** The goal: its picture and words. Press it for all the goals. */
+  private readonly note = document.createElement("button");
+  private readonly picture = document.createElement("img");
+  private readonly words = document.createElement("span");
+  /** On the picture when the goal is done, like on the goals page. */
+  private readonly tick = document.createElement("span");
+  /** Goals just done, waiting to be shown ticked, and seconds the first of them has been up. */
+  private ticked: Goal[] = [];
+  private tickedFor = 0;
   private readonly pill = document.createElement("div");
   private readonly shout = document.createElement("div");
   private readonly prompt = document.createElement("div");
@@ -51,10 +60,17 @@ export class PoolHud {
   private readonly key = matchMedia("(pointer: coarse)").matches ? "Tap" : "Space";
   private readonly hint = document.getElementById("hint");
 
-  constructor(private readonly level: PoolLevel) {
+  constructor(private readonly level: PoolLevel, private readonly goals: GoalBook, showGoals: () => void) {
     const paper = { position: "fixed", background: "rgba(255,248,236,0.92)", color: "#6b5546", borderRadius: "10px", userSelect: "none", pointerEvents: "none" };
     this.note.id = "todo";
-    Object.assign(this.note.style, paper, { top: "12px", left: "12px", padding: "8px 12px", font: "600 13px/1.45 system-ui, sans-serif", whiteSpace: "pre" });
+    Object.assign(this.note.style, paper, { top: "12px", left: "12px", display: "none", alignItems: "center", gap: "10px", maxWidth: "min(290px, calc(100vw - 90px))", padding: "6px 14px 6px 6px", border: "none", font: "600 14px/1.3 system-ui, sans-serif", textAlign: "left", cursor: "pointer", pointerEvents: "auto", touchAction: "manipulation" });
+    Object.assign(this.picture.style, { width: "64px", height: "40px", objectFit: "cover", borderRadius: "6px", flex: "none" });
+    this.picture.alt = "";
+    Object.assign(this.tick.style, { position: "absolute", left: "25px", top: "50%", width: "26px", height: "26px", marginTop: "-13px", borderRadius: "13px", background: "#F2C94C", color: "#5a4636", font: "800 17px/26px system-ui, sans-serif", textAlign: "center" });
+    this.note.append(this.picture, this.tick, this.words);
+    this.note.addEventListener("click", () => { this.note.blur(); showGoals(); });
+    // (pressing it is no squeak or paddling)
+    for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) this.note.addEventListener(type, (e) => e.stopPropagation());
     this.pill.id = "score";
     Object.assign(this.pill.style, paper, { top: "12px", left: "50%", transform: "translateX(-50%)", padding: "6px 16px", borderRadius: "18px", font: "700 17px/1.4 system-ui, sans-serif", whiteSpace: "nowrap" });
     this.shout.id = "cheer";
@@ -72,14 +88,27 @@ export class PoolHud {
       if (g.goes[key] > this.seen[key] && better) { this.best[key] = g.last[key]; keep(this.best); }
       this.seen[key] = g.goes[key];
     }
-    const note = "Things to do\n" + goalLines(g.goals()), pill = statusText(g, this.best);
+    this.ticked.push(...this.goals.add(g.done));
+    if (this.ticked.length && (this.tickedFor += dt) > TICKED) { this.ticked.shift(); this.tickedFor = 0; }
+    const done = this.ticked.at(0), goal = done ?? this.goals.picked, note = goal ? `${done ? "✓" : ""}${goal.label}` : "", pill = statusText(g, this.best);
     if (note !== this.noteText || pill !== this.pillText || innerWidth !== this.width) {
-      this.note.textContent = this.noteText = note;
+      this.noteText = note;
+      this.words.textContent = goal?.label ?? "";
+      this.tick.textContent = done ? "✓" : "";
+      this.tick.style.display = done ? "" : "none";
+      if (goal) {
+        const src = `${import.meta.env.BASE_URL}goals/${this.goals.level}/${goal.id}.jpg`;
+        if (this.picture.getAttribute("src") !== src) this.picture.src = src;
+      }
+      this.note.style.display = goal ? "flex" : "none";
+      this.note.style.background = done ? "#F2C94C" : "rgba(255,248,236,0.92)";
       this.pill.textContent = this.pillText = pill;
+      this.pill.style.display = pill ? "" : "none";
       this.width = innerWidth;
-      // Where the two would meet (a phone, a small window) the pill goes under the note, not over it
-      const meets = this.note.offsetLeft + this.note.offsetWidth + 10 > (innerWidth - this.pill.offsetWidth) / 2;
-      this.pill.style.top = meets ? `${this.note.offsetTop + this.note.offsetHeight + 10}px` : "12px";
+      // Where the two would meet (a phone, a small window), or the pill would reach the Levels button, it goes under them
+      const half = this.pill.offsetWidth / 2, corner = document.getElementById("levels-button")?.offsetLeft ?? innerWidth;
+      const meets = (!!goal && this.note.offsetLeft + this.note.offsetWidth + 10 > innerWidth / 2 - half) || innerWidth / 2 + half + 10 > corner;
+      this.pill.style.top = meets ? "74px" : "12px";
       this.shout.style.top = `max(17%, ${meets ? this.pill.offsetTop + this.pill.offsetHeight + 8 : 0}px)`;
     }
     this.shoutFor += dt;

@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { Duck } from "./duck";
 import { tinted } from "./gardenView";
 import { Bits } from "./gardenWater";
+import type { GoalBook } from "./goals";
 import { GamepadInput, TouchStick } from "./input";
 import { onwardSearch } from "./levels";
 import { BASIN, FLING, PoolLevel, RACK, SWIM, type ToyKind } from "./pool";
@@ -41,7 +42,12 @@ const CAMERA = {
 };
 const SINK = 0.1;
 
-export interface PoolHooks { level: PoolLevel }
+export interface PoolHooks {
+  level: PoolLevel;
+  goals: GoalBook;
+  /** Where a spot in the pool is on the screen (pixels). */
+  onScreen(x: number, y: number, z: number): { x: number; y: number };
+}
 
 /** A little sign that always faces the camera. */
 function sign(text: string) {
@@ -59,7 +65,7 @@ function sign(text: string) {
   return s;
 }
 
-export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParams, fov: number): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: PoolHooks } {
+export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParams, fov: number, goals: GoalBook, showGoals: () => void): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: PoolHooks } {
   const zoom = Number(params.get("zoom")) || 1, level = new PoolLevel();
   // The chains that came off on an earlier visit are still off
   for (const name of loadChains()) level.loose.add(name);
@@ -202,7 +208,7 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
   let left = false;
   // (Back in the browser may bring this page as it was: down the hole, all light)
   addEventListener("pageshow", (e) => { if (e.persisted && left) location.reload(); });
-  const hud = new PoolHud(level);
+  const hud = new PoolHud(level, goals, showGoals);
   const restart = () => { level.restart(); drops.clear(); pool.clear(); placeCamera(0); };
   addEventListener("keydown", (e) => { if (e.code === "KeyR") restart(); else level.keyDown(e.code, e.repeat); });
   addEventListener("keyup", (e) => level.keyUp(e.code));
@@ -213,7 +219,7 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
   const hint = document.getElementById("hint");
   if (hint) {
     Object.assign(hint.style, { background: "rgba(255,248,236,0.88)", color: "#6b5546", padding: "5px 11px", borderRadius: "8px", fontSize: "13px" });
-    hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to paddle · Tap to hop, or to let go" : "Arrow keys or WASD to paddle · Space to hop, or to let go · R to start again";
+    hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to paddle · Tap to hop, or to let go" : "Arrow keys or WASD to paddle · Space to hop, or to let go · G for goals · R to start again";
   }
 
   const up = new THREE.Vector3(), tilt = new THREE.Quaternion(), tipped = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
@@ -378,5 +384,6 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
     if (g.leaving && !left) { left = true; saveChains([]); location.search = onwardSearch(location.search, "bath", "pool"); }
   };
   placeCamera(0);
-  return { camera: cam, update, hooks: { level } };
+  const onScreen = (x: number, y: number, z: number) => { cam.updateMatrixWorld(); const p = b(x, y, z).project(cam); return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight }; };
+  return { camera: cam, update, hooks: { level, goals, onScreen } };
 }

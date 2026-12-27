@@ -42,7 +42,10 @@ import { WHIRL, Whirlpool } from "./whirlpool";
 import { WhirlView } from "./whirlView";
 import { HomecomingView } from "./homecomingView";
 import { LEVELS, levelFrom, levelSearch } from "./levels";
+import { GoalBook } from "./goals";
 import { LevelMenu } from "./levelMenu";
+import { PlayClock } from "./playClock";
+import { POOL_GOALS } from "./poolGoals";
 
 const params = new URLSearchParams(location.search);
 const view = params.get("view") ?? levelFrom(params);
@@ -92,10 +95,20 @@ const npcs: Npc[] = [];
 /** &anim=twos holds each drawing for two frames at 24 fps (12 a second), like stop-motion. */
 const animStep = params.get("anim") === "twos" ? 1 / 12 : 0;
 /** The level menu, on the playable levels only (not the model sheets and line-ups). The game stands still while it's open. */
-const menu = LEVELS.some((level) => level.id === view) ? new LevelMenu(view) : undefined;
+const playable = LEVELS.some((level) => level.id === view);
+/** The level's goals: only the swimming pool has them so far. */
+const goals = view === "pool" ? new GoalBook(view, POOL_GOALS) : undefined;
+const menu = playable ? new LevelMenu(view, goals) : undefined;
+/** How long the level is played, kept on this device. */
+const clock = playable ? new PlayClock(view) : undefined;
+if (clock) {
+  for (const type of ["keydown", "pointerdown", "pointermove"]) addEventListener(type, () => clock.touched(), true);
+  addEventListener("pagehide", () => clock.save());
+}
 function tick(dt: number) {
-  menu?.poll();
+  if (menu?.poll()) clock?.touched();
   if (menu?.open) return;
+  clock?.step(dt);
   update(dt);
   for (const npc of npcs) npc.update(dt);
 }
@@ -138,7 +151,7 @@ if (view === "poses") {
   update = w.update;
   camera = w.camera;
 } else if (view === "pool") {
-  const p = setupPool(scene, b, params, blenderFov(38));
+  const p = setupPool(scene, b, params, blenderFov(38), goals!, () => menu?.showGoals());
   pool = p.hooks;
   update = p.update;
   camera = p.camera;
@@ -672,8 +685,10 @@ if (params.has("test")) {
         };
       },
     },
-    /** The swimming pool (?level=pool): put the duck somewhere, have toys already down the red plughole and the burp on its way, the ducklings already at the green plug, or all four chains off the giant one. */
+    /** The swimming pool (?level=pool): put the duck somewhere, have toys already down the red plughole and the burp on its way, the ducklings already at the green plug, or all four chains off the giant one. `level` is the game itself, for the goals' pictures (scripts/goal-pictures.mjs). */
     pool: {
+      get level() { return pool?.level; },
+      onScreen(x: number, y: number, z: number) { return pool?.onScreen(x, y, z); },
       place(x: number, y: number, headingDeg?: number) { pool?.level.place(x, y, headingDeg); update(0); return game.step(0); },
       feed(n: number) { pool?.level.stuff(n); return game.step(0); },
       unchain() { pool?.level.unchain(); return game.step(0); },
