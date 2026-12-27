@@ -19,6 +19,8 @@ You're a rubber duck floating in a bathtub. There is no failure and no timer yet
 
 The level menu opens with the Levels button in the top right corner, M, Esc or Start on a gamepad. Pick a level with a click or tap, the arrows and Enter, its number, or the d-pad and A. In the swimming pool it has a second page with the level's goals (G, or LB and RB on a gamepad). The browser remembers which goals are done, and how long each level has been played; nothing is sent anywhere.
 
+The round button under Levels turns the sound off and on, and the browser remembers which.
+
 Squeaking is also a hop in the kitchen (once out of the sink), the garden, the water slide and the swimming pool. R starts any level but the bath again.
 
 Directions are screen directions: up paddles away from the camera, whatever way the duck is facing. Held keys are released when the window loses focus, so the duck never paddles on by itself.
@@ -39,6 +41,7 @@ Every level can be chosen at any time, from any other; nothing has to be unlocke
 - **The plug.** A firm bump on the far end by the plug chain pulls the plug for 20 s. The water swirls anticlockwise round the plug hole: a frozen duck circles, is drawn in and turned round, and paddling straight out slingshots it away faster than it can paddle. Sitting in the swirl's calm eye for 2 s takes the duck down the plughole into level 2.
 - **Soap foam.** Cloud puffs mixed with clusters of soap bubbles drift on a slow current, clump together, merge into bigger puffs and slowly fizz apart again. The duck shoves foam out of its way, a hard bump breaks a big puff in two, and bubbles pop when the duck touches them and froth back up later.
 - **Water.** The bath water is a live ripple simulation. Paddling forwards heaps water at the beak and dips it behind the tail, and because waves travel a little slower than the duck at full speed (about 15 cm/s against 20 cm/s), a V-shaped wake opens behind it. Foam peels off both flanks into a trail that spreads and fades. Bumps, squeaks and bobbing send out rings that bounce off the tub sides, tall crests turn white, and foam hugs the duck and the sides. The water settles once the duck stops. It runs at the same speed at any frame rate, and on GPUs that can't run the simulation it stays flat, with its foam.
+- **Sound.** The squeak, splashes, bumps, bubbles, glugs, burps and little tunes for things collected and goals done are made in code (`src/sound.ts`), so there are no sound files. Running water is always underneath, louder and brighter the faster it runs (`src/heard.ts`). There is no music. Browsers keep a page silent until the first tap or key press, and the game goes quiet while the level menu is open or the page is hidden.
 - **Camera.** One fixed three-quarter angle that the player never rotates. It ignores tiny nudges, looks a little ahead of the duck while it moves, and glides to a stop.
 
 ## Level 2: the pipes

@@ -1,7 +1,7 @@
 /**
- * What the game remembers between visits, all in one place in the browser: which goals are done and how long each level
- * has been played. Nothing leaves the device. (The slide's and the pool's best scores, and the pool's chains, still have
- * places of their own.)
+ * What the game remembers between visits, all in one place in the browser: which goals are done, how long each level
+ * has been played, and whether the sound is off. Nothing leaves the device. (The slide's and the pool's best scores, and
+ * the pool's chains, still have places of their own.)
  */
 const KEY = "duck-save";
 
@@ -14,6 +14,8 @@ export interface Save {
   played: Record<string, Record<string, number>>;
   /** Goals whose rubber ducks have been seen in the bath: any others drop in on the next visit. */
   bath: string[];
+  /** The sound is turned off. */
+  muted?: boolean;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -32,6 +34,7 @@ export function saveFrom(kept: string | null): Save {
     picked: only(s.picked, (x) => (typeof x === "string" ? x : undefined)),
     played: only(s.played, (x) => only(x, seconds)),
     bath: Array.isArray(s.bath) ? s.bath.filter((x) => typeof x === "string") : [],
+    ...(s.muted === true ? { muted: true } : {}),
   };
 }
 

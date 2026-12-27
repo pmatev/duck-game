@@ -12,7 +12,7 @@ export default function gallery() {
     const metaPath = join(VIDEO_DIR, f.replace(/\.mp4$/, ".json"));
     const meta = existsSync(metaPath) ? JSON.parse(readFileSync(metaPath, "utf8")) : { title: f, status: "?" };
     const ok = meta.status === "passed";
-    return `<figure><video src="videos/${esc(f)}" controls loop muted preload="metadata"></video>
+    return `<figure><video src="videos/${esc(f)}" controls loop preload="metadata"></video>
 <figcaption><b class="${ok ? "ok" : "bad"}">${ok ? "passed" : esc(String(meta.status))}</b> ${esc(meta.title)}</figcaption></figure>`;
   });
   writeFileSync(join(VIDEO_DIR, "..", "index.html"), `<!doctype html><meta charset="utf-8"><title>Duck play test videos</title>

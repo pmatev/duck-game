@@ -34,6 +34,8 @@ export interface NpcState { name: string; clip?: string; clips: string[]; walkSp
 export class Game {
   private frames = 0;
   private shotDir?: string;
+  /** What each filmed frame sounded like, for the clip's soundtrack. */
+  private readonly tape: unknown[] = [];
 
   constructor(readonly page: Page, private readonly info: TestInfo, readonly recording: boolean) {
     if (recording) this.shotDir = mkdtempSync(join(tmpdir(), "duck-clip-"));
@@ -120,6 +122,7 @@ export class Game {
       for (const url of res.shots as string[]) {
         writeFileSync(join(this.shotDir!, `${String(this.frames++).padStart(5, "0")}.jpg`), Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
       }
+      this.tape.push(...res.tape);
       s = res.state;
       frames -= n;
     }
@@ -152,7 +155,10 @@ export class Game {
       mkdirSync(VIDEO_DIR, { recursive: true });
       const name = this.info.titlePath.slice(1).join(" - ").replace(/[^\w -]+/g, "").replace(/\s+/g, "-").toLowerCase();
       const out = join(VIDEO_DIR, `${name}.mp4`);
-      execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", String(FPS), "-i", join(this.shotDir, "%05d.jpg"),
+      await this.page.waitForFunction(() => !!(window as any).__game, null, { timeout: 60_000 }); // (the clip may end as the next level loads)
+      const wav = join(this.shotDir, "sound.wav"), sound = await this.page.evaluate((tape) => (window as any).__game.soundtrack(tape), this.tape) as string;
+      writeFileSync(wav, Buffer.from(sound.slice(sound.indexOf(",") + 1), "base64"));
+      execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", String(FPS), "-i", join(this.shotDir, "%05d.jpg"), "-i", wav, "-c:a", "aac", "-b:a", "128k", "-shortest",
         "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "24", "-movflags", "+faststart", out]);
       writeFileSync(out.replace(/\.mp4$/, ".json"), JSON.stringify({
         title: this.info.titlePath.slice(1).join(" › "), status: this.info.status, seconds: this.frames / FPS,

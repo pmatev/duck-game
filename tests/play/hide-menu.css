@@ -1,2 +1,2 @@
-/* The approved pictures are of the game's art, so the level menu's button stays out of them. */
-#levels-button { visibility: hidden !important; }
+/* The approved pictures are of the game's art, so the level menu's and the sound's buttons stay out of them. */
+#levels-button, #sound-button { visibility: hidden !important; }
