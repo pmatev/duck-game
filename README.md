@@ -67,13 +67,14 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/pipesWater.ts` | The pipes' flowing water, as drawn |
 | `src/pipesFlow.ts` | The pipes water's flow maths and tuning: how it runs, banks round bends, surges and foams |
 | `src/pipesCamera.ts` | The pipe ride's camera: the drop down the plughole, then the chase behind the duck |
-| `src/pipesHud.ts` | The pipe ride's on-screen notes: the to-do list and the long pipe's button count |
+| `src/pipesHud.ts` | The pipe ride's on-screen notes: the goal and the long pipe's button count |
 | `src/pipesButtons.ts` | The long pipe's lost buttons as drawn: their look, where each sits on the water and their slow wobble |
 | `src/pipesArt.ts` | Loads the modelled pipes art |
 | `src/slide.ts`, `src/slideCourse.ts` | The water slide (rough version): rules for the ride, and its course |
 | `src/slideDucklings.ts` | The ducklings coming down the slide behind the duck |
 | `src/slideWhirl.ts` | The whirlpool at the end of the slide that takes everyone down to the swimming pool |
 | `src/shout.ts` | The big words that pop up ("QUACK!", "Loop the loop!") |
+| `src/goalNote.ts` | The note in the corner of every level but the bath: one goal at a time, as a picture |
 | `src/heard.ts`, `src/sound.ts`, `src/soundButton.ts` | Sound: which sounds start and how loud the water is, making them, and the button that turns them off |
 | `src/pool.ts` | The swimming pool (rough version): rules for the plugs, whirlpools, toys and bottles |
 | `src/poolDucklings.ts`, `src/poolTrips.ts` | The pool's green plug (the ten ducklings) and blue plug (the three places it leads to) |

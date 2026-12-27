@@ -1,6 +1,6 @@
 /**
  * Drawing the kitchen, rough version (?level=kitchen): plain shapes for the sink, the counter and what's on them,
- * the duck, the camera, the to-do note and the controls. The rules live in src/kitchen.ts, the water is drawn in
+ * the duck, the camera, the goal note and the controls. The rules live in src/kitchen.ts, the water is drawn in
  * src/kitchenWater.ts and src/kitchenLake.ts, and the floor and the back door in src/kitchenFloorView.ts;
  * its furniture in src/kitchenFurnitureView.ts, and the scales, bubbles, shelf and tray in src/kitchenToysView.ts.
  */
@@ -19,7 +19,7 @@ import { LakeWater } from "./kitchenLake";
 import { buildToys, makeTray } from "./kitchenToysView";
 import { SHELF } from "./kitchenToys";
 import { KitchenWater } from "./kitchenWater";
-import { goalLines } from "./pipesHud";
+import { GoalNote } from "./goalNote";
 import { celMaterial, flatMaterial, makeSun, sunDirection, type PaletteKey } from "./style";
 import { Whiteout } from "./whiteout";
 
@@ -80,7 +80,7 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   const fl = new Float();
 
   const restart = () => { level.restart(); water.clear(); lake.clear(); fl.reset(); follow.snap(s.pos); focusZ = level.level; down = 0; ringFor = Infinity; };
-  const hud = new KitchenHud(level);
+  const hud = new GoalNote("kitchen", () => level.goals());
   addEventListener("keydown", (e) => { if (e.code === "KeyR") restart(); else level.keyDown(e.code); });
   addEventListener("keyup", (e) => s.keyUp(e.code));
   const touch = new TouchStick(document.body, () => level.squeak());
@@ -201,7 +201,7 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
     ring.scale.setScalar(0.6 + 3 * ringFor);
     (ring.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.8 * (1 - ringFor / 0.7));
 
-    hud.update();
+    hud.update(dt);
     placeCamera(dt);
     floor.update(dt, cam.position);
   };
@@ -351,24 +351,4 @@ function buildTap(scene: THREE.Scene, b: ToThree) {
       stream.position.copy(b(x, y, mouth - fall / 2));
     },
   };
-}
-
-/** The to-do note. */
-class KitchenHud {
-  private readonly note = document.createElement("div");
-  private text = "";
-
-  constructor(private readonly level: KitchenLevel) {
-    this.note.id = "todo";
-    Object.assign(this.note.style, {
-      position: "fixed", background: "rgba(255,248,236,0.92)", color: "#6b5546", borderRadius: "10px", userSelect: "none", top: "12px", left: "12px", padding: "8px 12px",
-      font: "600 13px/1.45 system-ui, sans-serif", whiteSpace: "pre-wrap", maxWidth: "calc(100vw - 102px)", pointerEvents: "none",
-    });
-    document.body.append(this.note);
-  }
-
-  update() {
-    const text = "Things to do\n" + goalLines(this.level.goals());
-    if (text !== this.text) this.note.textContent = this.text = text;
-  }
 }

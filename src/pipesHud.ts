@@ -1,12 +1,8 @@
 /**
- * The pipe ride's on-screen notes (?level=pipes): the to-do list in the corner and the long pipe's button count. Plain DOM over the canvas; it only reads the level.
+ * The pipe ride's on-screen notes (?level=pipes): the goal in the corner and the long pipe's button count. Plain DOM over the canvas; it only reads the level.
  */
+import { GoalNote } from "./goalNote";
 import type { PipesLevel } from "./pipes";
-
-/** The to-do list's lines: a ticked or empty box per goal, with its count if it has one. */
-export function goalLines(goals: readonly { label: string; done: boolean; count?: string }[]): string {
-  return goals.map((g) => `${g.done ? "☑" : "☐"} ${g.label}${g.count ? ` (${g.count})` : ""}`).join("\n");
-}
 
 /** The long pipe's button count, and the cheer once they're all caught. */
 export function buttonCountText(caught: number, need: number): string {
@@ -14,23 +10,16 @@ export function buttonCountText(caught: number, need: number): string {
 }
 
 export class PipesHud {
-  private readonly note = document.createElement("div");
+  private readonly note: GoalNote;
   private readonly counter = document.createElement("div");
-  private noteText = "";
   private counterText = "";
+  private width = 0;
   private homeFor = Infinity;
   private popFor = Infinity;
 
   /** `homeShow`: seconds the cheer stays up once every button is caught. */
   constructor(private readonly level: PipesLevel, private readonly homeShow: number) {
-    // The to-do list: a little note in the corner, ticked as goals are done
-    const note = this.note;
-    note.id = "todo";
-    Object.assign(note.style, {
-      position: "fixed", top: "12px", left: "12px", padding: "8px 12px", borderRadius: "8px", background: "rgba(255,248,236,0.88)",
-      font: "600 13px/1.45 system-ui, sans-serif", color: "#6b5546", pointerEvents: "none", userSelect: "none", whiteSpace: "pre-wrap", maxWidth: "calc(100vw - 102px)",
-    });
-    document.body.appendChild(note);
+    this.note = new GoalNote("pipes", () => level.goals());
 
     // The button count, top middle, while the long pipe is on
     const counter = this.counter;
@@ -44,8 +33,9 @@ export class PipesHud {
   }
 
   update(dt: number) {
+    const moved = this.note.update(dt);
     this.showCounter(dt);
-    this.writeNote();
+    if (moved || innerWidth !== this.width) this.place();
   }
 
   private showCounter(dt: number) {
@@ -61,8 +51,9 @@ export class PipesHud {
     counter.style.transform = `translateX(-50%) scale(${this.popFor < 0.25 ? 1.25 : 1})`;
   }
 
-  private writeNote() {
-    const text = "Things to do\n" + goalLines(this.level.goals());
-    if (text !== this.noteText) this.note.textContent = this.noteText = text;
+  /** Where the two would meet (a phone, a small window) the count goes under the note, not over it. */
+  private place() {
+    this.width = innerWidth;
+    this.counter.style.top = this.note.card.right + 10 > innerWidth / 2 - 100 ? `${this.note.card.bottom + 10}px` : "12px";
   }
 }

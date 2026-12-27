@@ -1,5 +1,5 @@
-/** The water slide's on-screen notes: the to-do list, the count, cheers and the card at the end, which goes again when the whirlpool carries everyone on. It only reads the level. */
-import { goalLines } from "./pipesHud";
+/** The water slide's on-screen notes: the goal, the count, cheers and the card at the end, which goes again when the whirlpool carries everyone on. It only reads the level. */
+import { GoalNote } from "./goalNote";
 import { Shout } from "./shout";
 import type { SlideLevel } from "./slide";
 
@@ -10,13 +10,12 @@ function best(): number { try { return Number(localStorage.getItem(BEST)) || 0; 
 function keep(score: number) { try { localStorage.setItem(BEST, String(score)); } catch { /* (private windows may refuse: then it's just not kept) */ } }
 
 export class SlideHud {
-  private readonly note = document.createElement("div");
+  private readonly note: GoalNote;
   private readonly counter = document.createElement("div");
   private readonly shout = new Shout();
   private readonly card = document.createElement("div");
   private readonly lines = document.createElement("div");
   private readonly title = document.createElement("div");
-  private noteText = "";
   private countText = "";
   private shown = false;
   private width = 0;
@@ -24,8 +23,7 @@ export class SlideHud {
 
   constructor(private readonly level: SlideLevel, again: () => void) {
     const paper = { position: "fixed", background: "rgba(255,248,236,0.92)", color: "#6b5546", borderRadius: "10px", userSelect: "none" };
-    this.note.id = "todo";
-    Object.assign(this.note.style, paper, { top: "12px", left: "12px", padding: "8px 12px", font: "600 13px/1.45 system-ui, sans-serif", whiteSpace: "pre-wrap", maxWidth: "calc(100vw - 102px)", pointerEvents: "none" });
+    this.note = new GoalNote("slide", () => level.goals());
     this.counter.id = "score";
     Object.assign(this.counter.style, paper, { top: "116px", right: "12px", padding: "6px 16px", borderRadius: "18px", font: "700 17px/1.4 system-ui, sans-serif", pointerEvents: "none" });
     this.card.id = "finale";
@@ -42,17 +40,16 @@ export class SlideHud {
     };
     this.card.append(this.title, this.lines,
       button("play-again", "Slide again!", { marginTop: "8px", padding: "7px 22px", borderRadius: "20px", background: "#F2C94C", color: "#5a4636", font: "700 16px system-ui, sans-serif" }, again));
-    document.body.append(this.note, this.counter, this.card);
+    document.body.append(this.counter, this.card);
   }
 
   update(dt: number) {
-    const g = this.level, note = "Things to do\n" + goalLines(g.goals()), count = `${g.score} points`;
-    if (note !== this.noteText) { this.note.textContent = this.noteText = note; this.width = 0; } // (it may have grown or shrunk a line)
+    const g = this.level, moved = this.note.update(dt), count = `${g.score} points`;
     if (count !== this.countText) this.counter.textContent = this.countText = count;
-    if (innerWidth !== this.width) {
+    if (moved || innerWidth !== this.width) {
       this.width = innerWidth;
       // On a phone held upright the points go under the note, not over it
-      this.counter.style.top = innerWidth < 520 ? `${this.note.offsetTop + this.note.offsetHeight + 10}px` : "116px";
+      this.counter.style.top = innerWidth < 520 ? `${Math.max(116, this.note.card.bottom + 10)}px` : "116px";
     }
     this.shout.update(dt, g.cheer);
     if (g.carded && !this.shown) {

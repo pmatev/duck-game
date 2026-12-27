@@ -324,7 +324,10 @@ export class SlideLevel {
       ["rings", "Fly through every rubber ring", `${this.threaded.size}/${this.things.rings.length}`],
       ["flips", "Turn 5 flips in one ride", `${Math.min(5, this.flips)}/5`], ["skips", "Skip 7 times across the pool"],
     ];
-    return list.map(([name, label, count]) => ({ name, label, done: this.done.has(name), ...(count && !this.done.has(name) ? { count } : {}) }));
+    // Once too many have gone by there's no catching up on this ride, so they aren't asked for
+    const { bubbles, rings } = this.things, missed = (all: readonly { s: number }[], got: ReadonlySet<number>) => all.filter((o, i) => o.s < this.s - 1 && !got.has(i)).length;
+    const away: Record<string, boolean> = { bubbles: missed(bubbles, this.popped) > 0.25 * bubbles.length, rings: missed(rings, this.threaded) > 0, flips: this.kind === "pool" };
+    return list.map(([name, label, count]) => ({ name, label, away: !!away[name], done: this.done.has(name), ...(count && !this.done.has(name) ? { count } : {}) }));
   }
 
   /** Put the duck somewhere on the slide, at the water's speed (for tests). */

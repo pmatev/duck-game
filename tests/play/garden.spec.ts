@@ -42,7 +42,7 @@ test("garden: the duck shoots out of the door into the stream, which carries it 
   await game.seconds(3);
   expect((await state(game)).s).toBeGreaterThan(s.s + 6);
   expect(await text(game, "#ducklings")).toBe("Ducklings 0 / 10");
-  expect(await text(game, "#todo")).toContain("☐ Hop over a log");
+  expect(await text(game, "#todo")).toContain("Hop over a log");
 });
 
 test("garden: touching a duckling adds it to the line, and Space hops the log", async ({ game }) => {

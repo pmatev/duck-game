@@ -44,28 +44,27 @@ test.use({ query: "level=pipes&buttons=0" });
 
 test.describe("pipes: the ride", () => {
   test("through the U-bend, down the chute, up the spiral and out into the kitchen sink", async ({ game }) => {
-    const seen = new Set<string>();
-    let waited = false, surfed = false, note = "", found: string[] = [], lowest = Infinity, highest = -Infinity;
+    const seen = new Set<string>(), notes = new Set<string>();
+    let waited = false, surfed = false, found: string[] = [], lowest = Infinity, highest = -Infinity;
     await rideToKitchen(game, async (s) => {
       seen.add(s.pipe);
       waited ||= s.waiting;
       surfed ||= s.surfing;
       found = s.found;
+      notes.add((await game.page.locator("#todo").textContent()) ?? "");
       if (s.pipe === "spiral") {
         lowest = Math.min(lowest, s.z);
         highest = Math.max(highest, s.z);
-        if (!note) note = (await game.page.locator("#todo").textContent()) ?? "";
       }
     });
     expect(waited, "waited at the U-bend for a glug").toBe(true);
     expect(surfed, "caught a surge").toBe(true);
     expect([...seen]).toEqual(expect.arrayContaining(["bath", "wind1.0", "chute", "spiral"]));
     expect(highest - lowest, "climbed the spiral").toBeGreaterThan(15);
-    // The to-do note ticks what the ride did, and the razor cap in the U-bend was picked up
-    expect(note).toContain("☑ Get past the U-bend");
-    expect(note).toContain("☐ Ride the spiral up to the kitchen");
+    // The note asked for one thing at a time, ticked what was done, and showed the razor cap picked up in the U-bend
+    expect([...notes].slice(0, 1)).toEqual(["Get past the U-bend"]);
+    expect([...notes]).toEqual(expect.arrayContaining(["✓Get past the U-bend", "Ride the spiral up to the kitchen", "Find the lost things (1/3)"]));
     expect(found).toContain("razor");
-    expect(note).toContain("Find the lost things (1/3)");
     // The kitchen starts with the pipe bursting the duck up into the sink
     expect((await state(game)).mode).toBe("burst");
   });

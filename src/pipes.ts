@@ -13,6 +13,7 @@
  * Plain code on a fixed step (no drawing), so play tests and unit tests can inspect it.
  * Positions are Blender axes (x, y ground, z up), in units of 10 cm.
  */
+import type { NoteGoal } from "./goalNote";
 import * as THREE from "three";
 import { PIPES, PIPE_SPECS, PLUGHOLE, Pipe } from "./pipesMap";
 import { LongPipe, WIND, touchesButton, type Drift, type Lean } from "./pipesWind";
@@ -364,14 +365,14 @@ export class PipesLevel {
   }
 
   /** The to-do list: each goal and whether it's done (lost things: how many of them found). */
-  goals(): { name: string; label: string; done: boolean; count?: string }[] {
+  goals(): NoteGoal[] {
     const { caught, need } = this.wind;
     const done: Record<string, boolean> = {
       uBend: this.passedUBend, buttons: this.buttonsDone, spiral: this.rodeSpiral, lost: this.found.size === LOST.length,
     };
     return GOALS.filter((g) => g.name !== "buttons" || need > 0).map((g) => ({
       ...g, label: g.name === "buttons" ? `Catch ${need} lost buttons on the long pipe` : g.label, done: done[g.name],
-      ...(g.name === "lost" ? { count: `${this.found.size}/${LOST.length}` } : g.name === "buttons" && !this.buttonsDone ? { count: `${caught}/${need}` } : {}),
+      ...(g.name === "lost" ? { count: `${this.found.size}/${LOST.length}`, steps: true } : g.name === "buttons" && !this.buttonsDone ? { count: `${caught}/${need}` } : {}),
     }));
   }
 
