@@ -36,8 +36,9 @@ export class GoalTurns {
     return this.news.at(0) ?? this.asked(goals);
   }
 
-  /** On to another goal, for one that's too hard or no fun. */
+  /** On to another goal, for one that's too hard or no fun. (While a tick is up it only puts that away: the goal behind it hasn't been seen yet.) */
   next(goals: readonly NoteGoal[]) {
+    if (this.news.length) { this.news = []; this.newsFor = 0; return; }
     const left = open(goals), now = this.asked(goals);
     if (now) this.wanted = left[(left.indexOf(now) + 1) % left.length].name;
   }

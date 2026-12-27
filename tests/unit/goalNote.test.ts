@@ -41,6 +41,12 @@ describe("the goal note", () => {
     t.next(all);
     expect(said(t.step(0.1, all))).toBe("a");
   });
+  it("pressed while a tick is up, shows the goal behind it rather than skipping it unseen", () => {
+    const t = new GoalTurns(), all = [goal("a", { done: true }), goal("b"), goal("c")];
+    expect(said(t.step(0.1, all))).toBe("✓a");
+    t.next(all);
+    expect(said(t.step(0.1, all))).toBe("b");
+  });
   it("shows a step towards a goal that counts them, but only where that's wanted", () => {
     const t = new GoalTurns(), a = goal("a"), lost = goal("lost", { count: "0/3", steps: true }), bubbles = goal("bubbles", { count: "0/9" });
     t.step(0.1, [a, lost, bubbles]);
