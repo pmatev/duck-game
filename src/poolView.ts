@@ -16,6 +16,7 @@ import { loadChains, saveChains } from "./poolSave";
 import { PLACES } from "./poolTrips";
 import { striped } from "./slideView";
 import { celMaterial, flatMaterial, makeSun, sunDirection } from "./style";
+import { angleTo, sceneRandom } from "./sums";
 import { Whiteout } from "./whiteout";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
@@ -155,8 +156,7 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
   scene.add(lilo);
 
   const drops = new Bits(scene, b, new THREE.IcosahedronGeometry(1, 1), flatMaterial("bubble"), 420, SWIM.gravity, (k) => 1 - 0.7 * k);
-  let seed = 3;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const rnd = sceneRandom(3);
   const burst = (x: number, y: number, z: number, count: number, wide: number, high: number, drop = 0.16) => {
     for (let i = 0; i < count; i++) {
       const a = rnd() * 6.283, v = wide * (0.3 + 0.7 * rnd());
@@ -265,7 +265,7 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
       head_pitch: -8 * sq + 3 * Math.sin(t * 1.3), tail_lift: 12 * sq + 10 * g.paddling * Math.sin(t * 14),
       lean: Math.min(9, 0.7 * g.speed) * (flying ? 0.3 : 1), wing_flap: flying ? 45 + 25 * Math.sin(t * 28) : riding ? 25 * g.wind * (1 + Math.sin(t * 24)) : fast ? 35 : 22 * sq,
     });
-    const turned = Math.atan2(Math.sin(g.heading - lastHeading), Math.cos(g.heading - lastHeading));
+    const turned = angleTo(g.heading, lastHeading);
     lastHeading = g.heading;
     if (dt > 0) lean += (THREE.MathUtils.clamp(-(turned / dt) * g.speed * 0.022, -0.35, 0.35) - lean) * (1 - Math.exp(-8 * dt));
     duck.object.quaternion.premultiply(tilt.setFromAxisAngle(tipped.copy(b(Math.cos(g.heading), Math.sin(g.heading), 0)), lean));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { angleTo, sceneRandom } from "../../src/sums";
+import { angleTo, sceneRandom, seededRandom } from "../../src/sums";
 
 describe("angleTo", () => {
   it("turns by the shortest way round, whichever side of the back the headings are", () => {
@@ -22,5 +22,16 @@ describe("sceneRandom", () => {
     expect(first.every((x) => x > 0 && x < 1)).toBe(true);
     // The first number is fixed too, so the levels' plants and drops stay where they are
     expect(first[0]).toBe((11 * 16807) / 2147483647);
+  });
+});
+
+describe("seededRandom", () => {
+  it("gives the same numbers in [0, 1) for the same seed", () => {
+    const a = seededRandom(1), b = seededRandom(1), c = seededRandom(3);
+    const as = Array.from({ length: 100 }, a), bs = Array.from({ length: 100 }, b);
+    expect(as).toEqual(bs);
+    expect(as.every((v) => v >= 0 && v < 1)).toBe(true);
+    expect(c()).not.toBe(bs[0]);
+    expect(as[0]).toBeCloseTo((16807 - 1) / 2147483646, 12);
   });
 });

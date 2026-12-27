@@ -1,12 +1,13 @@
 /** Drawing the arrival back in the bath (see src/homecoming.ts): the ducklings, the spray and the welcome. */
 import * as THREE from "three";
-import { seededRandom, type FlowAt } from "./floaters";
+import type { FlowAt } from "./floaters";
 import { tinted } from "./gardenView";
 import { Bits } from "./gardenWater";
 import { HOME, Homecoming } from "./homecoming";
 import { Shout } from "./shout";
 import type { Bounds } from "./sim";
 import { flatMaterial } from "./style";
+import { seededRandom } from "./sums";
 import { Whiteout } from "./whiteout";
 
 export class HomecomingView {

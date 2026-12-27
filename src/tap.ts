@@ -4,8 +4,9 @@
  * towards the far end, and little bubbles drift along it so a child can see where it flows.
  * Plain logic in Blender's ground plane, so tests can inspect it; src/tapView.ts draws it.
  */
-import { drift, easeLevel, onlyFlow, seededRandom, type FlowAt } from "./floaters";
+import { drift, easeLevel, onlyFlow, type FlowAt } from "./floaters";
 import type { Bounds } from "./sim";
+import { seededRandom } from "./sums";
 
 export const TAP = {
   /** Where the stream lands: this far in from the tap end (-x), on the tub's centre line (units). */

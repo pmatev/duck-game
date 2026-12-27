@@ -2,8 +2,9 @@
  * Back in the bath after the swimming pool (?from=pool): the plughole throws up the duck, then the ten ducklings one
  * after another, and they stay to bob about. Plain code; src/homecomingView.ts draws it.
  */
-import { seededRandom, type FlowAt } from "./floaters";
+import type { FlowAt } from "./floaters";
 import type { Bounds } from "./sim";
+import { angleTo, seededRandom } from "./sums";
 
 export const HOME = {
   /** Seconds of rumbling first, between the duck and the first duckling, and between ducklings. */
@@ -67,7 +68,7 @@ export class Homecoming {
   private bob(k: Flyer, dt: number, duck: { x: number; y: number }, flowAt: FlowAt) {
     const flow = flowAt(k.x, k.y), i = this.ducklings.indexOf(k), way = Math.sin(0.23 * this.t + 2.4 * i) * 3 + i, ease = 1 - Math.exp(-HOME.ease * dt);
     k.vx += (flow.flowX + HOME.paddle * Math.cos(way) - k.vx) * ease; k.vy += (flow.flowY + HOME.paddle * Math.sin(way) - k.vy) * ease;
-    k.turn += Math.atan2(Math.sin(way - k.turn), Math.cos(way - k.turn)) * (1 - Math.exp(-1.5 * dt));
+    k.turn += angleTo(way, k.turn) * (1 - Math.exp(-1.5 * dt));
     const apart = (o: { x: number; y: number }, size: number) => {
       const dx = k.x - o.x, dy = k.y - o.y, r = Math.hypot(dx, dy) || 0.01, over = size - r;
       if (over <= 0) return;
