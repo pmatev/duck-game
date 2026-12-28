@@ -3,13 +3,13 @@
  * The rules live in src/garden.ts, the land and plants in src/gardenScene.ts and the water in src/gardenWater.ts.
  */
 import * as THREE from "three";
+import { addControls } from "./controls";
 import { Duck } from "./duck";
 import { Float } from "./float";
 import { GardenLevel } from "./garden";
 import { GardenHud } from "./gardenHud";
 import { buildGarden } from "./gardenScene";
 import { GardenWater, waterZ } from "./gardenWater";
-import { GamepadInput, TouchStick } from "./input";
 import { onwardSearch } from "./levels";
 import { HULL_CALM } from "./ripples";
 import { celMaterial, makeSun, PALETTE, sunDirection, type PaletteKey } from "./style";
@@ -129,12 +129,7 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
 
   const restart = () => { level.restart(); water.clear(); garden.clear(); light.show = 0; fl.reset(); snap(); };
   const hud = new GardenHud(level);
-  addEventListener("keydown", (e) => { if (e.code === "KeyR") { if (!leaving) restart(); } else level.keyDown(e.code); });
-  addEventListener("keyup", (e) => s.keyUp(e.code));
-  const touch = new TouchStick(document.body, () => level.squeak());
-  const pad = new GamepadInput(() => level.squeak());
-  addEventListener("blur", () => { s.releaseAll(); touch.release(); });
-  addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") level.squeak(); });
+  const controls = addControls({ steers: s, keyDown: (code) => level.keyDown(code), press: () => level.squeak(), restart: () => { if (!leaving) restart(); } });
   const hint = document.getElementById("hint");
   if (hint) {
     Object.assign(hint.style, { background: "rgba(255,248,236,0.88)", color: "#6b5546", padding: "5px 11px", borderRadius: "8px", fontSize: "13px" });
@@ -144,9 +139,7 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
   const rollQ = new THREE.Quaternion();
   let lean = 0, riding = 0, mumSqueak = 0;
   const update = (dt: number) => {
-    pad.poll();
-    const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
-    s.setStick(stick.x, stick.y);
+    controls.poll();
     level.step(dt);
     if (level.surge.light) light.show = level.surge.light;
     else if (light.show) light.show -= Math.min(dt, 0.05) / 0.6;
