@@ -135,6 +135,8 @@ Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squa
 | `?level=pool` | The swimming pool's rough version |
 | `&seed=N` | With `?level=pipes`: the long pipe's twists and turns (fixed in test mode, new each visit otherwise) |
 | `&buttons=N` | With `?level=pipes`: how many lost buttons to catch before the pipe heads home (`0` goes straight home) |
+| `?ducks=all` | The bath with all twenty rubber ducks, won or not |
+| `?level=bath&from=pool` | The bath as you come back to it from the swimming pool: the duck and the ten ducklings pop out of the plughole |
 | `?foam=` | The soap foam's look: `mix` (default), `suds`, `puffs`, `bubbles`, `balls` (the old white balls) or `none` |
 | `?cast` | The family (Dad, Pip, Grandma, Biscuit and Duchess) round the bath. They watch the duck and look up with a start when it squeaks. `?cast&zoom=3` shows them all |
 | `?view=cast` | The NPC line-up beside the duck, smallest to tallest. Add `&clip=walk` or `&clip=notice` to play a clip, or `&focus=<name>&solo` to inspect one character. Drag to turn, scroll to zoom |

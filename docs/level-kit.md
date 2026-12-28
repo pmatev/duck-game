@@ -10,8 +10,8 @@ Goal: a new level starts from shared parts instead of a copy of the last level. 
 | --- | --- |
 | The to-do note, the count at the top, the hint strip, keeping the two apart on a phone | `kitchenView.ts`, `gardenHud.ts`, `slideHud.ts`, `poolHud.ts`, `pipesHud.ts` |
 | The big cheer word | `shout.ts`, and again in `poolHud.ts` |
-| Keys, touch, gamepad, mouse, letting go when the window loses focus, R to restart | `pipesView.ts`, `kitchenView.ts`, `gardenView.ts`, `slideView.ts`, `poolView.ts` |
-| Fading in from the last level and out to the next, and coming back with the browser's Back button | the same five |
+| Keys, touch, gamepad, mouse, letting go when the window loses focus, R to restart | `pipesView.ts`, `kitchenView.ts`, `poolView.ts` |
+| Fading in from the last level and out to the next, and coming back with the browser's Back button | the same three |
 | Ducklings: following in a line, and being drawn | `garden.ts`, `slideDucklings.ts`, `poolDucklings.ts` and the three views |
 | Starting a level, and its test hooks | one branch and one block per level in `main.ts` |
 
@@ -20,10 +20,10 @@ Goal: a new level starts from shared parts instead of a copy of the last level. 
 Each is one PR or more, within the size limits, and leaves every level working. Do them in this order unless open work is in the way. Re-read the code before each one: levels change quickly, so correct this page when it's out of date.
 
 1. [x] **Small sums.** `src/sums.ts`: `angleTo` turns by the shortest way round, and `sceneRandom` gives the same random numbers every run, for scenery, splashes and drops. (`seededRandom` is the same with slightly different rounding, for the rules that already use it.)
-2. [ ] **Notes.** One module for the paper look, the to-do note, the count, the hint strip and keeping them apart, with `goalLines` moved out of `pipesHud.ts`. Move one or two levels a PR. Small differences in place, size and style may be matched (see "Notes and menus").
+2. [ ] **Notes.** One module for the paper look, the to-do note, the count, the hint strip and keeping them apart, with `goalLines` moved out of `pipesHud.ts`. Move one or two levels a PR. Small differences in place, size and style may be matched (see "Notes and menus"). Started: `showHint` in `src/notes.ts` is the hint strip, ready to use, and the garden and the slide are on it.
 3. [ ] **Cheers.** The pool uses `Shout` like the slide and garden.
-4. [ ] **Controls.** One function wires up keys, touch, gamepad, mouse and focus for a level. Each level passes what its button does and how it restarts, so its own rules stay (the slide restarts from its card, the garden doesn't restart while leaving).
-5. [ ] **Coming and going.** One helper for the fade in, the fade out, the next address and the Back button.
+4. [ ] **Controls.** `addControls` in `src/controls.ts` wires up keys, touch, gamepad, mouse and focus for a level. Each level passes what its button does and how it restarts, so its own rules stay (the slide restarts from its card, the garden doesn't restart while leaving). Ready to use: the garden and the slide are on it. Left: the pipes, the kitchen and the pool.
+5. [ ] **Coming and going.** `Passage` in `src/passage.ts` does the fade in, the fade out, the next address and the Back button. Ready to use: the garden and the slide are on it. Left: the pipes (which start the ride again on Back without reloading the page), the kitchen and the pool.
 6. [ ] **Ducklings.** One module to draw a duckling, and one for following in a line if the three levels' rules turn out to be alike. Where they really differ, leave them apart.
 7. [ ] **Starting a level.** Each level brings its own setup and test hooks in one shape, and `main.ts` looks it up from the list in `levels.ts` instead of naming every level. `window.__game` keeps its names and what they do. (The inspection views stay in `main.ts`: Peter turned down moving them.)
 8. [ ] **A page for starting a level.** `docs/new-level.md`: the smallest level that runs, made only of kit parts, and what to add (list entry, picture, tests, a `same-behaviour` session).

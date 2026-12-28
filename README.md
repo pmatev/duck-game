@@ -24,7 +24,7 @@ npm run test:play   # all checks, about 2 minutes
 npm run playtest    # the same, plus an MP4 of every test in playtest-output/videos/
 ```
 
-Open `playtest-output/index.html` to watch the clips. The tests cover paddling in every direction, the tub sides and corners, stuck keys, long frame gaps, five minutes of random input, squeaks, touch, the water's wake and settling, big waves and surfing, the soap foam, the tap's current, the plug's whirlpool, the NPCs' clips and head turns, the pipes level (the long pipe and its buttons, the spiral up to the kitchen, the flowing water and its lighting), the kitchen (the burst into the sink, the flood and waterfall, hopping, the toys, the dog flap), the garden (the stream, the ducklings, Mum's wave), the water slide, the swimming pool's plugs, the level menu, window sizes and six approved screenshots (`tests/play/__screenshots__/`).
+Open `playtest-output/index.html` to watch the clips. The tests cover paddling in every direction, the tub sides and corners, stuck keys, long frame gaps, five minutes of random input, squeaks, touch, the water's wake and settling, big waves and surfing, the soap foam, the tap's current, the plug's whirlpool, the NPCs' clips and head turns, the pipes level (the long pipe and its buttons, the spiral up to the kitchen, the flowing water and its lighting), the kitchen (the burst into the sink, the flood and waterfall, hopping, the toys, the dog flap), the garden (the stream, the ducklings, Mum's wave), the water slide, the swimming pool's plugs and goals, the rubber ducks won for them, the sound and its button, the level menu, window sizes and six approved screenshots (`tests/play/__screenshots__/`).
 
 GitHub Actions runs `npm run test:play` (no video) on every pull request and push to `main`. Recording videos is slow on GitHub's machines, so the showcase clips are recorded nightly on `main`, on demand from the Actions tab, and on any pull request labelled `videos`. The clips are attached to the run as the `playtest-videos` artifact.
 
@@ -36,6 +36,7 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/duck.ts` | Loads the duck model and poses it with the same keys as the Blender rig |
 | `src/bathroom.ts` | The bathroom, rebuilt from `art/scenes/duck_flat.py` |
 | `src/cast.ts` | Loads the sculpted NPC models and swaps in the cel shader. `?view=cast` shows the line-up; `?cast&zoom=4.5` puts the family in the bathroom |
+| `src/faces.ts`, `src/look.ts` | The NPCs' drawn-on faces, and where their heads turn to watch something |
 | `public/models/npcs/` | The NPC models, exported from `art/scenes/export_npcs.py` (`npm run export:npcs`) |
 | `src/main.ts` | Scene setup and the floating, paddling and squeaking controls |
 | `public/models/duck.glb` | The game-ready duck, exported from Blender |
@@ -45,6 +46,10 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/levels.ts`, `src/levelMenu.ts` | The list of levels, and the menu that jumps between them |
 | `public/levels/` | The menu's picture of each level, retaken by `node scripts/level-pictures.mjs` |
 | `src/sim.ts` | The duck's floating and paddling, separate from rendering so tests can inspect it |
+| `src/float.ts`, `src/camera.ts` | How the duck bobs and tips in the water, and the bath's follow camera |
+| `src/input.ts` | Touch and gamepad controls, turned into one stick |
+| `src/controls.ts`, `src/passage.ts`, `src/notes.ts`, `src/sums.ts` | Parts shared by the levels ([level kit](docs/level-kit.md)): wiring up the controls, coming in from one level and going on to the next, the strip that says how to play, and turning and fixed-seed random numbers |
+| `src/save.ts`, `src/playClock.ts` | What the browser remembers between visits, and how long each level is played |
 | `src/ripples.ts` | Live water ripples, shared by the bath, the pipes and the kitchen: the duck's pushes on the water, the simulation on the GPU, the ripples under its hull and their tuning |
 | `src/water.ts` | The bath water as drawn: its cel colours, the duck's wake and foam |
 | `src/waves.ts` | Big waves: a coarse shallow-water grid the duck and foam float and drift on |
@@ -80,11 +85,14 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/poolDucklings.ts`, `src/poolTrips.ts` | The pool's green plug (the ten ducklings) and blue plug (the three places it leads to) |
 | `src/poolSave.ts` | Remembers which chains are off the pool's giant plug between visits |
 | `src/poolFinale.ts` | The pool's finale: everything goes down the giant plughole |
+| `src/goals.ts`, `src/poolGoals.ts` | Goals: which are done and which one is being gone for, and the pool's twenty |
+| `public/goals/pool/` | A picture of each of the pool's goals, retaken by `node scripts/goal-pictures.mjs` |
+| `src/bathDucks.ts`, `src/bathDucksView.ts` | The rubber ducks in the bath, one for each goal won: how they float, and drawing them |
 | `src/homecoming.ts`, `src/homecomingView.ts` | Back in the bath from the pool (`?level=bath&from=pool`): the duck and ducklings pop out of the plughole |
 | `src/poolView.ts`, `src/poolScene.ts`, `src/poolHud.ts` | Drawing the swimming pool: duck, toys and camera, the water and poolside, and on-screen notes |
 | `src/slideView.ts`, `src/slideScene.ts`, `src/slideHud.ts` | Drawing the water slide: duck, camera and things to catch, the flume and park, and on-screen notes |
 | `src/whiteout.ts` | The light that fills the screen between the pipe ride, the kitchen, the garden, the slide and the swimming pool |
-| `src/floaters.ts` | What the tap and the whirlpool share: easing on and off, floating bits, a fixed-seed random |
+| `src/floaters.ts` | What the tap and the whirlpool share: easing on and off, and floating bits |
 | `public/models/pipes.glb` | The pipes level's modelled art, exported from `art/scenes/pipes_art.py` (`npm run export:pipes`) |
 | `tests/play/` | Playwright play tests and the approved screenshots |
 | `docs/` | How the game plays ([gameplay.md](docs/gameplay.md)), screenshots, and the rules for the scheduled runs |
