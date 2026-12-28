@@ -10,10 +10,9 @@ import { GardenLevel } from "./garden";
 import { GardenHud } from "./gardenHud";
 import { buildGarden } from "./gardenScene";
 import { GardenWater, waterZ } from "./gardenWater";
-import { onwardSearch } from "./levels";
+import { Passage } from "./passage";
 import { HULL_CALM } from "./ripples";
 import { celMaterial, makeSun, PALETTE, sunDirection, type PaletteKey } from "./style";
-import { Whiteout } from "./whiteout";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -57,11 +56,7 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
   scene.add(sun, sun.target);
   const garden = buildGarden(scene, b, level), water = new GardenWater(level, scene, b);
   // In from the kitchen's light, and out into the slide's
-  const light = new Whiteout(scene, params.get("from") === "kitchen" ? 1 : 0);
-  let leaving = false;
-  const goToSlide = () => { leaving = true; location.search = onwardSearch(location.search, "slide", "garden"); };
-  // Back from the slide, the browser may bring this page back just as it was left: start the garden again
-  addEventListener("pageshow", (e) => { if (e.persisted && leaving) location.reload(); });
+  const passage = new Passage(scene, params, { here: "garden", from: "kitchen", to: "slide", fadeIn: 0.6 }), { light } = passage;
 
   const duck = new Duck(0.5), mum = tinted(MUM, "hen"), little = level.ducklings.map(() => tinted(DUCKLING, "duckling"));
   scene.add(duck.object, mum.object, ...little.map((k) => k.object));
@@ -129,7 +124,7 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
 
   const restart = () => { level.restart(); water.clear(); garden.clear(); light.show = 0; fl.reset(); snap(); };
   const hud = new GardenHud(level);
-  const controls = addControls({ steers: s, keyDown: (code) => level.keyDown(code), press: () => level.squeak(), restart: () => { if (!leaving) restart(); } });
+  const controls = addControls({ steers: s, keyDown: (code) => level.keyDown(code), press: () => level.squeak(), restart: () => { if (!passage.leaving) restart(); } });
   const hint = document.getElementById("hint");
   if (hint) {
     Object.assign(hint.style, { background: "rgba(255,248,236,0.88)", color: "#6b5546", padding: "5px 11px", borderRadius: "8px", fontSize: "13px" });
@@ -141,9 +136,8 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
   const update = (dt: number) => {
     controls.poll();
     level.step(dt);
-    if (level.surge.light) light.show = level.surge.light;
-    else if (light.show) light.show -= Math.min(dt, 0.05) / 0.6;
-    if (level.finished && !leaving && dt > 0) goToSlide();
+    passage.update(dt, level.surge.light);
+    if (level.finished && dt > 0) passage.leave();
     const { t, squeak, paddle, heading, bump, turnRate } = s, carried = level.mode === "carried", afloat = level.mode === "water" || (carried && level.hopZ <= 0);
     riding += ((s.surfing || carried ? 1 : 0) - riding) * (1 - Math.exp(-dt / 0.2));
     const through = s.vel.clone().sub(s.flow), speed = through.length();
