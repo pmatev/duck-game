@@ -1,6 +1,6 @@
 /**
  * The levels' on-screen notes. Part of the level kit (docs/level-kit.md): use these instead of making them again.
- * So far: the strip at the bottom that says how to play. The to-do note and the counts are still in each level's own file.
+ * So far: the strip at the bottom that says how to play. The goal note is in goalNote.ts; the counts are still in each level's own file.
  */
 
 /** The paper the strip is printed on. */
