@@ -3,15 +3,16 @@ import { defineConfig } from "@playwright/test";
 const PORT = 5174;
 
 /**
- * CI splits the play tests into 4 groups of spec files that run on separate runners
- * (PLAYTEST_GROUP=1..4), balanced by how long each file takes. Group 4 takes every file not listed,
- * so a new spec file always runs somewhere. The showcase clips render heavily, so they are kept away
+ * CI splits the play tests into 5 groups of spec files that run on separate runners
+ * (PLAYTEST_GROUP=1..5), balanced by how long each file takes. Group 5 takes every file not listed,
+ * so a new spec file always runs somewhere; it is kept a little lighter to leave room for them. The showcase clips render heavily, so they are kept away
  * from waves.spec.ts, whose frame timer test measures real time.
  */
 const GROUPS: Record<string, string[]> = {
   "1": ["showcase", "float", "pipesLight", "harness"],
-  "2": ["pipes", "tap", "whirl"],
-  "3": ["edges", "water", "npcs", "camera"],
+  "2": ["pool", "pipes", "pipesWater", "pipesWind"],
+  "3": ["edges", "water", "npcs", "camera", "bathDucks"],
+  "4": ["foam", "movement", "kitchen", "views", "tap", "whirl", "controls"],
 };
 const group = process.env.PLAYTEST_GROUP;
 const specs = (names: string[]) => names.map((n) => `**/${n}.spec.ts`);
