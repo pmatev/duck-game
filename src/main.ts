@@ -728,11 +728,17 @@ if (params.has("test")) {
     /** The swimming pool (?level=pool): put the duck somewhere, have toys already down the red plughole and the burp on its way, the ducklings already at the green plug, or all four chains off the giant one. `level` is the game itself, for the goals' pictures (scripts/goal-pictures.mjs). */
     pool: {
       get level() { return pool?.level; },
-      onScreen(x: number, y: number, z: number) { return pool?.onScreen(x, y, z); },
       place(x: number, y: number, headingDeg?: number) { pool?.level.place(x, y, headingDeg); update(0); return game.step(0); },
       feed(n: number) { pool?.level.stuff(n); return game.step(0); },
       unchain() { pool?.level.unchain(); return game.step(0); },
       settle() { pool?.level.round.settle(); return game.step(0); },
+    },
+    /** The level being played (for the goals' pictures), and where a spot in it is on the screen (pixels). */
+    get level() { return (pipes ?? kitchen ?? garden ?? slide ?? pool)?.level; },
+    onScreen(x: number, y: number, z: number) {
+      camera.updateMatrixWorld();
+      const p = b(x, y, z).project(camera);
+      return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight };
     },
     bounds: TUB_WATER,
     /** Screen-up direction in Blender xy, and the gap kept from the tub sides. */

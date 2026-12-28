@@ -5,6 +5,11 @@ import { expect, test, type Game } from "./game";
 const state = (game: Game) => game.state() as unknown as Promise<KitchenState>;
 const kitchen = (game: Game, call: string, ...args: unknown[]) => game.page.evaluate(([c, a]) => (window as any).__game.kitchen[c as string](...(a as unknown[])), [call, args] as const);
 const todo = (game: Game) => game.page.locator("#todo").textContent();
+/** What the note asks for once it has shown the goals just done, ticked, a few seconds each. */
+async function asks(game: Game) {
+  for (let i = 0; i < 15 && (await todo(game))?.startsWith("✓"); i++) await game.seconds(1);
+  return todo(game);
+}
 
 /** The arrow keys that steer closest to a direction (Blender xy) from the kitchen's camera angle. */
 async function kitchenKeys(game: Game, dx: number, dy: number) {
@@ -23,7 +28,7 @@ test("kitchen: the pipe bursts the duck up into the sink", async ({ game }) => {
   expect(up.z).toBeGreaterThan(1);
   await game.seconds(2);
   expect((await state(game)).mode).toBe("water");
-  expect(await todo(game)).toContain("☐ Make the sink overflow");
+  expect(await todo(game)).toBe("Push the sponge over the plughole");
 });
 
 /** Fill the counter and get the falls running, with the duck kept near (x, y) meanwhile. (Putting it back draws a frame, which is slow, so that is only twice a second.) */
@@ -60,16 +65,15 @@ test("kitchen: plug it, turn the tap on, and the flood carries the duck down the
   expect(s.lake).toBeGreaterThan(0.1);
   expect(s.goalsDone).toContain("edge");
   await game.step(1);
-  // The note now lists what there is to do down here
-  expect(await todo(game)).toContain("☐ Set off the washing machine");
-  expect(await todo(game)).not.toContain("sink");
+  // The note now asks for what there is to do down here
+  expect(await asks(game)).toBe("Set off the washing machine");
 });
 
 test("kitchen: paddling into the dog flap leads out into the garden level", async ({ game }) => {
   await flood(game, 38, -3, 14);
   expect((await paddleTo(game, 60, -3, 40, (s) => s.mode === "out")).mode).toBe("out");
   await game.seconds(1);
-  expect(await todo(game)).toContain("☑ Go out through the dog flap");
+  expect(await todo(game)).toContain("✓Go out through the dog flap");
   const garden = game.page.waitForURL(/level=garden/);
   await game.seconds(2.5).catch(() => {}); // (the page may leave before the last step answers)
   await garden;
@@ -128,13 +132,13 @@ test("kitchen: the scales fling the duck up to the top shelf, and the tray sledg
   let s = await state(game);
   expect(s.goalsDone).toContain("scales");
   expect(s.z).toBe(6);
-  expect(await todo(game)).toContain("☐ Sledge off the shelf on the baking tray");
+  expect(await asks(game)).toBe("Find the magnet on the top shelf");
   await paddleTo(game, 23.7, 2.1, 30, (s) => s.mode === "tray");
   await game.seconds(4);
   s = await state(game);
   expect(s.goalsDone).toContain("tray");
   expect(s.onFloor).toBe(true);
-  expect(await todo(game)).toContain("☐ Set off the washing machine");
+  expect(await asks(game)).toContain("Set off the washing machine");
 });
 
 test("kitchen: leaning on the bottle blows a bubble that carries the duck up, and Space pops it over the shelf", async ({ game }) => {

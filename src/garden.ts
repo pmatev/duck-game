@@ -717,7 +717,9 @@ export class GardenLevel {
   }
 
   goals() {
-    return GOALS.map((g) => ({ label: g.label, done: this.done.has(g.name), ...(g.name === "home" ? { count: `${this.found} / ${this.ducklings.length} found` } : {}) }));
+    // The last log, ramp and jet on the stream: past them there are none to ask for
+    const last = { log: STREAM.logs, ramp: STREAM.ramps, jet: STREAM.jets } as Partial<Record<GardenGoal, readonly { s: number }[]>>;
+    return GOALS.map((g) => ({ name: g.name, label: g.label, away: !!last[g.name] && (this.onPond || this.s > last[g.name]!.at(-1)!.s), done: this.done.has(g.name), ...(g.name === "home" ? { count: `${this.found}/${this.ducklings.length}` } : {}) }));
   }
 
   // --- For tests and clips ---

@@ -45,8 +45,6 @@ const SINK = 0.1;
 export interface PoolHooks {
   level: PoolLevel;
   goals: GoalBook;
-  /** Where a spot in the pool is on the screen (pixels). */
-  onScreen(x: number, y: number, z: number): { x: number; y: number };
 }
 
 /** A little sign that always faces the camera. */
@@ -384,6 +382,5 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
     if (g.leaving && !left) { left = true; saveChains([]); location.search = onwardSearch(location.search, "bath", "pool"); }
   };
   placeCamera(0);
-  const onScreen = (x: number, y: number, z: number) => { cam.updateMatrixWorld(); const p = b(x, y, z).project(cam); return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight }; };
-  return { camera: cam, update, hooks: { level, goals, onScreen } };
+  return { camera: cam, update, hooks: { level, goals } };
 }

@@ -5,7 +5,8 @@ export class Shout {
 
   constructor() {
     this.el.id = "cheer";
-    Object.assign(this.el.style, { position: "fixed", top: "17%", left: "50%", font: "800 40px/1.2 system-ui, sans-serif", color: "#fff", textShadow: "0 3px 0 #e8796b, 0 0 14px rgba(120,70,60,0.45)", whiteSpace: "nowrap", pointerEvents: "none", userSelect: "none", opacity: "0" });
+    // (on a phone held upright, under the count and the points)
+    Object.assign(this.el.style, { position: "fixed", top: innerWidth < 520 ? "max(17%, 162px)" : "17%", left: "50%", font: "800 40px/1.2 system-ui, sans-serif", color: "#fff", textShadow: "0 3px 0 #e8796b, 0 0 14px rgba(120,70,60,0.45)", whiteSpace: "nowrap", pointerEvents: "none", userSelect: "none", opacity: "0" });
     document.body.append(this.el);
   }
 

@@ -202,7 +202,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
     return { name: l.name, mesh };
   });
 
-  // The to-do list, and the long pipe's button count (src/pipesHud.ts)
+  // The goal, and the long pipe's button count (src/pipesHud.ts)
   const hud = new PipesHud(level, BUTTONS_LOOK.homeShow);
 
   // The water: sheets down the pipes (src/pipesWater.ts)

@@ -33,7 +33,7 @@ const TOYS: [ToyKind, number, number, number][] = [
   ["ball", 0.65, 47.5, -3], ["dogBowl", 0.95, 41, -9.5],
 ];
 
-/** The to-do list. The note shows the goals of the part of the kitchen the duck is in. */
+/** What there is to do. The note asks for the goals of the part of the kitchen the duck is in. */
 export const GOALS = [
   { name: "plug", part: "sink", label: "Push the sponge over the plughole" },
   { name: "tap", part: "sink", label: "Bump the tap on" },
@@ -761,10 +761,10 @@ export class KitchenLevel {
     }
   }
 
-  /** Which part of the kitchen the duck is in, for the to-do note. */
+  /** Which part of the kitchen the duck is in, for the note. */
   get part() { return this.onFloor ? "floor" : this.mode === "tray" || this.z > SHELF.top - 0.5 && onShelf(this.sim.pos.x, this.sim.pos.y) ? "shelf" : this.sim.pos.x < ROOM.sinkMaxX ? "sink" : "counter"; }
 
-  goals() { return GOALS.filter((g) => g.part === this.part).map((g) => ({ label: g.label, done: this.done.has(g.name) })); }
+  goals() { const { part } = this; return GOALS.map((g) => ({ name: g.name, label: g.label, done: this.done.has(g.name), away: g.part !== part })); }
 
   /** Put the duck somewhere, sat on whatever is there, at or below height `z` (for tests and clips). */
   place(x: number, y: number, headingDeg?: number, z?: number) {
