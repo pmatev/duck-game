@@ -31,7 +31,7 @@ Every level can be chosen at any time, from any other; nothing has to be unlocke
 
 ## The hand that shows how to play
 
-On a phone or tablet a white hand shows the controls without words: it drags to and fro inside the thumbstick's ring, and once the player has steered for half a second it taps instead. It keeps out of the way while a finger is down, and shows for 6.5 s at a time with 8 s between. When the player has done both, the hand and the words at the bottom go until the next level. With a keyboard only the words show, and they stay. The timings are in `src/fingerHint.ts`.
+On a phone or tablet a white hand shows the controls without words: it drags to and fro inside the thumbstick's ring, and once the player has steered for half a second it taps instead. It keeps out of the way while a finger is down, and shows for 6.5 s at a time with 8 s between. When the player has done both, the hand and the words at the bottom go until the next level. With a keyboard or a gamepad only the words show, and they stay. The timings are in `src/fingerHint.ts`.
 
 ## The goal note
 

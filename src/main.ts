@@ -120,7 +120,7 @@ const ears = new Ears();
 const QUIET: Taped = { sounds: [], water: { loud: 0, bright: 0 } };
 let heard = QUIET;
 function tick(dt: number) {
-  if (menu?.poll()) clock?.touched();
+  if (menu?.poll()) { clock?.touched(); finger?.notNeeded(); }
   if (menu?.open) heard = QUIET;
   else {
     clock?.step(dt);

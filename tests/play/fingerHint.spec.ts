@@ -27,6 +27,20 @@ test.describe("on a phone", () => {
       });
     });
   }
+  test("finger: gone for good for someone with a gamepad or a keyboard", async ({ game }) => {
+    await game.seconds(2);
+    await expect(hand(game).locator("svg")).toBeVisible();
+    await game.page.evaluate(() => { const pad = { axes: [1, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), connected: true, mapping: "standard" }; navigator.getGamepads = () => [pad as unknown as Gamepad]; });
+    await game.seconds(3);
+    await expect(hand(game).locator("svg")).toBeHidden();
+    await expect(game.page.locator("#hint")).toBeVisible();
+    await game.page.reload();
+    await game.page.waitForFunction(() => (window as any).__ready);
+    await game.seconds(2);
+    await expect(hand(game).locator("svg")).toBeVisible();
+    await game.page.keyboard.press("ArrowUp");
+    await expect(hand(game).locator("svg")).toBeHidden();
+  });
   test("finger: pressing the sound button isn't playing", async ({ game }) => {
     await game.seconds(1);
     await game.page.locator("#sound-button").tap();

@@ -85,7 +85,11 @@ export class FingerHint {
     // (on the window, before anything can stop them: a finger may lift over a button)
     for (const type of ["pointerup", "pointercancel"] as const) addEventListener(type, up, true);
     addEventListener("blur", () => this.downs.clear());
+    addEventListener("keydown", () => this.notNeeded());
   }
+
+  /** Somebody plays with a keyboard or a gamepad: no hand for them (the words stay). */
+  notNeeded() { this.el.style.display = "none"; }
 
   update(dt: number) {
     const all = [...this.downs.values()], h = this.lesson.step(dt, all.length > 0, all.some((d) => d.moved));
