@@ -7,6 +7,7 @@ import { addControls } from "./controls";
 import { Duck } from "./duck";
 import { tinted } from "./gardenView";
 import { Bits } from "./gardenWater";
+import { showHint } from "./notes";
 import { Passage } from "./passage";
 import { SLIDE, SlideLevel } from "./slide";
 import { FLUME, POOL, type Spot } from "./slideCourse";
@@ -212,11 +213,10 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     steers: level, press: () => level.press(), padPress: () => (level.carded ? restart() : level.press()), restart: again,
     keyDown: (code, repeat) => { if (level.carded && code === "Enter") again(); else level.keyDown(code, repeat); },
   });
-  const hint = document.getElementById("hint");
-  if (hint) {
-    Object.assign(hint.style, { background: "rgba(255,248,236,0.88)", color: "#6b5546", padding: "5px 11px", borderRadius: "8px", fontSize: "13px" });
-    hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to steer · Tap to hop, and again in the air to flip" : "Arrow keys or WASD to steer · Space to hop, and again in the air to flip · R to start again";
-  }
+  showHint({
+    touch: "Drag to steer · Tap to hop, and again in the air to flip",
+    keys: "Arrow keys or WASD to steer · Space to hop, and again in the air to flip · R to start again",
+  });
 
   const spin = new THREE.Quaternion(), m4 = new THREE.Matrix4(), one = new THREE.Vector3(), popped = new Set<number>();
   let lean = 0, sway = 0, spray = 0, glugs = 0, wasOn = false, landed = false;

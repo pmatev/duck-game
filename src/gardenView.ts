@@ -10,6 +10,7 @@ import { GardenLevel } from "./garden";
 import { GardenHud } from "./gardenHud";
 import { buildGarden } from "./gardenScene";
 import { GardenWater, waterZ } from "./gardenWater";
+import { showHint } from "./notes";
 import { Passage } from "./passage";
 import { HULL_CALM } from "./ripples";
 import { celMaterial, makeSun, PALETTE, sunDirection, type PaletteKey } from "./style";
@@ -125,11 +126,10 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
   const restart = () => { level.restart(); water.clear(); garden.clear(); light.show = 0; fl.reset(); snap(); };
   const hud = new GardenHud(level);
   const controls = addControls({ steers: s, keyDown: (code) => level.keyDown(code), press: () => level.squeak(), restart: () => { if (!passage.leaving) restart(); } });
-  const hint = document.getElementById("hint");
-  if (hint) {
-    Object.assign(hint.style, { background: "rgba(255,248,236,0.88)", color: "#6b5546", padding: "5px 11px", borderRadius: "8px", fontSize: "13px" });
-    hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to steer · Tap to hop and to call the ducklings" : "Arrow keys or WASD to steer · Space to hop and to call the ducklings · R to start again";
-  }
+  showHint({
+    touch: "Drag to steer · Tap to hop and to call the ducklings",
+    keys: "Arrow keys or WASD to steer · Space to hop and to call the ducklings · R to start again",
+  });
 
   const rollQ = new THREE.Quaternion();
   let lean = 0, riding = 0, mumSqueak = 0;
