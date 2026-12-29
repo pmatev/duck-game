@@ -8,6 +8,7 @@ import { Duck } from "./duck";
 import { tinted } from "./gardenView";
 import { Bits } from "./gardenWater";
 import type { GoalBook } from "./goals";
+import { showHint } from "./notes";
 import { Passage } from "./passage";
 import { BASIN, FLING, PoolLevel, RACK, SWIM, type ToyKind } from "./pool";
 import { FINALE } from "./poolFinale";
@@ -205,11 +206,10 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
   const hud = new PoolHud(level, goals, showGoals);
   const restart = () => { level.restart(); drops.clear(); pool.clear(); placeCamera(0); };
   const controls = addControls({ steers: level, press: () => level.press(), restart, keyDown: (code, repeat) => level.keyDown(code, repeat) });
-  const hint = document.getElementById("hint");
-  if (hint) {
-    Object.assign(hint.style, { background: "rgba(255,248,236,0.88)", color: "#6b5546", padding: "5px 11px", borderRadius: "8px", fontSize: "13px" });
-    hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to paddle · Tap to hop, or to let go" : "Arrow keys or WASD to paddle · Space to hop, or to let go · G for goals · R to start again";
-  }
+  showHint({
+    touch: "Drag to paddle · Tap to hop, or to let go",
+    keys: "Arrow keys or WASD to paddle · Space to hop, or to let go · G for goals · R to start again",
+  });
 
   const up = new THREE.Vector3(), tilt = new THREE.Quaternion(), tipped = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   /** Tilt something floating at (x, y) to lie along the water. */
