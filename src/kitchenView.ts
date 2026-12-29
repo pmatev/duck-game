@@ -8,9 +8,9 @@ import * as THREE from "three";
 import { onwardSearch } from "./levels";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { FollowCam } from "./camera";
+import { addControls } from "./controls";
 import { Duck } from "./duck";
 import { Float } from "./float";
-import { GamepadInput, TouchStick } from "./input";
 import { KITCHEN, KitchenLevel, ROOM, type GoalName, type ToyKind } from "./kitchen";
 import { FLOOR } from "./kitchenFloor";
 import { buildFloor } from "./kitchenFloorView";
@@ -81,12 +81,7 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
 
   const restart = () => { level.restart(); water.clear(); lake.clear(); fl.reset(); follow.snap(s.pos); focusZ = level.level; down = 0; ringFor = Infinity; };
   const hud = new GoalNote("kitchen", () => level.goals());
-  addEventListener("keydown", (e) => { if (e.code === "KeyR") restart(); else level.keyDown(e.code); });
-  addEventListener("keyup", (e) => s.keyUp(e.code));
-  const touch = new TouchStick(document.body, () => level.squeak());
-  const pad = new GamepadInput(() => level.squeak());
-  addEventListener("blur", () => { s.releaseAll(); touch.release(); });
-  addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") level.squeak(); });
+  const controls = addControls({ steers: s, press: () => level.squeak(), restart, keyDown: (code) => level.keyDown(code) });
   const hint = document.getElementById("hint");
   if (hint) Object.assign(hint.style, { background: "rgba(255,248,236,0.88)", color: "#6b5546", padding: "5px 11px", borderRadius: "8px", fontSize: "13px" });
   if (hint) hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to paddle · Tap to squeak, and to hop when you're out of the sink"
@@ -124,9 +119,7 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   const rollQ = new THREE.Quaternion();
   let lastBump = 0, lastSqueak = 0, riding = 0;
   const update = (dt: number) => {
-    pad.poll();
-    const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
-    s.setStick(stick.x, stick.y);
+    controls.poll();
     level.step(dt);
     if (level.mode === "out") light.show = (level.modeFor - (KITCHEN.finaleAfter - 0.7)) / 0.6;
     else if (light.show) light.show -= Math.min(dt, 0.05) / 0.6; // (the first frames can be slow: still fade, don't cut)

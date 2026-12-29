@@ -3,11 +3,11 @@
  * controls. The rules live in src/pool.ts, the water and the poolside in src/poolScene.ts.
  */
 import * as THREE from "three";
+import { addControls } from "./controls";
 import { Duck } from "./duck";
 import { tinted } from "./gardenView";
 import { Bits } from "./gardenWater";
 import type { GoalBook } from "./goals";
-import { GamepadInput, TouchStick } from "./input";
 import { onwardSearch } from "./levels";
 import { BASIN, FLING, PoolLevel, RACK, SWIM, type ToyKind } from "./pool";
 import { FINALE } from "./poolFinale";
@@ -208,12 +208,7 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
   addEventListener("pageshow", (e) => { if (e.persisted && left) location.reload(); });
   const hud = new PoolHud(level, goals, showGoals);
   const restart = () => { level.restart(); drops.clear(); pool.clear(); placeCamera(0); };
-  addEventListener("keydown", (e) => { if (e.code === "KeyR") restart(); else level.keyDown(e.code, e.repeat); });
-  addEventListener("keyup", (e) => level.keyUp(e.code));
-  const touch = new TouchStick(document.body, () => level.press());
-  const pad = new GamepadInput(() => level.press());
-  addEventListener("blur", () => { level.releaseAll(); touch.release(); });
-  addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") level.press(); });
+  const controls = addControls({ steers: level, press: () => level.press(), restart, keyDown: (code, repeat) => level.keyDown(code, repeat) });
   const hint = document.getElementById("hint");
   if (hint) {
     Object.assign(hint.style, { background: "rgba(255,248,236,0.88)", color: "#6b5546", padding: "5px 11px", borderRadius: "8px", fontSize: "13px" });
@@ -228,9 +223,7 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
   };
   let wake = 0, lean = 0, fountain = 0, spout = 0, spoutAt = { x: 0, y: 0, z: 0 }, lastHeading = level.heading;
   const update = (dt: number) => {
-    pad.poll();
-    const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
-    level.setStick(stick.x, stick.y);
+    controls.poll();
     level.step(dt);
     const g = level, t = g.t, { red } = g;
     for (const { what, x, y, hard, z: high } of g.happened) {
