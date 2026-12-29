@@ -8,7 +8,7 @@ import { Duck } from "./duck";
 import { tinted } from "./gardenView";
 import { Bits } from "./gardenWater";
 import type { GoalBook } from "./goals";
-import { onwardSearch } from "./levels";
+import { Passage } from "./passage";
 import { BASIN, FLING, PoolLevel, RACK, SWIM, type ToyKind } from "./pool";
 import { FINALE } from "./poolFinale";
 import { PoolHud } from "./poolHud";
@@ -18,7 +18,6 @@ import { PLACES } from "./poolTrips";
 import { striped } from "./slideView";
 import { celMaterial, flatMaterial, makeSun, sunDirection } from "./style";
 import { angleTo, sceneRandom } from "./sums";
-import { Whiteout } from "./whiteout";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -202,10 +201,7 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
 
   // Down the giant plughole the light fills the picture, and the next page fades in from it: home, in the bath
   // (and out of the slide's plughole this page fades in from the light)
-  const light = new Whiteout(scene, params.get("from") === "slide" ? 1 : 0);
-  let left = false;
-  // (Back in the browser may bring this page as it was: down the hole, all light)
-  addEventListener("pageshow", (e) => { if (e.persisted && left) location.reload(); });
+  const passage = new Passage(scene, params, { here: "pool", from: "slide", to: "bath", fadeIn: 0.5 });
   const hud = new PoolHud(level, goals, showGoals);
   const restart = () => { level.restart(); drops.clear(); pool.clear(); placeCamera(0); };
   const controls = addControls({ steers: level, press: () => level.press(), restart, keyDown: (code, repeat) => level.keyDown(code, repeat) });
@@ -368,11 +364,10 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
     pool.update(dt);
     hud.update(dt);
     placeCamera(dt);
-    if (g.finale && g.gulped >= 0) light.show = (g.gulped - 0.6) / (FINALE.leave - 0.7);
-    else if (light.show) light.show -= Math.min(dt, 0.05) / 0.5;
+    passage.update(dt, g.finale && g.gulped >= 0 ? (g.gulped - 0.6) / (FINALE.leave - 0.7) : 0);
     if (g.loose.size !== kept) { kept = g.loose.size; saveChains(g.loose); }
     // (gone home: the next visit is a new game, with all the chains on again)
-    if (g.leaving && !left) { left = true; saveChains([]); location.search = onwardSearch(location.search, "bath", "pool"); }
+    if (g.leaving && !passage.leaving) { saveChains([]); passage.leave(); }
   };
   placeCamera(0);
   return { camera: cam, update, hooks: { level, goals } };
