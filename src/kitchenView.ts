@@ -19,6 +19,7 @@ import { buildToys, makeTray } from "./kitchenToysView";
 import { SHELF } from "./kitchenToys";
 import { KitchenWater } from "./kitchenWater";
 import { GoalNote } from "./goalNote";
+import { showHint } from "./notes";
 import { Passage } from "./passage";
 import { celMaterial, flatMaterial, makeSun, sunDirection, type PaletteKey } from "./style";
 
@@ -76,10 +77,10 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   const restart = () => { level.restart(); water.clear(); lake.clear(); fl.reset(); follow.snap(s.pos); focusZ = level.level; down = 0; ringFor = Infinity; };
   const hud = new GoalNote("kitchen", () => level.goals());
   const controls = addControls({ steers: s, press: () => level.squeak(), restart, keyDown: (code) => level.keyDown(code) });
-  const hint = document.getElementById("hint");
-  if (hint) Object.assign(hint.style, { background: "rgba(255,248,236,0.88)", color: "#6b5546", padding: "5px 11px", borderRadius: "8px", fontSize: "13px" });
-  if (hint) hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to paddle · Tap to squeak, and to hop when you're out of the sink"
-    : "Arrow keys or WASD to paddle · Space to squeak, and to hop when you're out of the sink · R to start again";
+  showHint({
+    touch: "Drag to paddle · Tap to squeak, and to hop when you're out of the sink",
+    keys: "Arrow keys or WASD to paddle · Space to squeak, and to hop when you're out of the sink · R to start again",
+  });
 
   const cam = new THREE.PerspectiveCamera(fov, innerWidth / innerHeight, 0.1, 200);
   const follow = new FollowCam(s.pos);
