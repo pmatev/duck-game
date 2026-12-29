@@ -5,7 +5,6 @@
  * its furniture in src/kitchenFurnitureView.ts, and the scales, bubbles, shelf and tray in src/kitchenToysView.ts.
  */
 import * as THREE from "three";
-import { onwardSearch } from "./levels";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { FollowCam } from "./camera";
 import { addControls } from "./controls";
@@ -20,8 +19,8 @@ import { buildToys, makeTray } from "./kitchenToysView";
 import { SHELF } from "./kitchenToys";
 import { KitchenWater } from "./kitchenWater";
 import { GoalNote } from "./goalNote";
+import { Passage } from "./passage";
 import { celMaterial, flatMaterial, makeSun, sunDirection, type PaletteKey } from "./style";
-import { Whiteout } from "./whiteout";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -58,13 +57,8 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   const water = new KitchenWater(level, scene, renderer, b, waterOptions), lake = new LakeWater(level, scene, renderer, b, waterOptions);
   const tap = buildTap(scene, b);
 
-  // Up from the pipe ride: the picture fades in from the ride's white light
-  const light = new Whiteout(scene, params.get("from") === "pipes" ? 1 : 0);
-  // Out of the dog flap: the picture fades out again, and the garden takes over (keeping the rest of the address: test mode, water...)
-  let leaving = false;
-  const goToGarden = () => { location.search = onwardSearch(location.search, "garden", "kitchen"); };
-  // Back from the garden, the browser may bring this page back just as it was left: start the kitchen again
-  addEventListener("pageshow", (e) => { if (e.persisted && leaving) location.reload(); });
+  // Up from the pipe ride, in from its white light, and out of the dog flap to the garden
+  const passage = new Passage(scene, params, { here: "kitchen", from: "pipes", to: "garden", fadeIn: 0.6 });
 
   // The burst: a column of water shooting up through the plughole, and the ring where the duck splashes down
   const foamPaint = flatMaterial("bubble");
@@ -121,9 +115,8 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   const update = (dt: number) => {
     controls.poll();
     level.step(dt);
-    if (level.mode === "out") light.show = (level.modeFor - (KITCHEN.finaleAfter - 0.7)) / 0.6;
-    else if (light.show) light.show -= Math.min(dt, 0.05) / 0.6; // (the first frames can be slow: still fade, don't cut)
-    if (level.finished && !leaving && dt > 0) { leaving = true; goToGarden(); }
+    passage.update(dt, level.mode === "out" ? (level.modeFor - (KITCHEN.finaleAfter - 0.7)) / 0.6 : 0);
+    if (level.finished && dt > 0) passage.leave();
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
     const afloat = level.mode === "water", out = level.mode === "out", flying = level.mode === "air" || level.mode === "burst" || (out && level.z > FLOOR.gardenZ);
     const skimming = level.skimming, onLake = (afloat && level.onFloor) || skimming, sledging = level.mode === "tray";

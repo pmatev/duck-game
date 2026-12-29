@@ -11,7 +11,7 @@ Goal: a new level starts from shared parts instead of a copy of the last level. 
 | The to-do note, the count at the top, the hint strip, keeping the two apart on a phone | `kitchenView.ts`, `gardenHud.ts`, `slideHud.ts`, `poolHud.ts`, `pipesHud.ts` |
 | The big cheer word | `shout.ts`, and again in `poolHud.ts` |
 | Keys, touch, gamepad, mouse, letting go when the window loses focus, R to restart | the bath, in `main.ts` |
-| Fading in from the last level and out to the next, and coming back with the browser's Back button | `pipesView.ts`, `kitchenView.ts`, `poolView.ts` |
+| Fading in from the last level and out to the next, and coming back with the browser's Back button | the bath, in `main.ts`, and `pipesView.ts`, which differ (see step 5) |
 | Ducklings: following in a line, and being drawn | `garden.ts`, `slideDucklings.ts`, `poolDucklings.ts` and the three views |
 | Starting a level, and its test hooks | one branch and one block per level in `main.ts` |
 
@@ -23,7 +23,7 @@ Each is one PR or more, within the size limits, and leaves every level working. 
 2. [ ] **Notes.** One module for the paper look, the to-do note, the count, the hint strip and keeping them apart. Move one or two levels a PR. Small differences in place, size and style may be matched (see "Notes and menus"). Done: the note that asks for a goal, `GoalNote` in `src/goalNote.ts`. Started: `showHint` in `src/notes.ts` is the hint strip, ready to use, and the garden and the slide are on it.
 3. [ ] **Cheers.** The pool uses `Shout` like the slide and garden.
 4. [ ] **Controls.** `addControls` in `src/controls.ts` wires up keys, touch, gamepad, mouse and focus for a level. Each level passes what its button does and how it restarts, so its own rules stay (the slide restarts from its card, the garden doesn't restart while leaving). Every level but the bath is on it. Left: the bath, whose own copy is in `main.ts`.
-5. [ ] **Coming and going.** `Passage` in `src/passage.ts` does the fade in, the fade out, the next address and the Back button. Ready to use: the garden and the slide are on it. Left: the pipes (which start the ride again on Back without reloading the page), the kitchen and the pool.
+5. [x] **Coming and going.** `Passage` in `src/passage.ts` does the fade in, the fade out, the next address and the Back button. The kitchen, garden, slide and pool are on it. The bath and the pipes stay as they are: the duck comes into both by falling or bobbing up, not out of the light, and the pipes start the ride again on Back without loading the page again.
 6. [ ] **Ducklings.** One module to draw a duckling, and one for following in a line if the three levels' rules turn out to be alike. Where they really differ, leave them apart.
 7. [ ] **Starting a level.** Each level brings its own setup and test hooks in one shape, and `main.ts` looks it up from the list in `levels.ts` instead of naming every level. `window.__game` keeps its names and what they do. (The inspection views stay in `main.ts`: Peter turned down moving them.)
 8. [ ] **A page for starting a level.** `docs/new-level.md`: the smallest level that runs, made only of kit parts, and what to add (list entry, picture, tests, a `same-behaviour` session).
