@@ -5,12 +5,11 @@
  * its furniture in src/kitchenFurnitureView.ts, and the scales, bubbles, shelf and tray in src/kitchenToysView.ts.
  */
 import * as THREE from "three";
-import { onwardSearch } from "./levels";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { FollowCam } from "./camera";
+import { addControls } from "./controls";
 import { Duck } from "./duck";
 import { Float } from "./float";
-import { GamepadInput, TouchStick } from "./input";
 import { KITCHEN, KitchenLevel, ROOM, type GoalName, type ToyKind } from "./kitchen";
 import { FLOOR } from "./kitchenFloor";
 import { buildFloor } from "./kitchenFloorView";
@@ -20,8 +19,9 @@ import { buildToys, makeTray } from "./kitchenToysView";
 import { SHELF } from "./kitchenToys";
 import { KitchenWater } from "./kitchenWater";
 import { GoalNote } from "./goalNote";
+import { showHint } from "./notes";
+import { Passage } from "./passage";
 import { celMaterial, flatMaterial, makeSun, sunDirection, type PaletteKey } from "./style";
-import { Whiteout } from "./whiteout";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -58,13 +58,8 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   const water = new KitchenWater(level, scene, renderer, b, waterOptions), lake = new LakeWater(level, scene, renderer, b, waterOptions);
   const tap = buildTap(scene, b);
 
-  // Up from the pipe ride: the picture fades in from the ride's white light
-  const light = new Whiteout(scene, params.get("from") === "pipes" ? 1 : 0);
-  // Out of the dog flap: the picture fades out again, and the garden takes over (keeping the rest of the address: test mode, water...)
-  let leaving = false;
-  const goToGarden = () => { location.search = onwardSearch(location.search, "garden", "kitchen"); };
-  // Back from the garden, the browser may bring this page back just as it was left: start the kitchen again
-  addEventListener("pageshow", (e) => { if (e.persisted && leaving) location.reload(); });
+  // Up from the pipe ride, in from its white light, and out of the dog flap to the garden
+  const passage = new Passage(scene, params, { here: "kitchen", from: "pipes", to: "garden", fadeIn: 0.6 });
 
   // The burst: a column of water shooting up through the plughole, and the ring where the duck splashes down
   const foamPaint = flatMaterial("bubble");
@@ -81,16 +76,11 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
 
   const restart = () => { level.restart(); water.clear(); lake.clear(); fl.reset(); follow.snap(s.pos); focusZ = level.level; down = 0; ringFor = Infinity; };
   const hud = new GoalNote("kitchen", () => level.goals());
-  addEventListener("keydown", (e) => { if (e.code === "KeyR") restart(); else level.keyDown(e.code); });
-  addEventListener("keyup", (e) => s.keyUp(e.code));
-  const touch = new TouchStick(document.body, () => level.squeak());
-  const pad = new GamepadInput(() => level.squeak());
-  addEventListener("blur", () => { s.releaseAll(); touch.release(); });
-  addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") level.squeak(); });
-  const hint = document.getElementById("hint");
-  if (hint) Object.assign(hint.style, { background: "rgba(255,248,236,0.88)", color: "#6b5546", padding: "5px 11px", borderRadius: "8px", fontSize: "13px" });
-  if (hint) hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to paddle · Tap to squeak, and to hop when you're out of the sink"
-    : "Arrow keys or WASD to paddle · Space to squeak, and to hop when you're out of the sink · R to start again";
+  const controls = addControls({ steers: s, press: () => level.squeak(), restart, keyDown: (code) => level.keyDown(code) });
+  showHint({
+    touch: "Drag to paddle · Tap to squeak, and to hop when you're out of the sink",
+    keys: "Arrow keys or WASD to paddle · Space to squeak, and to hop when you're out of the sink · R to start again",
+  });
 
   const cam = new THREE.PerspectiveCamera(fov, innerWidth / innerHeight, 0.1, 200);
   const follow = new FollowCam(s.pos);
@@ -124,13 +114,10 @@ export function setupKitchen(scene: THREE.Scene, renderer: THREE.WebGLRenderer, 
   const rollQ = new THREE.Quaternion();
   let lastBump = 0, lastSqueak = 0, riding = 0;
   const update = (dt: number) => {
-    pad.poll();
-    const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
-    s.setStick(stick.x, stick.y);
+    controls.poll();
     level.step(dt);
-    if (level.mode === "out") light.show = (level.modeFor - (KITCHEN.finaleAfter - 0.7)) / 0.6;
-    else if (light.show) light.show -= Math.min(dt, 0.05) / 0.6; // (the first frames can be slow: still fade, don't cut)
-    if (level.finished && !leaving && dt > 0) { leaving = true; goToGarden(); }
+    passage.update(dt, level.mode === "out" ? (level.modeFor - (KITCHEN.finaleAfter - 0.7)) / 0.6 : 0);
+    if (level.finished && dt > 0) passage.leave();
     const { t, squeak, paddle, heading, bump, turnRate, stillFor } = s;
     const afloat = level.mode === "water", out = level.mode === "out", flying = level.mode === "air" || level.mode === "burst" || (out && level.z > FLOOR.gardenZ);
     const skimming = level.skimming, onLake = (afloat && level.onFloor) || skimming, sledging = level.mode === "tray";

@@ -5,11 +5,12 @@
  * The rules live in src/pipes.ts; this file only draws them and wires up the controls.
  */
 import * as THREE from "three";
+import { addControls } from "./controls";
 import { onwardSearch } from "./levels";
 import { Duck } from "./duck";
+import { showHint } from "./notes";
 import { LOST, PIPES, PIPE_SPECS, PLUGHOLE, Pipe, PipesLevel } from "./pipes";
 import { PipesCamera, type CamKind } from "./pipesCamera";
-import { GamepadInput, TouchStick } from "./input";
 import { glowingPaint, piece } from "./pipesArt";
 import { PipesHud } from "./pipesHud";
 import { PipesWater } from "./pipesWater";
@@ -276,15 +277,11 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   const basis = new THREE.Matrix4();
 
   // --- Controls: arrows/WASD (up paddles on, left/right climbs the walls), space squeaks, R starts again ---
-  addEventListener("keydown", (e) => { if (e.code === "KeyR") level.restart(); else level.keyDown(e.code); });
-  addEventListener("keyup", (e) => level.keyUp(e.code));
-  const touch = new TouchStick(document.body, () => level.squeakNow());
-  const pad = new GamepadInput(() => level.squeakNow());
-  addEventListener("blur", () => { level.releaseAll(); touch.release(); });
-  addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") level.squeakNow(); });
-  const hint = document.getElementById("hint");
-  if (hint) hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to paddle and climb the walls · Tap to squeak"
-    : "Up to paddle · Left/Right to climb the walls · Space to squeak · R to start again";
+  const controls = addControls({ steers: level, press: () => level.squeakNow(), restart: () => level.restart(), keyDown: (code) => level.keyDown(code) });
+  showHint({
+    touch: "Drag to paddle and climb the walls · Tap to squeak",
+    keys: "Up to paddle · Left/Right to climb the walls · Space to squeak · R to start again",
+  });
 
   // --- The camera (src/pipesCamera.ts) ---
   const chase = new PipesCamera(level, b, { shaft: { top: whirlZ, water: landWater, downstream: landing.tangent }, aspect: innerWidth / innerHeight });
@@ -296,9 +293,7 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
   };
 
   const update = (dt: number) => {
-    pad.poll();
-    const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
-    level.setStick(stick.x, stick.y);
+    controls.poll();
     level.step(dt);
     // The picture fills with the kitchen's light as the duck nears the sink's plughole; there the kitchen takes over
     if (level.rideOver && !leaving && dt > 0) { leaving = true; goToKitchen(); }

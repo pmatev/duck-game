@@ -3,12 +3,13 @@
  * controls. The rules live in src/pool.ts, the water and the poolside in src/poolScene.ts.
  */
 import * as THREE from "three";
+import { addControls } from "./controls";
 import { Duck } from "./duck";
 import { tinted } from "./gardenView";
 import { Bits } from "./gardenWater";
 import type { GoalBook } from "./goals";
-import { GamepadInput, TouchStick } from "./input";
-import { onwardSearch } from "./levels";
+import { showHint } from "./notes";
+import { Passage } from "./passage";
 import { BASIN, FLING, PoolLevel, RACK, SWIM, type ToyKind } from "./pool";
 import { FINALE } from "./poolFinale";
 import { PoolHud } from "./poolHud";
@@ -18,7 +19,6 @@ import { PLACES } from "./poolTrips";
 import { striped } from "./slideView";
 import { celMaterial, flatMaterial, makeSun, sunDirection } from "./style";
 import { angleTo, sceneRandom } from "./sums";
-import { Whiteout } from "./whiteout";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -202,23 +202,14 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
 
   // Down the giant plughole the light fills the picture, and the next page fades in from it: home, in the bath
   // (and out of the slide's plughole this page fades in from the light)
-  const light = new Whiteout(scene, params.get("from") === "slide" ? 1 : 0);
-  let left = false;
-  // (Back in the browser may bring this page as it was: down the hole, all light)
-  addEventListener("pageshow", (e) => { if (e.persisted && left) location.reload(); });
+  const passage = new Passage(scene, params, { here: "pool", from: "slide", to: "bath", fadeIn: 0.5 });
   const hud = new PoolHud(level, goals, showGoals);
   const restart = () => { level.restart(); drops.clear(); pool.clear(); placeCamera(0); };
-  addEventListener("keydown", (e) => { if (e.code === "KeyR") restart(); else level.keyDown(e.code, e.repeat); });
-  addEventListener("keyup", (e) => level.keyUp(e.code));
-  const touch = new TouchStick(document.body, () => level.press());
-  const pad = new GamepadInput(() => level.press());
-  addEventListener("blur", () => { level.releaseAll(); touch.release(); });
-  addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") level.press(); });
-  const hint = document.getElementById("hint");
-  if (hint) {
-    Object.assign(hint.style, { background: "rgba(255,248,236,0.88)", color: "#6b5546", padding: "5px 11px", borderRadius: "8px", fontSize: "13px" });
-    hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to paddle · Tap to hop, or to let go" : "Arrow keys or WASD to paddle · Space to hop, or to let go · G for goals · R to start again";
-  }
+  const controls = addControls({ steers: level, press: () => level.press(), restart, keyDown: (code, repeat) => level.keyDown(code, repeat) });
+  showHint({
+    touch: "Drag to paddle · Tap to hop, or to let go",
+    keys: "Arrow keys or WASD to paddle · Space to hop, or to let go · G for goals · R to start again",
+  });
 
   const up = new THREE.Vector3(), tilt = new THREE.Quaternion(), tipped = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   /** Tilt something floating at (x, y) to lie along the water. */
@@ -228,9 +219,7 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
   };
   let wake = 0, lean = 0, fountain = 0, spout = 0, spoutAt = { x: 0, y: 0, z: 0 }, lastHeading = level.heading;
   const update = (dt: number) => {
-    pad.poll();
-    const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
-    level.setStick(stick.x, stick.y);
+    controls.poll();
     level.step(dt);
     const g = level, t = g.t, { red } = g;
     for (const { what, x, y, hard, z: high } of g.happened) {
@@ -375,11 +364,10 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
     pool.update(dt);
     hud.update(dt);
     placeCamera(dt);
-    if (g.finale && g.gulped >= 0) light.show = (g.gulped - 0.6) / (FINALE.leave - 0.7);
-    else if (light.show) light.show -= Math.min(dt, 0.05) / 0.5;
+    passage.update(dt, g.finale && g.gulped >= 0 ? (g.gulped - 0.6) / (FINALE.leave - 0.7) : 0);
     if (g.loose.size !== kept) { kept = g.loose.size; saveChains(g.loose); }
     // (gone home: the next visit is a new game, with all the chains on again)
-    if (g.leaving && !left) { left = true; saveChains([]); location.search = onwardSearch(location.search, "bath", "pool"); }
+    if (g.leaving && !passage.leaving) { saveChains([]); passage.leave(); }
   };
   placeCamera(0);
   return { camera: cam, update, hooks: { level, goals } };
