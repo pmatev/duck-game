@@ -8,6 +8,7 @@ import * as THREE from "three";
 import { addControls } from "./controls";
 import { onwardSearch } from "./levels";
 import { Duck } from "./duck";
+import { showHint } from "./notes";
 import { LOST, PIPES, PIPE_SPECS, PLUGHOLE, Pipe, PipesLevel } from "./pipes";
 import { PipesCamera, type CamKind } from "./pipesCamera";
 import { glowingPaint, piece } from "./pipesArt";
@@ -277,9 +278,10 @@ export function setupPipes(scene: THREE.Scene, renderer: THREE.WebGLRenderer, b:
 
   // --- Controls: arrows/WASD (up paddles on, left/right climbs the walls), space squeaks, R starts again ---
   const controls = addControls({ steers: level, press: () => level.squeakNow(), restart: () => level.restart(), keyDown: (code) => level.keyDown(code) });
-  const hint = document.getElementById("hint");
-  if (hint) hint.textContent = matchMedia("(pointer: coarse)").matches ? "Drag to paddle and climb the walls · Tap to squeak"
-    : "Up to paddle · Left/Right to climb the walls · Space to squeak · R to start again";
+  showHint({
+    touch: "Drag to paddle and climb the walls · Tap to squeak",
+    keys: "Up to paddle · Left/Right to climb the walls · Space to squeak · R to start again",
+  });
 
   // --- The camera (src/pipesCamera.ts) ---
   const chase = new PipesCamera(level, b, { shaft: { top: whirlZ, water: landWater, downstream: landing.tangent }, aspect: innerWidth / innerHeight });
