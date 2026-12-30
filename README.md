@@ -79,6 +79,7 @@ GitHub Actions runs `npm run test:play` (no video) on every pull request and pus
 | `src/slideDucklings.ts` | The ducklings coming down the slide behind the duck |
 | `src/slideWhirl.ts` | The whirlpool at the end of the slide that takes everyone down to the swimming pool |
 | `src/shout.ts` | The big words that pop up ("QUACK!", "Loop the loop!") |
+| `src/fingerHint.ts` | The hand that shows how to drag and tap, on phones and tablets |
 | `src/goalNote.ts` | The note in the corner of every level but the bath: one goal at a time, as a picture |
 | `src/heard.ts`, `src/sound.ts`, `src/soundButton.ts` | Sound: which sounds start and how loud the water is, making them, and the button that turns them off |
 | `src/pool.ts` | The swimming pool (rough version): rules for the plugs, whirlpools, toys and bottles |

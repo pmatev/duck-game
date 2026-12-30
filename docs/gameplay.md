@@ -29,6 +29,10 @@ Directions are screen directions: up paddles away from the camera, whatever way 
 
 Every level can be chosen at any time, from any other; nothing has to be unlocked. The menu shows a picture card for each level. The game stands still while it is open, and "Keep playing" (or the same key again) goes back to where you were. A chosen level always starts from its beginning, including the one you're in. The list of levels is in `src/levels.ts`, and `node scripts/level-pictures.mjs` retakes the pictures.
 
+## The hand that shows how to play
+
+On a phone or tablet a white hand shows the controls without words: it drags to and fro inside the thumbstick's ring, and once the player has steered for half a second it taps instead. It keeps out of the way while a finger is down, and shows for 6.5 s at a time with 8 s between. When the player has done both, the hand and the words at the bottom go until the next level. With a keyboard or a gamepad only the words show, and they stay. The timings are in `src/fingerHint.ts`.
+
 ## The goal note
 
 Every level but the bath shows one goal at a time in the corner: a picture of it happening, with a few words for whoever can read. A goal that's done is ticked for about 3 s, then the note moves on to the next. Any goal counts whenever it's done. Goals that can't be done from where the duck is (the last log is behind it, a ring was missed) aren't asked for. Pressing the note asks for another goal; in the swimming pool it opens the Goals page. The pictures are in `public/goals/`, taken by `node scripts/goal-pictures.mjs`.

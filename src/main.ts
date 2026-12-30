@@ -44,6 +44,7 @@ import { ROW } from "./bathDucks";
 import { BathDucksView } from "./bathDucksView";
 import { HomecomingView } from "./homecomingView";
 import { LEVELS, levelFrom, levelSearch } from "./levels";
+import { FingerHint } from "./fingerHint";
 import { GoalBook } from "./goals";
 import { LevelMenu } from "./levelMenu";
 import { PlayClock } from "./playClock";
@@ -105,6 +106,8 @@ const playable = LEVELS.some((level) => level.id === view);
 /** The level's goals: only the swimming pool has them so far. */
 const goals = view === "pool" ? new GoalBook(view, POOL_GOALS) : undefined;
 const menu = playable ? new LevelMenu(view, goals) : undefined;
+/** On a phone or tablet, a hand that shows how to play. */
+const finger = playable && matchMedia("(pointer: coarse)").matches ? new FingerHint() : undefined;
 /** How long the level is played, kept on this device. */
 const clock = playable ? new PlayClock(view) : undefined;
 if (clock) {
@@ -117,11 +120,12 @@ const ears = new Ears();
 const QUIET: Taped = { sounds: [], water: { loud: 0, bright: 0 } };
 let heard = QUIET;
 function tick(dt: number) {
-  if (menu?.poll()) clock?.touched();
+  if (menu?.poll()) { clock?.touched(); finger?.notNeeded(); }
   if (menu?.open) heard = QUIET;
   else {
     clock?.step(dt);
     update(dt);
+    finger?.update(dt);
     for (const npc of npcs) npc.update(dt);
     const now = dt > 0 ? heardNow() : undefined;
     heard = now ? { sounds: ears.listen(now, dt), water: now.water } : { ...heard, sounds: [] };
