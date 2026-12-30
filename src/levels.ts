@@ -28,6 +28,7 @@ export function levelSearch(search: string, id: string): string {
   const next = new URLSearchParams(search);
   next.delete("from"); // (which level's ending led here: only for the fade in)
   next.delete("view"); // (?view= wins over ?level=)
+  next.delete("slide"); // (which water slide: coming back to it later is a new one)
   if (id === "bath") next.delete("level");
   else next.set("level", id);
   return next.toString();
@@ -37,6 +38,7 @@ export function levelSearch(search: string, id: string): string {
 export function onwardSearch(search: string, id: string, from: string): string {
   const next = new URLSearchParams(search);
   next.delete("view"); // (?view= wins over ?level=)
+  next.delete("slide"); // (which water slide)
   next.set("level", id);
   next.set("from", from);
   return next.toString();

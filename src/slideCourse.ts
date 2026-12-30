@@ -11,7 +11,7 @@ export type Kind = "flume" | "tunnel" | "gap" | "pool";
 /** The slide's stretches, each its own colour. */
 export type Stretch = "drop" | "bends" | "hill" | "loop" | "jump" | "tunnel" | "alley" | "twins" | "plunge";
 
-interface Piece {
+export interface Piece {
   long: number;
   /** Degrees it turns (+ = left) and the pitch it ends at (degrees, + = climbing; a loop ends at 360 more). */
   turn?: number;
@@ -22,12 +22,25 @@ interface Piece {
   /** Starts a new stretch; and a name to place things by. */
   stretch?: Stretch;
   name?: string;
+  /** What's shouted once the duck is past it, and the goal that does. */
+  cheer?: string;
+  goal?: string;
 }
 
-const loop = (name: string, side: number, long = 66): Piece => ({ long, pitch: 360, side, name });
+/** What lays things along a slide: spots by piece name, and lists to add to. */
+export type Layer = ReturnType<typeof layer>;
+/** A whole slide: its pieces, top to bottom, and what lies along it. src/slideMaker.ts makes new ones. */
+export interface Plan {
+  pieces: readonly Piece[];
+  things(l: Layer): void;
+  /** The middle of the park round it (worked out from where it runs if it's left out). */
+  mid?: { x: number; y: number };
+}
 
-/** Top to bottom. */
-export const PIECES: Piece[] = [
+export const loop = (name: string, side: number, long = 66): Piece => ({ long, pitch: 360, side, name, cheer: "Loop the loop!", goal: "loop" });
+
+/** The first slide, top to bottom. */
+const PIECES: Piece[] = [
   { long: 16, pitch: -3, stretch: "drop", name: "start" },
   { long: 22, pitch: -48 },
   { long: 34, pitch: -48, name: "drop" },
@@ -50,9 +63,9 @@ export const PIECES: Piece[] = [
   { long: 60, pitch: -10, name: "alley" },
   { long: 56, turn: -120, pitch: -8, name: "bend5" },
   { long: 14, pitch: 0, stretch: "twins", name: "runIn2" },
-  loop("twin1", 7, 60),
+  { ...loop("twin1", 7, 60), cheer: undefined, goal: undefined },
   { long: 12, pitch: 0 },
-  loop("twin2", 7, 60),
+  { ...loop("twin2", 7, 60), cheer: "Double loop!", goal: "twin2" },
   { long: 34, turn: -50, pitch: -10, name: "bend6" },
   { long: 20, pitch: 30, stretch: "jump", name: "ramp2" },
   { long: 56, pitch: -40, kind: "gap", name: "jump2" },
@@ -63,6 +76,8 @@ export const PIECES: Piece[] = [
   { long: 34, pitch: 18, name: "ramp3" },
   { long: 50, pitch: -34, kind: "gap", name: "jump3" },
 ];
+/** The slide everyone rides first. */
+export const FIRST: Plan = { pieces: PIECES, things: (l) => firstThings(l), mid: { x: 125, y: 100 } };
 /** The paddling pool at the bottom: its water's height, how long and wide it is, and how far in the slide's flight ends. */
 export const POOL = { z: 3, long: 150, half: 24, in: 16 };
 
@@ -101,8 +116,12 @@ export class SlideCourse {
   /** Where the pool starts (the end of the slide), and its far side. */
   readonly length: number;
   readonly end: number;
+  /** Where something is shouted or a goal is done, on passing the end of a piece. */
+  readonly marks: { s: number; cheer?: string; goal?: string }[] = [];
+  /** The middle of the park, on the ground. */
+  readonly mid: { x: number; y: number };
 
-  constructor() {
+  constructor(readonly plan: Plan = FIRST) {
     const p = new THREE.Vector3(), way = (h: number, k: number) => new THREE.Vector3(Math.cos(k) * Math.cos(h), Math.cos(k) * Math.sin(h), Math.sin(k));
     const tilt: { up: THREE.Vector3; roll: number }[] = [];
     let heading = 0, pitch = 0, s = 0;
@@ -115,7 +134,7 @@ export class SlideCourse {
       const last = this.kinds[this.kinds.length - 1];
       if (last?.kind === kind) last.to = to; else this.kinds.push({ kind, from, to });
     };
-    for (const piece of PIECES) {
+    for (const piece of plan.pieces) {
       const n = Math.round(piece.long / STEP), turn = degToRad(piece.turn ?? 0), to = piece.pitch === undefined ? pitch : degToRad(piece.pitch);
       const over = new THREE.Vector3(Math.sin(heading), -Math.cos(heading), 0).multiplyScalar(piece.side ?? 0);
       for (let i = 1; i <= n; i++) {
@@ -128,6 +147,7 @@ export class SlideCourse {
       heading += turn;
       pitch = to > Math.PI ? to - 2 * Math.PI : to;
       if (piece.name) this.at[piece.name] = { from, to: s };
+      if (piece.cheer || piece.goal) this.marks.push({ s, cheer: piece.cheer, goal: piece.goal });
       if (piece.stretch) this.stretches.push({ name: piece.stretch, from, to: s }); else this.stretches[this.stretches.length - 1].to = s;
       run(from, s, piece.kind ?? "flume");
     }
@@ -140,6 +160,8 @@ export class SlideCourse {
     // The whole slide stands so that it ends at the pool's water
     const drop = POOL.z + FLUME.radius - FLUME.depth - p.z, fs = this.frames, last = Math.round(this.length / STEP);
     for (const f of fs) f.pos.z += drop;
+    const middle = (axis: "x" | "y") => { let low = Infinity, high = -Infinity; for (const f of fs) { low = Math.min(low, f.pos[axis]); high = Math.max(high, f.pos[axis]); } return (low + high) / 2; };
+    this.mid = plan.mid ?? { x: middle("x"), y: middle("y") };
     fs.forEach((f, i) => {
       if (i > 0 && i < last) f.along.copy(fs[i + 1].pos).sub(fs[i - 1].pos).normalize();
       const { up, roll } = tilt[i];
@@ -187,14 +209,25 @@ export class SlideCourse {
 const blank = (): Frame => ({ pos: new THREE.Vector3(), along: new THREE.Vector3(), up: new THREE.Vector3(), right: new THREE.Vector3(), curve: new THREE.Vector3(), radius: 0 });
 const scratch = blank();
 
-/** Everything to pop, fly through, ride over and hop over. */
-export function slideThings(c: SlideCourse) {
-  const at = (name: string, u: number) => lerp(c.at[name].from, c.at[name].to, u);
-  const bubbles: Spot[] = [], rings: Spot[] = [], whooshes: Spot[] = [], noodles: Spot[] = [], balls: Spot[] = [];
+/** `part`: put before every piece's name, for a slide made of parts. */
+export function layer(c: SlideCourse, part = "", things = { bubbles: [] as Spot[], rings: [] as Spot[], whooshes: [] as Spot[], noodles: [] as Spot[], balls: [] as Spot[] }) {
+  const at = (name: string, u: number) => lerp(c.at[part + name].from, c.at[part + name].to, u);
   /** A line of bubbles between two spots, `bow` higher in the middle. */
   const line = (from: number, to: number, count: number, a0: number, a1 = a0, h = 0.35, bow = 0) => {
-    for (let i = 0; i < count; i++) { const u = count > 1 ? i / (count - 1) : 0; bubbles.push({ s: lerp(from, to, u), a: lerp(a0, a1, u), h: h + bow * 4 * u * (1 - u) }); }
+    for (let i = 0; i < count; i++) { const u = count > 1 ? i / (count - 1) : 0; things.bubbles.push({ s: lerp(from, to, u), a: lerp(a0, a1, u), h: h + bow * 4 * u * (1 - u) }); }
   };
+  return { ...things, at, line, part: (name: string) => layer(c, name, things) };
+}
+
+/** Everything to pop, fly through, ride over and hop over. */
+export function slideThings(c: SlideCourse) {
+  const l = layer(c);
+  c.plan.things(l);
+  return { bubbles: l.bubbles, rings: l.rings, whooshes: l.whooshes, noodles: l.noodles, balls: l.balls };
+}
+
+/** What lies along the first slide. */
+function firstThings({ at, line, rings, whooshes, noodles, balls }: Layer) {
   // The first drop: straight down the middle, faster and faster
   line(at("start", 0.75), at("drop", 0.2), 6, 0);
   whooshes.push({ s: at("drop", 0.4), a: 0, h: 0 });
@@ -237,5 +270,4 @@ export function slideThings(c: SlideCourse) {
   whooshes.push({ s: at("plunge", 0.3), a: 0, h: 0 }, { s: at("ramp3", 0.7), a: 0, h: 0 });
   line(at("plunge", 0.5), at("ramp3", 0.5), 7, 0);
   rings.push({ s: at("jump3", 0.5), a: 0, h: 0.2 });
-  return { bubbles, rings, whooshes, noodles, balls };
 }

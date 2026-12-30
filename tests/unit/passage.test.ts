@@ -33,6 +33,16 @@ describe("Passage", () => {
     expect(p.light.show).toBeCloseTo(0.4);
   });
 
+  it("stays light on the way to another go at the level, however long the page takes", () => {
+    const p = enter("level=garden");
+    p.to("?level=garden&slide=7");
+    for (let i = 0; i < 300; i++) p.update(1 / 60, 0);
+    expect(p.light.show).toBe(1);
+    expect(address.search).toBe("?level=garden&slide=7");
+    p.leave();
+    expect(address.search).toBe("?level=garden&slide=7");
+  });
+
   it("goes on to the next level once, keeping the rest of the address", () => {
     const p = enter("from=kitchen");
     p.leave();

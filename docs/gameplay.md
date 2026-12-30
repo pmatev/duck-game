@@ -103,7 +103,8 @@ Pull the bath plug and sit in the whirlpool's calm eye for 2 s: the duck is squa
 - **On the way.** Bubbles to pop (every tenth gives a burst of speed), six rubber rings to fly through, orange arrows that whoosh the duck along, beach balls to knock flying, and foam noodles to hop over (hitting one slows the duck).
 - **The pool.** The duck skips over the water like a flat stone. Squeaking just before it touches down makes a better skip, so it goes further.
 - **The card.** Points for the ride, and the best so far, kept in the browser, with a button to slide again. R starts again any time.
-- **Down the plughole.** Six seconds after the duck comes to rest the paddling pool's plug glugs and pops out. Mum flies ahead, a whirlpool swirls the ducklings and then the duck down the plughole, and the picture fades to light. They come out of the yellow tube into the swimming pool (level 6).
+- **New slides.** The first slide is the same for everybody. Once it has been ridden, every visit is a new slide, put together from parts (bends, sweeps, hills, loops, jumps, tunnels, dips and the ball alley) by `src/slideMaker.ts`. It always has a loop and a jump, never runs through itself, and every ring on it can be caught. The card at the end offers a new slide (also Enter, or A on a gamepad), the same one again (also R) and the slide of the day, which is the same for everyone that day and remembers the day's best score. `?slide=4711` is one particular slide, `?slide=2026-12-30` a day's and `?slide=first` the first one.
+- **Down the plughole.** Six seconds after the duck comes to rest (15 on a new slide) the paddling pool's plug glugs and pops out. Mum flies ahead, a whirlpool swirls the ducklings and then the duck down the plughole, and the picture fades to light. They come out of the yellow tube into the swimming pool (level 6).
 
 ## The swimming pool (rough version)
 

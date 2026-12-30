@@ -52,13 +52,12 @@ const KEYS = { left: ["ArrowLeft", "KeyA"], right: ["ArrowRight", "KeyD"], up: [
 const { clamp } = THREE.MathUtils;
 
 export class SlideLevel {
-  readonly course = new SlideCourse();
-  readonly things = slideThings(this.course);
+  readonly things: ReturnType<typeof slideThings>;
   s = 2; v = 0; a = 0; av = 0; h = 0; vh = 0;
   /** Extra speed from whooshes. */
   extra = 0;
   /** The ducklings from the garden, coming down behind. */
-  readonly brood = new Brood(this.course.length);
+  readonly brood: Brood;
   /** The whirlpool that takes everyone on to the swimming pool. */
   readonly whirl = new Whirl();
   /** The way the duck is turned from straight along the slide (radians, + = left), and how far down the plughole it is (0..1): both only in the whirlpool. */
@@ -85,10 +84,15 @@ export class SlideLevel {
   private flipAsked = false;
   private readonly keys = new Set<string>();
   private readonly stick = new THREE.Vector2();
-  private readonly f: Frame = this.course.frame(0);
+  private readonly f: Frame;
 
-  /** `dropped`: start by falling in at the top, off the garden's wave. */
-  constructor(dropped = false) { this.restart(dropped); }
+  /** `dropped`: start by falling in at the top, off the garden's wave. `stay`: seconds at rest until the plug glugs. */
+  constructor(dropped = false, readonly course = new SlideCourse(), private readonly stay: number = WHIRL.after) {
+    this.things = slideThings(course);
+    this.brood = new Brood(course.length);
+    this.f = course.frame(0);
+    this.restart(dropped);
+  }
 
   restart(dropped = false) {
     this.s = 2; this.v = 6; this.a = this.av = this.h = this.vh = this.extra = 0;
@@ -228,7 +232,7 @@ export class SlideLevel {
       this.done.add("jump");
     }
     this.pick(was);
-    for (const name of ["loop", "twin2"]) { const end = this.course.at[name].to; if (was < end && this.s >= end) { this.done.add(name); this.cheer = name === "loop" ? "Loop the loop!" : "Double loop!"; } }
+    for (const m of this.course.marks) if (was < m.s && this.s >= m.s) { if (m.goal) this.done.add(m.goal); if (m.cheer) this.cheer = m.cheer; }
   }
 
   private turnFlip(dt: number) {
@@ -251,7 +255,7 @@ export class SlideLevel {
       if (this.whirl.on) return;
       this.v *= Math.exp(-1.5 * dt);
       this.s = Math.min(edge, this.s + this.v * dt);
-      if (this.rest > WHIRL.after) { this.v = this.av = 0; this.whirl.start([...this.brood.list, this].map((k) => ({ s: k.s, y: k.a * PER })), this.course.end, POOL.half); }
+      if (this.rest > this.stay) { this.v = this.av = 0; this.whirl.start([...this.brood.list, this].map((k) => ({ s: k.s, y: k.a * PER })), this.course.end, POOL.half); }
       return;
     }
     this.time += dt;
@@ -320,7 +324,7 @@ export class SlideLevel {
 
   goals() {
     const list: [string, string, string?][] = [
-      ["loop", "Loop the loop"], ["bubbles", "Pop most of the bubbles", `${this.popped.size}/${this.things.bubbles.length}`],
+      ...(this.course.marks.some((m) => m.goal === "loop") ? [["loop", "Loop the loop"] as [string, string]] : []), ["bubbles", "Pop most of the bubbles", `${this.popped.size}/${this.things.bubbles.length}`],
       ["rings", "Fly through every rubber ring", `${this.threaded.size}/${this.things.rings.length}`],
       ["flips", "Turn 5 flips in one ride", `${Math.min(5, this.flips)}/5`], ["skips", "Skip 7 times across the pool"],
     ];

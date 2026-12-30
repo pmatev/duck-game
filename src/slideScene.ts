@@ -148,14 +148,14 @@ export function buildFlume(scene: THREE.Object3D, b: ToThree, level: SlideLevel,
     m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(v3(f.right), v3(f.up), v3(f.along).negate()));
   };
   // The tunnel: a see-through roof, with hoops flashing past
-  const tunnel = laid.find((k) => k.kind === "tunnel")!;
+  const tunnels = laid.filter((k) => k.kind === "tunnel");
   const roof = new THREE.MeshBasicMaterial({ color: "#7CC4F0", transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false });
-  for (let i = 0; i < 5; i++) {
+  for (const tunnel of tunnels) for (let i = 0; i < 5; i++) {
     const roofGeo = strip(lerp(tunnel.from, tunnel.to, i / 5), lerp(tunnel.from, tunnel.to, (i + 1) / 5), 0.8, 15, (_s, j, f) => { const a = lerp(SIDE, 2 * Math.PI - SIDE, j / 14), r = f.radius + 0.1; return { x: r * Math.sin(a), y: -r * Math.cos(a), nx: Math.sin(a), ny: -Math.cos(a), v: a }; });
     mesh(roofGeo, roof, false).receiveShadow = false;
   }
   const hoops = [celMaterial("sponge"), celMaterial("pipShirt"), celMaterial("hotTap"), celMaterial("leaf")];
-  for (let s = tunnel.from, i = 0; s <= tunnel.to; s += 5, i++) hoop(s, FLUME.radius + 0.32, 0.2, hoops[i % 4]);
+  for (const tunnel of tunnels) for (let s = tunnel.from, i = 0; s <= tunnel.to; s += 5, i++) hoop(s, FLUME.radius + 0.32, 0.2, hoops[i % 4]);
 
   // --- The water down the flume ---
   const water = painted("slide-water", { uColor: colour(PALETTE.water), uDeep: colour("#5FB9D6"), uFoam: colour(PALETTE.bubble) }, "uniform vec3 uColor, uDeep, uFoam;", `
@@ -214,6 +214,9 @@ export function buildFlume(scene: THREE.Object3D, b: ToThree, level: SlideLevel,
   for (let s = 0; s < c.length; s += 3) spine.push(c.frame(s).pos.clone());
   const lowest = (x: number, y: number, reach: number) => spine.reduce((z, p) => (Math.hypot(p.x - x, p.y - y) < reach ? Math.min(z, p.z) : z), Infinity);
 
+  /** Whether the slide comes within `reach` of a spot. */
+  const near = (at: THREE.Vector3, reach: number) => spine.some((p) => b(p.x, p.y, p.z).distanceTo(at) < reach);
+
   // The pool, long ways on to the slide's end
   const end = c.frame(c.length), way = new THREE.Vector3(end.along.x, end.along.y, 0).normalize(), turn = Math.atan2(way.y, way.x);
   const pool = end.pos.clone().addScaledVector(way, POOL.long / 2 - POOL.in);
@@ -244,15 +247,15 @@ export function buildFlume(scene: THREE.Object3D, b: ToThree, level: SlideLevel,
     m.position.copy(b(0.5, 0, deck + 18.4));
   }
 
-  return { mesh, many, white, lowest, nearPool, inPool, pool, turn };
+  return { mesh, many, white, lowest, near, nearPool, inPool, pool, turn };
 }
 
 export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
-  const { mesh, many, white, lowest, nearPool, inPool, pool, turn } = buildFlume(scene, b, level);
+  const { mesh, many, white, lowest, near, nearPool, inPool, pool, turn } = buildFlume(scene, b, level);
   const rnd = sceneRandom(5);
 
   // --- The park ---
-  const mid = { x: 125, y: 100 };
+  const { mid } = level.course;
   const ground = painted("slide-lawn", { uGrass: colour(PALETTE.lawn) }, "uniform vec3 uGrass;", `
     c = uGrass * mix(0.94, 1.0, step(0.5, fract((vP.x + vP.y * 0.4) / 44.0 + 0.03 * noise(vP * 0.08))));
     c = mix(c, uGrass * 0.88, smoothstep(0.76, 0.78, noise(vP * 0.16)));`);
@@ -287,11 +290,13 @@ export function buildSlide(scene: THREE.Scene, b: ToThree, level: SlideLevel) {
   const puffs: Place[] = [];
   for (let i = 0; i < 16; i++) {
     const a = rnd() * 6.283, d = 190 + 260 * rnd(), at = b(mid.x + d * Math.cos(a), mid.y + d * Math.sin(a), 150 + 130 * rnd()), k = 10 + 9 * rnd();
+    if (near(at, 2.6 * k + 9)) continue; // (never one the slide runs through)
     for (const [x, y, z, r] of [[0, 0, 0, 1], [1.1, -0.2, 0.2, 0.75], [-1.1, -0.15, -0.1, 0.8], [0.5, 0.4, -0.2, 0.7], [-2, -0.35, 0.1, 0.45], [2, -0.38, 0, 0.45]]) puffs.push({ at: at.clone().add(new THREE.Vector3(x * k, y * k, z * k)), size: new THREE.Vector3(r * k, 0.75 * r * k, r * k) });
   }
   many(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: "#FDFEFF" }), puffs, false);
   const wedge = (count: number, odd: boolean, r: number) => mergeGeometries(Array.from({ length: count / 2 }, (_, i) => new THREE.SphereGeometry(r, 5, 20, ((2 * i + (odd ? 1 : 0)) / count) * 2 * Math.PI, (2 * Math.PI) / count)));
-  const balloons = ([[-60, 150, 170, "hotTap"], [330, 210, 130, "sponge"], [150, -110, 150, "pipShirt"], [60, 330, 110, "coldTap"]] as [number, number, number, PaletteKey][]).map(([x, y, z, key]) => {
+  const balloons = ([[-185, 50, 170, "hotTap"], [205, 110, 130, "sponge"], [25, -210, 150, "pipShirt"], [-65, 230, 110, "coldTap"]] as [number, number, number, PaletteKey][]).filter(([x, y]) => lowest(mid.x + x, mid.y + y, 32) === Infinity).map(([dx, dy, z, key]) => {
+    const x = mid.x + dx, y = mid.y + dy;
     const g = new THREE.Group();
     for (const odd of [false, true]) { const m = new THREE.Mesh(wedge(12, odd, 14).scale(1, 1.12, 1), odd ? white : celMaterial(key)); g.add(m); }
     const basket = new THREE.Mesh(new THREE.CylinderGeometry(3, 2.5, 4, 16).translate(0, -25, 0), celMaterial("boardWood"));

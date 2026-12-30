@@ -13,7 +13,11 @@ import { SLIDE, SlideLevel } from "./slide";
 import { FLUME, POOL, type Spot } from "./slideCourse";
 import { PER } from "./slideDucklings";
 import { WHIRL } from "./slideWhirl";
-import { SlideHud } from "./slideHud";
+import { best, SlideHud } from "./slideHud";
+import { chooseSlide, newSeed, slideFor } from "./slideMaker";
+import { onwardSearch } from "./levels";
+import { dayOf } from "./playClock";
+import { loadSave } from "./save";
 import { buildSlide } from "./slideScene";
 import { celMaterial, flatMaterial, makeSun, sunDirection } from "./style";
 import { angleTo, sceneRandom } from "./sums";
@@ -48,6 +52,10 @@ const MUM_OFF = 0.7;
 /** The plug popping out: how high it goes, how far off it lands (units), and how long that takes (s). */
 const PLUG = { high: 6, far: 12, time: 1.3 };
 
+/** Seconds at rest before the plug pops on any slide but the first: time to choose another ride. */
+const STAY = 15;
+const withSlide = (search: string, seed: string) => { const next = new URLSearchParams(search); next.set("slide", seed); return next.toString(); };
+
 export interface SlideHooks { level: SlideLevel }
 
 /** Bright wedges round and round, for beach balls and rubber rings. `along`: which way the stripes go. */
@@ -70,7 +78,10 @@ export function striped(colours: string[], along: "x" | "y", count: number) {
 }
 
 export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchParams): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: SlideHooks } {
-  const zoom = Number(params.get("zoom")) || 1, swept = params.get("from") === "garden", level = new SlideLevel(swept), c = level.course, v3 = (p: THREE.Vector3) => b(p.x, p.y, p.z);
+  const zoom = Number(params.get("zoom")) || 1, swept = params.get("from") === "garden", today = dayOf(new Date()), choice = chooseSlide(params.get("slide"), today, !!loadSave().slide?.ridden || best() > 0);
+  const level = new SlideLevel(swept, slideFor(choice), choice.which === "first" ? undefined : STAY), c = level.course, v3 = (p: THREE.Vector3) => b(p.x, p.y, p.z);
+  // (so that this page brought back, or loaded again, is the same slide)
+  if (!params.has("slide")) history.replaceState(null, "", `?${withSlide(location.search, choice.seed)}`);
   scene.fog = null;
   const sun = makeSun(30, new THREE.Vector3(), 60);
   sun.shadow.normalBias = 0.14; // (the flume curves away from the sun, which speckles it otherwise)
@@ -206,12 +217,15 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   };
 
   const restart = () => { level.restart(); drops.clear(); park.clear(); for (const r of rings) r.since = -1; mumRing.position.copy(mumAt); mum.object.position.set(0, 0, 0); light.show = 0; placeCamera(0); };
-  const hud = new SlideHud(level, restart);
-  // (the score card starts it again too, with Enter or a gamepad's A)
+  /** Off to another slide. */
+  const ride = (seed: string) => passage.to(withSlide(onwardSearch(location.search, "slide", "slide"), seed));
+  const another = () => ride(newSeed());
+  const hud = new SlideHud(level, choice.which, today, { again: () => again(), another, ofTheDay: () => ride(dayOf(new Date())) });
+  // (on the score card Enter or a gamepad's A is a new slide)
   const again = () => { if (!passage.leaving) restart(); };
   const controls = addControls({
-    steers: level, press: () => level.press(), padPress: () => (level.carded ? restart() : level.press()), restart: again,
-    keyDown: (code, repeat) => { if (level.carded && code === "Enter") again(); else level.keyDown(code, repeat); },
+    steers: level, press: () => level.press(), padPress: () => (level.carded ? another() : level.press()), restart: again,
+    keyDown: (code, repeat) => { if (level.carded && code === "Enter") another(); else level.keyDown(code, repeat); },
   });
   showHint({
     touch: "Drag to steer · Tap to hop, and again in the air to flip",
