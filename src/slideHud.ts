@@ -1,5 +1,6 @@
 /** The water slide's on-screen notes: the goal, the count, cheers and the card at the end, which goes again when the whirlpool carries everyone on. It only reads the level. */
 import { GoalNote } from "./goalNote";
+import { pill } from "./notes";
 import { Shout } from "./shout";
 import type { SlideLevel } from "./slide";
 
@@ -11,7 +12,7 @@ function keep(score: number) { try { localStorage.setItem(BEST, String(score)); 
 
 export class SlideHud {
   private readonly note: GoalNote;
-  private readonly counter = document.createElement("div");
+  private readonly counter: HTMLElement;
   private readonly shout = new Shout();
   private readonly card = document.createElement("div");
   private readonly lines = document.createElement("div");
@@ -24,8 +25,7 @@ export class SlideHud {
   constructor(private readonly level: SlideLevel, again: () => void) {
     const paper = { position: "fixed", background: "rgba(255,248,236,0.92)", color: "#6b5546", borderRadius: "10px", userSelect: "none" };
     this.note = new GoalNote("slide", () => level.goals());
-    this.counter.id = "score";
-    Object.assign(this.counter.style, paper, { top: "116px", right: "12px", padding: "6px 16px", borderRadius: "18px", font: "700 17px/1.4 system-ui, sans-serif", pointerEvents: "none" });
+    this.counter = pill("score", { top: "116px", right: "12px" });
     this.card.id = "finale";
     Object.assign(this.card.style, paper, { left: "50%", bottom: "5%", transform: "translateX(-50%)", padding: "12px 26px", font: "600 15px/1.6 system-ui, sans-serif", textAlign: "center", display: "none", width: "max-content", maxWidth: "88vw", boxSizing: "border-box", whiteSpace: "pre-line" });
     this.title.style.font = "700 22px/1.4 system-ui, sans-serif";
@@ -40,7 +40,7 @@ export class SlideHud {
     };
     this.card.append(this.title, this.lines,
       button("play-again", "Slide again!", { marginTop: "8px", padding: "7px 22px", borderRadius: "20px", background: "#F2C94C", color: "#5a4636", font: "700 16px system-ui, sans-serif" }, again));
-    document.body.append(this.counter, this.card);
+    document.body.append(this.card);
   }
 
   update(dt: number) {

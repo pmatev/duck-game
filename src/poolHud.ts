@@ -1,6 +1,7 @@
 /** The swimming pool's on-screen notes: the goal being gone for, how the game you're in is going, and cheers. It only reads the level. */
 import { GoalCard } from "./goalNote";
 import type { Goal, GoalBook } from "./goals";
+import { Count } from "./notes";
 import type { PoolLevel } from "./pool";
 import { PLACES, TRIP } from "./poolTrips";
 import { Shout } from "./shout";
@@ -46,11 +47,9 @@ export class PoolHud {
   /** Goals just done, waiting to be shown ticked, and seconds the first of them has been up. */
   private ticked: Goal[] = [];
   private tickedFor = 0;
-  private readonly pill = document.createElement("div");
+  private readonly pill: Count;
   private readonly shout: Shout;
   private readonly prompt = document.createElement("div");
-  private pillText = "";
-  private width = 0;
   private best = best();
   private seen = { fed: 0, down: 0, time: 0 };
   private readonly key = matchMedia("(pointer: coarse)").matches ? "Tap" : "Space";
@@ -59,12 +58,10 @@ export class PoolHud {
   constructor(private readonly level: PoolLevel, private readonly goals: GoalBook, showGoals: () => void) {
     const paper = { position: "fixed", background: "rgba(255,248,236,0.92)", color: "#6b5546", borderRadius: "10px", userSelect: "none", pointerEvents: "none" };
     this.note = new GoalCard(goals.level, showGoals);
-    this.pill.id = "score";
-    Object.assign(this.pill.style, paper, { top: "12px", left: "50%", transform: "translateX(-50%)", padding: "6px 16px", borderRadius: "18px", font: "700 17px/1.4 system-ui, sans-serif", whiteSpace: "nowrap" });
     this.prompt.id = "let-go";
     Object.assign(this.prompt.style, paper, { left: "50%", bottom: "9%", padding: "10px 26px", borderRadius: "26px", background: "#F2C94C", color: "#5a4636", font: "800 22px/1.3 system-ui, sans-serif", whiteSpace: "nowrap", display: "none" });
     // (the cheer lies over the pill, and the prompt over both)
-    document.body.append(this.pill);
+    this.pill = new Count("score", this.note, true);
     this.shout = new Shout();
     document.body.append(this.prompt);
   }
@@ -79,17 +76,9 @@ export class PoolHud {
     }
     this.ticked.push(...this.goals.add(g.done));
     if (this.ticked.length && (this.tickedFor += dt) > TICKED) { this.ticked.shift(); this.tickedFor = 0; }
-    const done = this.ticked.at(0), goal = done ?? this.goals.picked, moved = this.note.show(goal && { name: goal.id, label: goal.label, done: !!done }), pill = statusText(g, this.best);
-    if (moved || pill !== this.pillText || innerWidth !== this.width) {
-      this.pill.textContent = this.pillText = pill;
-      this.pill.style.display = pill ? "" : "none";
-      this.width = innerWidth;
-      // Where the two would meet (a phone, a small window), or the pill would reach the Levels button, it goes under them
-      const half = this.pill.offsetWidth / 2, corner = document.getElementById("levels-button")?.offsetLeft ?? innerWidth;
-      const meets = (!!goal && this.note.right + 10 > innerWidth / 2 - half) || innerWidth / 2 + half + 10 > corner;
-      this.pill.style.top = meets ? `${Math.max(74, goal ? this.note.bottom + 10 : 0)}px` : "12px";
-      this.shout.below(meets ? this.pill.offsetTop + this.pill.offsetHeight + 8 : 0);
-    }
+    const done = this.ticked.at(0), goal = done ?? this.goals.picked, moved = this.note.show(goal && { name: goal.id, label: goal.label, done: !!done });
+    this.pill.show(statusText(g, this.best), moved);
+    this.shout.below(this.pill.under);
     this.shout.update(dt, g.cheer);
     // Where Space does something special, that's said big
     const say = promptText(g, this.key);
