@@ -205,6 +205,17 @@ test.describe("pool on a phone", () => {
     expect(pill.y).toBeGreaterThanOrEqual(note.y + note.height);
     expect(pill.x + pill.width).toBeLessThanOrEqual(390);
   });
+  test("a long cheer fits across the screen, under the other notes", async ({ game }) => {
+    const cheer = game.page.locator("#cheer");
+    await place(game, RED.x + 1, RED.y);
+    for (let i = 0; i < 40 && await cheer.textContent() !== "Feed the plughole!"; i++) await game.step(3);
+    await expect(cheer).toHaveText("Feed the plughole!");
+    await expect(cheer).toHaveCSS("opacity", "1");
+    const box = (await cheer.boundingBox())!, pill = (await game.page.locator("#score").boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    expect(box.y).toBeGreaterThanOrEqual(pill.y + pill.height);
+  });
 });
 
 test.describe("pool showcase", () => {
