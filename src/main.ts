@@ -24,7 +24,7 @@ import { DuckSim, EDGE_PAD } from "./sim";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { Float } from "./float";
 import { shownSwell, Water } from "./water";
-import { GamepadInput, TouchStick } from "./input";
+import { addControls } from "./controls";
 import { loadCast, Npc, type CastName } from "./cast";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Foam } from "./foam";
@@ -399,13 +399,7 @@ function setupBath(): THREE.Camera {
   const s = (sim = new DuckSim(TUB_WATER, new THREE.Vector2(-camOffset.x, camOffset.z), new THREE.Vector2(1.0, -0.3), -40));
   const f = (follow = new FollowCam(s.pos));
   placeCamera(f.focus);
-  addEventListener("keydown", (e) => s.keyDown(e.code));
-  addEventListener("keyup", (e) => s.keyUp(e.code));
-  // Touch: drag anywhere to paddle, tap to squeak. Gamepad: left stick / d-pad, A squeaks. Mouse: click squeaks.
-  const touch = new TouchStick(document.body, () => s.squeakNow());
-  const pad = new GamepadInput(() => s.squeakNow());
-  addEventListener("blur", () => { s.releaseAll(); touch.release(); });
-  addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") s.squeakNow(); });
+  const controls = addControls({ steers: s, press: () => s.squeakNow(), keyDown: (code) => s.keyDown(code) });
   if (matchMedia("(pointer: coarse)").matches) {
     const hint = document.getElementById("hint");
     if (hint) hint.textContent = "Drag to paddle · Tap to squeak";
@@ -446,9 +440,7 @@ function setupBath(): THREE.Camera {
   /** 0..1, eases in while surfing: leans the duck down the face and lets the camera look further ahead. */
   let riding = 0;
   update = (dt) => {
-    pad.poll();
-    const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
-    s.setStick(stick.x, stick.y);
+    controls.poll();
     const here = wv.sample(s.pos.x, s.pos.y), current = tp.flowAt(s.pos.x, s.pos.y), swirl = wp.flowAt(s.pos.x, s.pos.y);
     back?.update(dt, s.pos, flowAt);
     const arriving = back?.level.arriving ? back.level.duck : undefined;
