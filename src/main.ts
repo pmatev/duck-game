@@ -47,6 +47,7 @@ import { LEVELS, levelFrom, levelSearch } from "./levels";
 import { FingerHint } from "./fingerHint";
 import { GoalBook } from "./goals";
 import { LevelMenu } from "./levelMenu";
+import { showHint } from "./notes";
 import { PlayClock } from "./playClock";
 import { POOL_GOALS } from "./poolGoals";
 import { bathScene, Ears, gardenScene, kitchenScene, pipesScene, poolScene, slideScene, type Scene } from "./heard";
@@ -400,10 +401,7 @@ function setupBath(): THREE.Camera {
   const f = (follow = new FollowCam(s.pos));
   placeCamera(f.focus);
   const controls = addControls({ steers: s, press: () => s.squeakNow(), keyDown: (code) => s.keyDown(code) });
-  if (matchMedia("(pointer: coarse)").matches) {
-    const hint = document.getElementById("hint");
-    if (hint) hint.textContent = "Drag to paddle · Tap to squeak";
-  }
+  showHint({ touch: "Drag to paddle · Tap to squeak", keys: "Arrow keys or WASD to paddle · Space to squeak" });
 
   // Soap foam: drifts, clumps and merges, and gets pushed out of the duck's way. ?foam= picks the look.
   const look = (FOAM_LOOKS as readonly string[]).includes(params.get("foam") ?? "") ? params.get("foam") as FoamLook : "mix";
