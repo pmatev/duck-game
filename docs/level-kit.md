@@ -10,7 +10,7 @@ Goal: a new level starts from shared parts instead of a copy of the last level. 
 | --- | --- |
 | Fading in from the last level and out to the next, and coming back with the browser's Back button | the bath, in `main.ts`, and `pipesView.ts`, which differ (see step 5) |
 | Ducklings: following in a line, and being drawn | `garden.ts`, `slideDucklings.ts`, `poolDucklings.ts` and the three views |
-| Starting a level, and its test hooks | one branch and one block per level in `main.ts` |
+| A level's test hooks | one block per level in `main.ts` |
 
 ## Steps
 
@@ -21,8 +21,8 @@ Each is one PR or more, within the size limits, and leaves every level working. 
 3. [x] **Cheers.** `Shout` in `src/shout.ts` pops up a big word. The garden, slide, pool and the bath's homecoming use it. It shrinks a word that is too wide for the window.
 4. [x] **Controls.** `addControls` in `src/controls.ts` wires up keys, touch, gamepad, mouse and focus for a level. Each level passes what its button does and how it restarts, so its own rules stay (the slide restarts from its card, the garden doesn't restart while leaving). Every level is on it; the bath has nothing to restart, so it leaves that out.
 5. [x] **Coming and going.** `Passage` in `src/passage.ts` does the fade in, the fade out, the next address and the Back button. The kitchen, garden, slide and pool are on it. The bath and the pipes stay as they are: the duck comes into both by falling or bobbing up, not out of the light, and the pipes start the ride again on Back without loading the page again.
-6. [ ] **Ducklings.** One module to draw a duckling, and one for following in a line if the three levels' rules turn out to be alike. Where they really differ, leave them apart.
-7. [ ] **Starting a level.** Each level brings its own setup and test hooks in one shape, and `main.ts` looks it up from the list in `levels.ts` instead of naming every level. `window.__game` keeps its names and what they do. (The inspection views stay in `main.ts`: Peter turned down moving them.)
+6. [ ] **Ducklings.** The three levels' rules for following in a line really differ, so they stay apart: the garden's swim in two files at a distance measured through the air, the pool's ease along behind one another on the flat, and the slide's do what the duck did at the same spot of the slide. Each level also poses them for its own moments. What they share is `tinted` (a duck of another colour), which sits in `gardenView.ts`. Left: give it a module of its own with the duckling's colour, once open work is off `slideView.ts`.
+7. [ ] **Starting a level.** `startLevel` in `src/startLevel.ts` sets a level up by its id: a new level adds one line there (its setup, what it sounds like, whether it looks after its camera's field of view), and `main.ts` names none of them for that. The bath is still set up in `main.ts`. Left: each level brings its own test hooks (`window.__game.pipes` and so on, which are still in `main.ts`) in the same way, and the note at the top of `levels.ts` says "a setup branch in main.ts", which is now the line in `startLevel.ts`. `window.__game` keeps its names and what they do. (The inspection views stay in `main.ts`: Peter turned down moving them.)
 8. [ ] **A page for starting a level.** `docs/new-level.md`: the smallest level that runs, made only of kit parts, and what to add (list entry, picture, tests, a `same-behaviour` session).
 
 Not in the kit: each level's own rules, map, scenery, camera and water. Cameras and water look alike in code, but how they feel and look is Peter's call.

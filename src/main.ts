@@ -33,11 +33,7 @@ import { Waves } from "./waves";
 import { FrameTimer } from "./fps";
 import { Tap } from "./tap";
 import { TapView } from "./tapView";
-import { setupPipes, type PipesHooks } from "./pipesView";
-import { setupKitchen, type KitchenHooks } from "./kitchenView";
-import { setupGarden, type GardenHooks } from "./gardenView";
-import { setupPool, type PoolHooks } from "./poolView";
-import { setupSlide, type SlideHooks } from "./slideView";
+import { startLevel } from "./startLevel";
 import { WHIRL, Whirlpool } from "./whirlpool";
 import { WhirlView } from "./whirlView";
 import { ROW } from "./bathDucks";
@@ -50,7 +46,7 @@ import { LevelMenu } from "./levelMenu";
 import { showHint } from "./notes";
 import { PlayClock } from "./playClock";
 import { POOL_GOALS } from "./poolGoals";
-import { bathScene, Ears, gardenScene, kitchenScene, pipesScene, poolScene, slideScene, type Scene } from "./heard";
+import { bathScene, Ears, type Scene } from "./heard";
 import { soundtrack, type Taped } from "./sound";
 import { addSound } from "./soundButton";
 import { sceneRandom } from "./sums";
@@ -135,25 +131,20 @@ function tick(dt: number) {
 }
 /** This frame of the level being played, for the ears. */
 function heardNow(): Scene | undefined {
-  if (pipes) return pipesScene(pipes.level);
-  if (kitchen) return kitchenScene(kitchen.level);
-  if (garden) return gardenScene(garden.level);
-  if (slide) return slideScene(slide.level);
-  if (pool) return poolScene(pool.level);
+  if (playing) return playing.heard();
   if (!sim) return undefined;
   const { squeak, bump, surfing, vel, flow } = sim, speed = Math.hypot(vel.x - flow.x, vel.y - flow.y);
   return bathScene({ squeak, bump, surfing, speed }, tap?.level ?? 0, whirl?.level ?? 0, whirl?.gulped ?? -1, !!won?.level.landed.length || !!home?.level.happened.some((h) => h.what === "splash"));
 }
 let waves: Waves | undefined;
 let tap: Tap | undefined;
-let pipes: PipesHooks | undefined;
-let kitchen: KitchenHooks | undefined;
-let garden: GardenHooks | undefined;
-let slide: SlideHooks | undefined;
-let pool: PoolHooks | undefined;
 let whirl: Whirlpool | undefined;
 let home: HomecomingView | undefined;
 let won: BathDucksView | undefined;
+
+/** The level being played, any but the bath (src/startLevel.ts). */
+const playing = startLevel(view, { scene, renderer, b, params, fov: blenderFov(38), goals, showGoals: () => menu?.showGoals() });
+const { pipes, kitchen, garden, slide, pool } = playing?.hooks ?? {};
 
 if (view === "poses") {
   camera = setupPoseSheet();
@@ -163,31 +154,8 @@ if (view === "poses") {
   camera = setupFaceCompare();
 } else if (view === "walks") {
   camera = setupWalks();
-} else if (view === "pipes") {
-  const p = setupPipes(scene, renderer, b, params);
-  pipes = p.hooks;
-  update = p.update;
-  camera = p.camera;
-} else if (view === "kitchen") {
-  const k = setupKitchen(scene, renderer, b, params, blenderFov(38));
-  kitchen = k.hooks;
-  update = k.update;
-  camera = k.camera;
-} else if (view === "garden") {
-  const g = setupGarden(scene, b, params, blenderFov(38));
-  garden = g.hooks;
-  update = g.update;
-  camera = g.camera;
-} else if (view === "slide") {
-  const w = setupSlide(scene, b, params);
-  slide = w.hooks;
-  update = w.update;
-  camera = w.camera;
-} else if (view === "pool") {
-  const p = setupPool(scene, b, params, blenderFov(38), goals!, () => menu?.showGoals());
-  pool = p.hooks;
-  update = p.update;
-  camera = p.camera;
+} else if (playing) {
+  ({ camera, update } = playing);
 } else {
   camera = setupBath();
 }
@@ -532,7 +500,7 @@ function resize() {
   const aspect = innerWidth / innerHeight;
   if (camera instanceof THREE.PerspectiveCamera) {
     camera.aspect = aspect;
-    if (!pipes && !slide) camera.fov = blenderFov(38, aspect);
+    if (!playing?.ownFov) camera.fov = blenderFov(38, aspect);
     camera.updateProjectionMatrix();
   } else if (camera instanceof THREE.OrthographicCamera) {
     camera.top = camera.right / aspect;
@@ -585,11 +553,7 @@ if (params.has("test")) {
       return new Promise<string>((done) => { reader.onload = () => done(reader.result as string); reader.readAsDataURL(new Blob([wav as BlobPart], { type: "audio/wav" })); });
     },
     state() {
-      if (pipes) return { ...pipes.level.state(), frame };
-      if (kitchen) return { ...kitchen.level.state(), frame };
-      if (garden) return { ...garden.level.state(), frame };
-      if (slide) return { ...slide.level.state(), frame };
-      if (pool) return { ...pool.level.state(), frame };
+      if (playing) return { ...playing.state(), frame };
       if (!sim) return { frame };
       return {
         ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0,
@@ -728,7 +692,7 @@ if (params.has("test")) {
       settle() { pool?.level.round.settle(); return game.step(0); },
     },
     /** The level being played (for the goals' pictures), and where a spot in it is on the screen (pixels). */
-    get level() { return (pipes ?? kitchen ?? garden ?? slide ?? pool)?.level; },
+    get level() { return playing?.level; },
     onScreen(x: number, y: number, z: number) {
       camera.updateMatrixWorld();
       const p = b(x, y, z).project(camera);
