@@ -16,14 +16,14 @@ export interface ControlsFor {
   press(): void;
   /** What A on a gamepad does, where it isn't the same as `press`. */
   padPress?(): void;
-  /** R: start again. */
-  restart(): void;
+  /** R: start again (left out where there's nothing to start again, like the bath). */
+  restart?(): void;
 }
 
 /** Wire up the controls. Call `poll` at the start of every update, before the level's own step. */
 export function addControls(level: ControlsFor): { poll(): void } {
   const { steers } = level;
-  addEventListener("keydown", (e) => { if (e.code === "KeyR") level.restart(); else level.keyDown(e.code, e.repeat); });
+  addEventListener("keydown", (e) => { if (e.code === "KeyR") level.restart?.(); else level.keyDown(e.code, e.repeat); });
   addEventListener("keyup", (e) => steers.keyUp(e.code));
   const touch = new TouchStick(document.body, () => level.press());
   const pad = new GamepadInput(() => (level.padPress ? level.padPress() : level.press()));
