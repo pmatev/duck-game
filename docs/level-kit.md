@@ -2,7 +2,7 @@
 
 Goal: a new level starts from shared parts instead of a copy of the last level. The nightly maintainability check ([maintainability.md](maintainability.md)) works through the steps below, up to three a night, until every level uses the kit.
 
-**Building a level now?** Use the parts marked done. Don't wait for the others: build the level the quickest way, and the nightly run moves it onto the kit later.
+**Building a level now?** Start from the example in [new-level.md](new-level.md) and use the parts marked done. Don't wait for the others: build the level the quickest way, and the nightly run moves it onto the kit later.
 
 ## What the levels repeat today
 
@@ -22,7 +22,7 @@ Each is one PR or more, within the size limits, and leaves every level working. 
 5. [x] **Coming and going.** `Passage` in `src/passage.ts` does the fade in, the fade out, the next address and the Back button. The kitchen, garden, slide and pool are on it. The bath and the pipes stay as they are: the duck comes into both by falling or bobbing up, not out of the light, and the pipes start the ride again on Back without loading the page again.
 6. [ ] **Ducklings.** The three levels' rules for following in a line really differ, so they stay apart: the garden's swim in two files at a distance measured through the air, the pool's ease along behind one another on the flat, and the slide's do what the duck did at the same spot of the slide. Each level also poses them for its own moments. What they share is `tinted` (a duck of another colour), which sits in `gardenView.ts`. Left: give it a module of its own with the duckling's colour, once open work is off `slideView.ts`.
 7. [ ] **Starting a level.** `startLevel` in `src/startLevel.ts` sets a level up by its id: a new level adds one line there (its setup, what it sounds like, whether it looks after its camera's field of view), and `main.ts` names none of them for that. The bath is still set up in `main.ts`. What its tests and pictures can do to it in test mode (`window.__game.pipes` and so on) is a block per level in `src/levelTests.ts`. Left, once open work is off `levels.ts`: the note at the top of it says "a setup branch in main.ts", which is now the line in `startLevel.ts`. `window.__game` keeps its names and what they do. (The inspection views stay in `main.ts`: Peter turned down moving them.)
-8. [ ] **A page for starting a level.** `docs/new-level.md`: the smallest level that runs, made only of kit parts, and what to add (list entry, picture, tests, a `same-behaviour` session).
+8. [x] **A page for starting a level.** [new-level.md](new-level.md): the smallest level that runs, made only of kit parts, and what to add (list entry, picture, tests, a `same-behaviour` session). Keep its code working when a part it uses changes.
 
 Not in the kit: each level's own rules, map, scenery, camera and water. Cameras and water look alike in code, but how they feel and look is Peter's call.
 
