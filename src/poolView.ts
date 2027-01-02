@@ -4,9 +4,8 @@
  */
 import * as THREE from "three";
 import { addControls } from "./controls";
+import { Drops } from "./drops";
 import { Duck } from "./duck";
-import { tinted } from "./gardenView";
-import { Bits } from "./gardenWater";
 import type { GoalBook } from "./goals";
 import { showHint } from "./notes";
 import { Passage } from "./passage";
@@ -17,8 +16,9 @@ import { buildPool, PLUG_COLOURS } from "./poolScene";
 import { loadChains, saveChains } from "./poolSave";
 import { PLACES } from "./poolTrips";
 import { striped } from "./slideView";
-import { celMaterial, flatMaterial, makeSun, sunDirection } from "./style";
+import { celMaterial, makeSun, sunDirection } from "./style";
 import { angleTo, sceneRandom } from "./sums";
+import { duckling, tinted } from "./tinted";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -145,7 +145,7 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
   });
 
   // The ducklings round the green plug, and the hen asleep on her lilo
-  const little = level.round.list.map(() => { const d = tinted(0.3, "duckling"); scene.add(d.object); return { d }; });
+  const little = level.round.list.map(() => { const d = duckling(0.3); scene.add(d.object); return { d }; });
   const small = little[0].d.object.scale.clone();
   const lilo = new THREE.Group(), hen = tinted(0.62, "hen"), zed = sign("Zzz…");
   const slab = new THREE.Shape(), [lx, ly, lr] = [2.7, 1.55, 0.6];
@@ -159,14 +159,7 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
   lilo.add(bed, pillow, hen.object, zed);
   scene.add(lilo);
 
-  const drops = new Bits(scene, b, new THREE.IcosahedronGeometry(1, 1), flatMaterial("bubble"), 420, SWIM.gravity, (k) => 1 - 0.7 * k);
-  const rnd = sceneRandom(3);
-  const burst = (x: number, y: number, z: number, count: number, wide: number, high: number, drop = 0.16) => {
-    for (let i = 0; i < count; i++) {
-      const a = rnd() * 6.283, v = wide * (0.3 + 0.7 * rnd());
-      drops.add(x + 0.3 * Math.cos(a), y + 0.3 * Math.sin(a), z, v * Math.cos(a), v * Math.sin(a), high * (0.4 + 0.6 * rnd()), drop * (0.6 + 0.9 * rnd()), 0.5 + 0.06 * high);
-    }
-  };
+  const rnd = sceneRandom(3), drops = new Drops(scene, b, 420, SWIM.gravity, rnd);
 
   const cam = new THREE.PerspectiveCamera(fov, innerWidth / innerHeight, 0.5, 500);
   const eye = { x: 0, y: 6, far: 1, lane: 0, feed: 0, round: 0, pick: 0, trip: 0, finale: 0, start: 1, shake: 0 };
@@ -224,27 +217,27 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
     const g = level, t = g.t, { red } = g;
     for (const { what, x, y, hard, z: high } of g.happened) {
       const z = high ?? g.waterAt(x, y);
-      if (what === "splash") { burst(x, y, z, Math.round(10 + 34 * hard), 3 + 4 * hard, 4 + 7 * hard); if (high === undefined) pool.ripple(x, y, hard); }
-      else if (what === "glug") { burst(x, y, z + 0.4, 12, 3, 8); pool.ripple(x, y, 0.35); }
-      else if (what === "hiccup") { burst(x, y, z, 10, 3, 6); pool.ripple(x, y, 0.4); }
-      else if (what === "burp") { if (!g.finale) fountain = 0.9; burst(x, y, 0.5, 90, 9, 20, 0.26); pool.ripple(x, y, 1); eye.shake = 1; }
-      else if (what === "pop") { burst(x, y, 0.3, 30, 4, 13); pool.ripple(x, y, 0.6); }
-      else if (what === "plug") { burst(x, y, 0.2, 26, 4, 10); pool.ripple(x, y, 0.8); }
-      else if (what === "fling") { burst(x, y, z, 26, 6, 6); pool.ripple(x, y, 0.7); eye.shake = Math.max(eye.shake, 0.5 * hard); }
-      else if (what === "knock" && hard > 0.15) burst(x, y, 0.4, Math.round(4 + 8 * hard), 4, 5, 0.12);
-      else if (what === "bump") { burst(x, y, z, Math.round(6 + 24 * hard), 4, 6); if (high === undefined) pool.ripple(x, y, 0.3 + 0.5 * hard); if (hard > 0.5) eye.shake = Math.max(eye.shake, 0.6); }
-      else if (what === "chain") { burst(x, y, 0.3, 40, 6, 9); pool.ripple(x, y, 0.9); }
-      else if (what === "join") { burst(x, y, z + 0.3, 8, 3, 6, 0.12); pool.ripple(x, y, 0.3); }
+      if (what === "splash") { drops.burst(x, y, z, Math.round(10 + 34 * hard), 3 + 4 * hard, 4 + 7 * hard); if (high === undefined) pool.ripple(x, y, hard); }
+      else if (what === "glug") { drops.burst(x, y, z + 0.4, 12, 3, 8); pool.ripple(x, y, 0.35); }
+      else if (what === "hiccup") { drops.burst(x, y, z, 10, 3, 6); pool.ripple(x, y, 0.4); }
+      else if (what === "burp") { if (!g.finale) fountain = 0.9; drops.burst(x, y, 0.5, 90, 9, 20, 0.26); pool.ripple(x, y, 1); eye.shake = 1; }
+      else if (what === "pop") { drops.burst(x, y, 0.3, 30, 4, 13); pool.ripple(x, y, 0.6); }
+      else if (what === "plug") { drops.burst(x, y, 0.2, 26, 4, 10); pool.ripple(x, y, 0.8); }
+      else if (what === "fling") { drops.burst(x, y, z, 26, 6, 6); pool.ripple(x, y, 0.7); eye.shake = Math.max(eye.shake, 0.5 * hard); }
+      else if (what === "knock" && hard > 0.15) drops.burst(x, y, 0.4, Math.round(4 + 8 * hard), 4, 5, 0.12);
+      else if (what === "bump") { drops.burst(x, y, z, Math.round(6 + 24 * hard), 4, 6); if (high === undefined) pool.ripple(x, y, 0.3 + 0.5 * hard); if (hard > 0.5) eye.shake = Math.max(eye.shake, 0.6); }
+      else if (what === "chain") { drops.burst(x, y, 0.3, 40, 6, 9); pool.ripple(x, y, 0.9); }
+      else if (what === "join") { drops.burst(x, y, z + 0.3, 8, 3, 6, 0.12); pool.ripple(x, y, 0.3); }
       else if (what === "rumble") { eye.shake = 0.6; pool.ripple(x, y, 0.5); }
       else if (what === "spout") { spout = 0.8; spoutAt = { x, y, z: g.h }; pool.ripple(x, y, 0.8); eye.shake = 0.6; }
-      else if (what === "dive") { burst(x, y, 0.2, 110, 10, 17, 0.26); pool.ripple(x, y, 1); eye.shake = 1; }
+      else if (what === "dive") { drops.burst(x, y, 0.2, 110, 10, 17, 0.26); pool.ripple(x, y, 1); eye.shake = 1; }
     }
-    if (fountain > 0) { fountain -= dt; burst(red.x, red.y, 0.3, 7, 3.5, 22, 0.28); }
-    if (spout > 0) { spout -= dt; burst(spoutAt.x, spoutAt.y, spoutAt.z, 6, 2, 19, 0.24); }
+    if (fountain > 0) { fountain -= dt; drops.burst(red.x, red.y, 0.3, 7, 3.5, 22, 0.28); }
+    if (spout > 0) { spout -= dt; drops.burst(spoutAt.x, spoutAt.y, spoutAt.z, 6, 2, 19, 0.24); }
     // The fountain whose turn it is bubbles, and rumbles once it's picked
     if (g.trip && dt > 0 && (g.trip.phase === "pick" || g.trip.phase === "rumble")) {
       const p = PLACES[g.trip.at], loud = g.trip.phase === "rumble";
-      if (rnd() < (loud ? 60 : 22) * dt) burst(p.fountain.x, p.fountain.y, p.name === "baby" ? p.z : 0.1, loud ? 5 : 3, 2, loud ? 9 : 6, 0.16);
+      if (rnd() < (loud ? 60 : 22) * dt) drops.burst(p.fountain.x, p.fountain.y, p.name === "baby" ? p.z : 0.1, loud ? 5 : 3, 2, loud ? 9 : 6, 0.16);
     }
 
     // --- The duck ---

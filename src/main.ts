@@ -24,7 +24,7 @@ import { DuckSim, EDGE_PAD } from "./sim";
 import { CAMERA_DISTANCE, FollowCam } from "./camera";
 import { Float } from "./float";
 import { shownSwell, Water } from "./water";
-import { GamepadInput, TouchStick } from "./input";
+import { addControls } from "./controls";
 import { loadCast, Npc, type CastName } from "./cast";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Foam } from "./foam";
@@ -33,22 +33,21 @@ import { Waves } from "./waves";
 import { FrameTimer } from "./fps";
 import { Tap } from "./tap";
 import { TapView } from "./tapView";
-import { setupPipes, type PipesHooks } from "./pipesView";
-import { setupKitchen, type KitchenHooks } from "./kitchenView";
-import { setupGarden, type GardenHooks } from "./gardenView";
-import { setupPool, type PoolHooks } from "./poolView";
-import { setupSlide, type SlideHooks } from "./slideView";
+import { levelTests } from "./levelTests";
+import { startLevel } from "./startLevel";
 import { WHIRL, Whirlpool } from "./whirlpool";
 import { WhirlView } from "./whirlView";
 import { ROW } from "./bathDucks";
 import { BathDucksView } from "./bathDucksView";
 import { HomecomingView } from "./homecomingView";
 import { LEVELS, levelFrom, levelSearch } from "./levels";
+import { FingerHint } from "./fingerHint";
 import { GoalBook } from "./goals";
 import { LevelMenu } from "./levelMenu";
+import { showHint } from "./notes";
 import { PlayClock } from "./playClock";
 import { POOL_GOALS } from "./poolGoals";
-import { bathScene, Ears, gardenScene, kitchenScene, pipesScene, poolScene, slideScene, type Scene } from "./heard";
+import { bathScene, Ears, type Scene } from "./heard";
 import { soundtrack, type Taped } from "./sound";
 import { addSound } from "./soundButton";
 import { sceneRandom } from "./sums";
@@ -105,6 +104,8 @@ const playable = LEVELS.some((level) => level.id === view);
 /** The level's goals: only the swimming pool has them so far. */
 const goals = view === "pool" ? new GoalBook(view, POOL_GOALS) : undefined;
 const menu = playable ? new LevelMenu(view, goals) : undefined;
+/** On a phone or tablet, a hand that shows how to play. */
+const finger = playable && matchMedia("(pointer: coarse)").matches ? new FingerHint() : undefined;
 /** How long the level is played, kept on this device. */
 const clock = playable ? new PlayClock(view) : undefined;
 if (clock) {
@@ -117,11 +118,12 @@ const ears = new Ears();
 const QUIET: Taped = { sounds: [], water: { loud: 0, bright: 0 } };
 let heard = QUIET;
 function tick(dt: number) {
-  if (menu?.poll()) clock?.touched();
+  if (menu?.poll()) { clock?.touched(); finger?.notNeeded(); }
   if (menu?.open) heard = QUIET;
   else {
     clock?.step(dt);
     update(dt);
+    finger?.update(dt);
     for (const npc of npcs) npc.update(dt);
     const now = dt > 0 ? heardNow() : undefined;
     heard = now ? { sounds: ears.listen(now, dt), water: now.water } : { ...heard, sounds: [] };
@@ -130,25 +132,19 @@ function tick(dt: number) {
 }
 /** This frame of the level being played, for the ears. */
 function heardNow(): Scene | undefined {
-  if (pipes) return pipesScene(pipes.level);
-  if (kitchen) return kitchenScene(kitchen.level);
-  if (garden) return gardenScene(garden.level);
-  if (slide) return slideScene(slide.level);
-  if (pool) return poolScene(pool.level);
+  if (playing) return playing.heard();
   if (!sim) return undefined;
   const { squeak, bump, surfing, vel, flow } = sim, speed = Math.hypot(vel.x - flow.x, vel.y - flow.y);
   return bathScene({ squeak, bump, surfing, speed }, tap?.level ?? 0, whirl?.level ?? 0, whirl?.gulped ?? -1, !!won?.level.landed.length || !!home?.level.happened.some((h) => h.what === "splash"));
 }
 let waves: Waves | undefined;
 let tap: Tap | undefined;
-let pipes: PipesHooks | undefined;
-let kitchen: KitchenHooks | undefined;
-let garden: GardenHooks | undefined;
-let slide: SlideHooks | undefined;
-let pool: PoolHooks | undefined;
 let whirl: Whirlpool | undefined;
 let home: HomecomingView | undefined;
 let won: BathDucksView | undefined;
+
+/** The level being played, any but the bath (src/startLevel.ts). */
+const playing = startLevel(view, { scene, renderer, b, params, fov: blenderFov(38), goals, showGoals: () => menu?.showGoals() });
 
 if (view === "poses") {
   camera = setupPoseSheet();
@@ -158,31 +154,8 @@ if (view === "poses") {
   camera = setupFaceCompare();
 } else if (view === "walks") {
   camera = setupWalks();
-} else if (view === "pipes") {
-  const p = setupPipes(scene, renderer, b, params);
-  pipes = p.hooks;
-  update = p.update;
-  camera = p.camera;
-} else if (view === "kitchen") {
-  const k = setupKitchen(scene, renderer, b, params, blenderFov(38));
-  kitchen = k.hooks;
-  update = k.update;
-  camera = k.camera;
-} else if (view === "garden") {
-  const g = setupGarden(scene, b, params, blenderFov(38));
-  garden = g.hooks;
-  update = g.update;
-  camera = g.camera;
-} else if (view === "slide") {
-  const w = setupSlide(scene, b, params);
-  slide = w.hooks;
-  update = w.update;
-  camera = w.camera;
-} else if (view === "pool") {
-  const p = setupPool(scene, b, params, blenderFov(38), goals!, () => menu?.showGoals());
-  pool = p.hooks;
-  update = p.update;
-  camera = p.camera;
+} else if (playing) {
+  ({ camera, update } = playing);
 } else {
   camera = setupBath();
 }
@@ -395,17 +368,8 @@ function setupBath(): THREE.Camera {
   const s = (sim = new DuckSim(TUB_WATER, new THREE.Vector2(-camOffset.x, camOffset.z), new THREE.Vector2(1.0, -0.3), -40));
   const f = (follow = new FollowCam(s.pos));
   placeCamera(f.focus);
-  addEventListener("keydown", (e) => s.keyDown(e.code));
-  addEventListener("keyup", (e) => s.keyUp(e.code));
-  // Touch: drag anywhere to paddle, tap to squeak. Gamepad: left stick / d-pad, A squeaks. Mouse: click squeaks.
-  const touch = new TouchStick(document.body, () => s.squeakNow());
-  const pad = new GamepadInput(() => s.squeakNow());
-  addEventListener("blur", () => { s.releaseAll(); touch.release(); });
-  addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") s.squeakNow(); });
-  if (matchMedia("(pointer: coarse)").matches) {
-    const hint = document.getElementById("hint");
-    if (hint) hint.textContent = "Drag to paddle · Tap to squeak";
-  }
+  const controls = addControls({ steers: s, press: () => s.squeakNow(), keyDown: (code) => s.keyDown(code) });
+  showHint({ touch: "Drag to paddle · Tap to squeak", keys: "Arrow keys or WASD to paddle · Space to squeak" });
 
   // Soap foam: drifts, clumps and merges, and gets pushed out of the duck's way. ?foam= picks the look.
   const look = (FOAM_LOOKS as readonly string[]).includes(params.get("foam") ?? "") ? params.get("foam") as FoamLook : "mix";
@@ -442,9 +406,7 @@ function setupBath(): THREE.Camera {
   /** 0..1, eases in while surfing: leans the duck down the face and lets the camera look further ahead. */
   let riding = 0;
   update = (dt) => {
-    pad.poll();
-    const stick = Math.hypot(touch.stick.x, touch.stick.y) > 0 ? touch.stick : pad.stick;
-    s.setStick(stick.x, stick.y);
+    controls.poll();
     const here = wv.sample(s.pos.x, s.pos.y), current = tp.flowAt(s.pos.x, s.pos.y), swirl = wp.flowAt(s.pos.x, s.pos.y);
     back?.update(dt, s.pos, flowAt);
     const arriving = back?.level.arriving ? back.level.duck : undefined;
@@ -538,7 +500,7 @@ function resize() {
   const aspect = innerWidth / innerHeight;
   if (camera instanceof THREE.PerspectiveCamera) {
     camera.aspect = aspect;
-    if (!pipes && !slide) camera.fov = blenderFov(38, aspect);
+    if (!playing?.ownFov) camera.fov = blenderFov(38, aspect);
     camera.updateProjectionMatrix();
   } else if (camera instanceof THREE.OrthographicCamera) {
     camera.top = camera.right / aspect;
@@ -591,11 +553,7 @@ if (params.has("test")) {
       return new Promise<string>((done) => { reader.onload = () => done(reader.result as string); reader.readAsDataURL(new Blob([wav as BlobPart], { type: "audio/wav" })); });
     },
     state() {
-      if (pipes) return { ...pipes.level.state(), frame };
-      if (kitchen) return { ...kitchen.level.state(), frame };
-      if (garden) return { ...garden.level.state(), frame };
-      if (slide) return { ...slide.level.state(), frame };
-      if (pool) return { ...pool.level.state(), frame };
+      if (playing) return { ...playing.state(), frame };
       if (!sim) return { frame };
       return {
         ...sim.state(), frame, pitch: float?.pitch ?? 0, height: float?.height ?? 0,
@@ -668,73 +626,9 @@ if (params.has("test")) {
         x: n.object.position.x, y: -n.object.position.z, turn: THREE.MathUtils.radToDeg(n.object.rotation.y),
       }));
     },
-    /** Level 2 (?level=pipes): put the duck in a pipe, start a surge, and which camera shows. */
-    pipes: {
-      place(pipe: string, s: number, angle = 0, speed?: number) { pipes?.level.place(pipe, s, angle, speed); update(0); return game.step(0); },
-      surge(pipe: string, height?: number, at = 0) { pipes?.level.surge(pipe, height, at); },
-      camera() { return pipes?.camera() ?? null; },
-      /** How deep under the pipes' water the camera is (units; negative = in the air). */
-      cameraUnderWater() { return pipes?.cameraUnderWater() ?? null; },
-      /** How deep in the pipes' water the duck sits (units; negative = floating above it). */
-      duckUnderWater() { return pipes?.duckUnderWater() ?? null; },
-      /** The water's clock (s) and foam. */
-      water() { return pipes?.water() ?? null; },
-      ripplePeak() { return pipes?.ripplePeak() ?? null; },
-      /** How far the kitchen's light has filled the picture at the top of the spiral (0..1). */
-      whiteout() { return pipes?.whiteout() ?? null; },
-      /** The long pipe: pieces drawn, and its lost buttons. */
-      wind() { return pipes?.wind() ?? null; },
-      /** Count `n` of the long pipe's buttons as caught already (to film the last one). */
-      caught(n: number) { if (pipes) pipes.level.wind.caught = n; },
-    },
-    /** The kitchen (?level=kitchen): put the duck or a floating thing somewhere, turn the tap, or set how full it is. */
-    kitchen: {
-      place(x: number, y: number, headingDeg?: number, z?: number) { kitchen?.level.place(x, y, headingDeg, z); return game.step(0); },
-      placeToy(kind: string, x: number, y: number) { kitchen?.level.toys.find((o) => o.kind === kind)?.pos.set(x, y); return game.step(0); },
-      forward() { const f = kitchen?.level.sim.forward; return f ? { x: f.x, y: f.y } : null; },
-      turnTap() { kitchen?.level.turnTap(); return game.step(0); },
-      setLevel(z: number) { if (kitchen) kitchen.level.level = z; return game.step(0); },
-    },
-    /** The garden (?level=garden): put the duck along the stream or on the pond, or count ducklings as found (to film the ending). */
-    garden: {
-      place(s: number, d = 0) { garden?.level.place(s, d); return game.step(0); },
-      placeOnPond(x: number, y: number, headingDeg?: number) { garden?.level.placeOnPond(x, y, headingDeg); return game.step(0); },
-      forward() { const f = garden?.level.sim.forward; return f ? { x: f.x, y: f.y } : null; },
-      ducklings() { return garden?.level.ducklings.map((k) => ({ state: k.state, x: k.pos.x, y: k.pos.y, z: k.pos.z })) ?? []; },
-      find(n: number) { garden?.level.ducklings.slice(0, n).forEach((k) => { k.state = "following"; }); return game.step(0); },
-      /** The arrow keys that steer towards `d` units left of the stream's middle, a little way ahead. */
-      keysToLane(d: number) {
-        if (!garden) return [];
-        const g = garden.level, p = g.course.toWorld(g.s + 4, d), f = g.sim.forward, dx = p.x - g.sim.pos.x, dy = p.y - g.sim.pos.y, l = Math.hypot(dx, dy);
-        const x = (dx * f.y - dy * f.x) / l, y = (dx * f.x + dy * f.y) / l;
-        return [...(x > 0.2 ? ["ArrowRight"] : x < -0.2 ? ["ArrowLeft"] : []), ...(y > 0.38 ? ["ArrowUp"] : y < -0.38 ? ["ArrowDown"] : [])];
-      },
-    },
-    /** The water slide (?level=slide): put the duck somewhere on it, where its named pieces are, and a steer for the next thing to catch. */
-    slide: {
-      place(s: number, a = 0) { slide?.level.place(s, a); update(0); return game.step(0); },
-      where(name: string) { return slide?.level.course.at[name] ?? null; },
-      /** The keys a player after every bubble and ring would hold now, and whether they'd press Space. */
-      play() {
-        if (!slide) return { hold: [], press: false };
-        const g = slide.level, next = [...g.things.bubbles, ...g.things.rings].filter((o) => o.s > g.s + 1).sort((p, q) => p.s - q.s)[0];
-        const x = next ? 4 * (next.a - g.a) - 1.4 * g.av : 0, noodle = g.things.noodles.some((o) => o.s > g.s && o.s < g.s + 0.3 * g.v);
-        return {
-          hold: x > 0.5 ? ["ArrowRight"] : x < -0.5 ? ["ArrowLeft"] : [],
-          press: (g.afloat && noodle) || (g.kind === "gap" && g.flipping < 0) || (g.kind === "pool" && g.vh < 0 && g.h < 1),
-        };
-      },
-    },
-    /** The swimming pool (?level=pool): put the duck somewhere, have toys already down the red plughole and the burp on its way, the ducklings already at the green plug, or all four chains off the giant one. `level` is the game itself, for the goals' pictures (scripts/goal-pictures.mjs). */
-    pool: {
-      get level() { return pool?.level; },
-      place(x: number, y: number, headingDeg?: number) { pool?.level.place(x, y, headingDeg); update(0); return game.step(0); },
-      feed(n: number) { pool?.level.stuff(n); return game.step(0); },
-      unchain() { pool?.level.unchain(); return game.step(0); },
-      settle() { pool?.level.round.settle(); return game.step(0); },
-    },
+    ...levelTests(playing?.hooks ?? {}, { update: () => update(0), show: (): object => game.step(0) }),
     /** The level being played (for the goals' pictures), and where a spot in it is on the screen (pixels). */
-    get level() { return (pipes ?? kitchen ?? garden ?? slide ?? pool)?.level; },
+    get level() { return playing?.level; },
     onScreen(x: number, y: number, z: number) {
       camera.updateMatrixWorld();
       const p = b(x, y, z).project(camera);
