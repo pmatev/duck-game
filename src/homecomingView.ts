@@ -1,11 +1,10 @@
 /** Drawing the arrival back in the bath (see src/homecoming.ts): the ducklings, the spray and the welcome. */
 import * as THREE from "three";
+import { Drops } from "./drops";
 import type { FlowAt } from "./floaters";
-import { Bits } from "./gardenWater";
 import { HOME, Homecoming } from "./homecoming";
 import { Shout } from "./shout";
 import type { Bounds } from "./sim";
-import { flatMaterial } from "./style";
 import { seededRandom } from "./sums";
 import { duckling } from "./tinted";
 import { Whiteout } from "./whiteout";
@@ -13,7 +12,7 @@ import { Whiteout } from "./whiteout";
 export class HomecomingView {
   readonly level: Homecoming;
   private readonly little;
-  private readonly drops: Bits;
+  private readonly drops: Drops;
   private readonly light: Whiteout;
   private readonly shout = new Shout();
   private word = "";
@@ -23,15 +22,12 @@ export class HomecomingView {
   constructor(scene: THREE.Scene, private readonly b: (x: number, y: number, z: number) => THREE.Vector3, bounds: Bounds, private readonly z: number, hole: { x: number; y: number }, to: { x: number; y: number }, private readonly heightAt: (x: number, y: number) => number, private readonly splash: (x: number, y: number, height: number) => void) {
     this.level = new Homecoming(bounds, hole, to);
     this.light = new Whiteout(scene, 1);
-    this.drops = new Bits(scene, b, new THREE.IcosahedronGeometry(1, 1), flatMaterial("bubble"), 260, HOME.gravity, (k) => 1 - 0.7 * k);
+    this.drops = new Drops(scene, b, 260, HOME.gravity, this.random);
     this.little = this.level.ducklings.map(() => { const d = duckling(0.24); d.object.visible = false; scene.add(d.object); return d; });
   }
 
   private burst(x: number, y: number, count: number, wide: number, high: number, size: number) {
-    for (let i = 0; i < count; i++) {
-      const a = this.random() * 6.283, v = wide * (0.3 + 0.7 * this.random());
-      this.drops.add(x, y, this.z, v * Math.cos(a), v * Math.sin(a), high * (0.4 + 0.6 * this.random()), size * (0.6 + 0.8 * this.random()), 0.5 + 0.06 * high);
-    }
+    this.drops.burst(x, y, this.z, count, wide, high, size, { ring: 0, vary: 0.8 });
   }
 
   update(dt: number, duck: { x: number; y: number }, flowAt: FlowAt) {

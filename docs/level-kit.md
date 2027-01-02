@@ -17,6 +17,7 @@ A new level starts from shared parts instead of a copy of the last level. The pl
 | Counts | `Count` in `src/notes.ts` | Counts at the top, keeping clear of the goal note and the Levels button. `pill` is the shape it's drawn on, for a count with a place of its own (the slide's points). |
 | Cheers | `Shout` in `src/shout.ts` | Pops up a big word, and shrinks one that is too wide for the window. |
 | Ducklings and hens | `duckling` and `tinted` in `src/tinted.ts` | The duck in another colour and size. |
+| Splashes | `Drops` in `src/drops.ts` | White drops that fly up and fall. `burst` throws a ringful of them out of a spot. `Bits` under it draws pieces of any other shape, like the garden's foam. |
 | Small sums | `src/sums.ts` | `angleTo` turns by the shortest way round. `sceneRandom` gives the same random numbers every run, for scenery, splashes and drops (`seededRandom` is the same with slightly different rounding, for the rules that already use it). |
 
 ## What stays apart, and why

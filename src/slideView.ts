@@ -4,8 +4,8 @@
  */
 import * as THREE from "three";
 import { addControls } from "./controls";
+import { Drops } from "./drops";
 import { Duck } from "./duck";
-import { Bits } from "./gardenWater";
 import { showHint } from "./notes";
 import { Passage } from "./passage";
 import { SLIDE, SlideLevel } from "./slide";
@@ -14,7 +14,7 @@ import { PER } from "./slideDucklings";
 import { WHIRL } from "./slideWhirl";
 import { SlideHud } from "./slideHud";
 import { buildSlide } from "./slideScene";
-import { celMaterial, flatMaterial, makeSun, sunDirection } from "./style";
+import { celMaterial, makeSun, sunDirection } from "./style";
 import { angleTo, sceneRandom } from "./sums";
 import { duckling, tinted } from "./tinted";
 
@@ -146,8 +146,7 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
     scene.add(g);
   });
 
-  const drops = new Bits(scene, b, new THREE.IcosahedronGeometry(1, 1), flatMaterial("bubble"), 360, SLIDE.gravity, (k) => 1 - 0.7 * k);
-  const rnd = sceneRandom(3);
+  const rnd = sceneRandom(3), drops = new Drops(scene, b, 360, SLIDE.gravity, rnd);
   /** Drops flying up round a spot, carried along at `v`. */
   const burst = (p: THREE.Vector3, up: THREE.Vector3, v: THREE.Vector3, count: number, hard: number, size = 0.12) => {
     for (let i = 0; i < count; i++) {

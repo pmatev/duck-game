@@ -3,12 +3,12 @@
  * crest, the planks it knocks out of the fence, and the water slide it is heading for, standing in the park next door.
  */
 import * as THREE from "three";
+import { Drops } from "./drops";
 import type { GardenLevel } from "./garden";
 import { FENCE, PARK, SURGE } from "./gardenWave";
-import { Bits } from "./gardenWater";
 import { SlideLevel } from "./slide";
 import { buildFlume, colour, clock, painted } from "./slideScene";
-import { flatMaterial, PALETTE } from "./style";
+import { PALETTE } from "./style";
 import { sceneRandom } from "./sums";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
@@ -24,7 +24,7 @@ export class WaveView {
   private readonly wave: THREE.Mesh;
   private readonly park = new THREE.Group();
   private readonly planks: { mesh: THREE.Mesh; home: THREE.Vector3; v: THREE.Vector3; spin: THREE.Vector3 }[] = [];
-  private readonly spray: Bits;
+  private readonly spray: Drops;
   /** Seconds since the fence burst (-1: still standing). */
   private burst = -1;
   private spraying = 0;
@@ -46,7 +46,7 @@ export class WaveView {
     this.wave.frustumCulled = false;
     this.wave.receiveShadow = true;
     scene.add(this.wave);
-    this.spray = new Bits(scene, b, new THREE.IcosahedronGeometry(1, 1), flatMaterial("bubble"), 260, 14, (k) => 1 - 0.6 * k);
+    this.spray = new Drops(scene, b, 260, 14, this.rnd, 0.6);
 
     // The slide next door
     this.park.scale.setScalar(PARK.scale);

@@ -1,13 +1,13 @@
 /** Drawing the ducks won for goals (src/bathDucks.ts): the duck's model standing still, each in its own colour, and what it wears. */
 import * as THREE from "three";
 import { BathDucks, DUCKS, ROW, wonDucks, type Extra } from "./bathDucks";
+import { Drops } from "./drops";
 import { Duck } from "./duck";
 import type { FlowAt } from "./floaters";
-import { Bits } from "./gardenWater";
 import { POOL_GOALS } from "./poolGoals";
 import { changeSave, loadSave } from "./save";
 import type { Bounds } from "./sim";
-import { celMaterial, flatMaterial, type PaletteKey } from "./style";
+import { celMaterial, type PaletteKey } from "./style";
 import { seededRandom } from "./sums";
 
 /** Size of one, as a share of the duck model (the player's is 0.5). */
@@ -20,7 +20,7 @@ export class BathDucksView {
   private readonly objects: THREE.Group[];
   /** Beaks and eyes are the same on all of them, so each is drawn in one go. */
   private readonly shared: THREE.InstancedMesh[] = [];
-  private readonly drops: Bits;
+  private readonly drops: Drops;
   private readonly random = seededRandom(31);
   private readonly materials = new Map<PaletteKey, THREE.Material>();
   private readonly parts: Record<"duck" | "beak" | "eye", THREE.BufferGeometry>;
@@ -48,7 +48,7 @@ export class BathDucksView {
       this.shared.push(m);
       scene.add(m);
     }
-    this.drops = new Bits(scene, b, new THREE.IcosahedronGeometry(1, 1), flatMaterial("bubble"), 80, ROW.gravity, (k) => 1 - 0.7 * k);
+    this.drops = new Drops(scene, b, 80, ROW.gravity, this.random);
   }
 
   private cel(key: PaletteKey) { return this.materials.get(key) ?? this.materials.set(key, celMaterial(key)).get(key)!; }
@@ -78,10 +78,7 @@ export class BathDucksView {
     const { level } = this;
     level.step(dt, movers, flowAt);
     if (level.landed.length && !this.all) changeSave((s) => { s.bath = [...new Set([...s.bath, ...level.landed.map((k) => k.id)])]; });
-    for (const k of level.landed) for (let i = 0; i < 12; i++) {
-      const a = this.random() * 6.283, v = 1.3 * (0.3 + 0.7 * this.random());
-      this.drops.add(k.x, k.y, this.z, v * Math.cos(a), v * Math.sin(a), 3 * (0.4 + 0.6 * this.random()), 0.06 * (0.6 + 0.8 * this.random()), 0.6);
-    }
+    for (const k of level.landed) this.drops.burst(k.x, k.y, this.z, 12, 1.3, 3, 0.06, { ring: 0, vary: 0.8, life: 0.6 });
     level.ducks.forEach((k, i) => {
       const o = this.objects[i], rise = k.state === "afloat" ? this.heightAt(k.x, k.y) + 0.015 * Math.sin(level.t * 2 + i * 1.7) : k.z;
       o.visible = k.state !== "waiting";

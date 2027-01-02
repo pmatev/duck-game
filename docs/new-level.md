@@ -147,6 +147,7 @@ A level is something Peter sees, hears and plays, so it goes to him as a Lane B 
 | Goals that stay done between visits | `GoalBook` in `src/goals.ts`; for now `main.ts` makes one for the pool only |
 | Ducklings, and ducks of any other colour | `duckling` and `tinted` in `src/tinted.ts` |
 | The duck bobbing and tilting on the water | `Float` in `src/float.ts` |
+| Splashes | `Drops` in `src/drops.ts` |
 | Turning the shortest way, and random scenery that's the same every time | `angleTo` and `sceneRandom` in `src/sums.ts` |
 | Colours and cartoon shading | `PALETTE`, `celMaterial` and `flatMaterial` in `src/style.ts` |
 
