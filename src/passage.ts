@@ -21,9 +21,9 @@ export class Passage {
   /** On its way to the next level, whose page is loading: nothing may start again now. */
   leaving = false;
 
-  /** `params`: this page's address. It opens in the light only if it was reached from the end of the level before. */
+  /** `params`: this page's address. It opens in the light only if it was reached from the end of the level before, or of this one. */
   constructor(scene: THREE.Scene, params: URLSearchParams, private readonly way: Way) {
-    this.light = new Whiteout(scene, params.get("from") === way.from ? 1 : 0);
+    this.light = new Whiteout(scene, params.get("from") === way.from || params.get("from") === way.here ? 1 : 0);
     // Back from the next level, the browser may bring this page back just as it was left: start the level again
     addEventListener("pageshow", (e) => { if (e.persisted && this.leaving) location.reload(); });
   }
@@ -31,7 +31,8 @@ export class Passage {
   /** Every update: `out` is how much of the picture the light at the level's end covers by now (0..1); while it's 0, any light left fades away. */
   update(dt: number, out: number) {
     const { light } = this;
-    if (out) light.show = out;
+    if (this.leaving) light.show = Math.max(light.show, out); // (it stays light until the next page is there)
+    else if (out) light.show = out;
     else if (light.show) light.show -= Math.min(dt, 0.05) / this.way.fadeIn; // (the first frames can be slow: still fade, don't cut)
   }
 
@@ -40,5 +41,13 @@ export class Passage {
     if (this.leaving) return;
     this.leaving = true;
     location.search = onwardSearch(location.search, this.way.to, this.way.here);
+  }
+
+  /** Somewhere else instead, straight into the light: another go at this level, laid out anew. */
+  to(search: string) {
+    if (this.leaving) return;
+    this.leaving = true;
+    this.light.show = 1;
+    location.search = search;
   }
 }

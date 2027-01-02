@@ -16,6 +16,8 @@ export interface Save {
   bath: string[];
   /** The sound is turned off. */
   muted?: boolean;
+  /** The water slide: whether the first one has been ridden to the end, and the best score on the slide of the day, with its day. */
+  slide?: { ridden: boolean; day: string; best: number };
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -35,6 +37,7 @@ export function saveFrom(kept: string | null): Save {
     played: only(s.played, (x) => only(x, seconds)),
     bath: Array.isArray(s.bath) ? s.bath.filter((x) => typeof x === "string") : [],
     ...(s.muted === true ? { muted: true } : {}),
+    ...(isRecord(s.slide) ? { slide: { ridden: s.slide.ridden === true, day: typeof s.slide.day === "string" ? s.slide.day : "", best: seconds(s.slide.best) ?? 0 } } : {}),
   };
 }
 

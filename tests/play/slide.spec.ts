@@ -123,3 +123,66 @@ test.describe("slide showcase", () => {
     await ride(game, 12, atRest, true);
   });
 });
+
+/** To the card at the end, from the last ramp. */
+async function finish(game: Game) {
+  const end = await game.page.evaluate(() => (window as any).__game.level.course.length as number);
+  await slide(game, "place", end - 60);
+  await ride(game, 30, atRest);
+  await game.seconds(2);
+  await expect(game.page.locator("#finale")).toBeVisible();
+}
+const loaded = (game: Game) => game.page.waitForFunction(() => (window as any).__ready === true);
+const seedOf = (game: Game) => new URL(game.page.url()).searchParams.get("slide");
+const length = (game: Game) => game.page.evaluate(() => (window as any).__game.level.course.length as number);
+
+test("slide: the card leads to a new slide, that's still the same one when the page loads again", async ({ game }) => {
+  const first = await length(game);
+  await finish(game);
+  await Promise.all([game.page.waitForEvent("load"), game.page.locator("#new-slide").click()]);
+  await loaded(game);
+  const seed = seedOf(game), now = await length(game);
+  expect(Number(seed)).toBeGreaterThan(0);
+  expect(now).not.toBe(first);
+  await game.page.reload();
+  await loaded(game);
+  expect(await length(game)).toBe(now);
+  // Back is the slide before, not yet another one
+  await game.page.goBack();
+  await loaded(game);
+  expect(await length(game)).toBe(first);
+  await game.page.goForward();
+  await loaded(game);
+  expect(await length(game)).toBe(now);
+  // On from here it's the swimming pool as ever, after longer to choose; and the next visit is a new slide
+  await finish(game);
+  await game.seconds(7);
+  await expect(game.page.locator("#finale")).toBeVisible();
+  await game.page.keyboard.press("m");
+  await Promise.all([game.page.waitForEvent("load"), game.page.locator(".card[data-level=slide]").click()]);
+  await loaded(game);
+  expect(seedOf(game)).not.toBe(seed);
+  expect(Number(seedOf(game))).toBeGreaterThan(0);
+});
+
+test("slide: the slide of the day keeps the day's best score", async ({ game }) => {
+  await finish(game);
+  await Promise.all([game.page.waitForEvent("load"), (async () => { await game.page.locator("#day-slide").focus(); await game.page.keyboard.press("Enter"); })()]);
+  await loaded(game);
+  expect(seedOf(game)).toMatch(/^\d{4}-\d\d-\d\d$/);
+  await finish(game);
+  await expect(game.page.locator("#finale")).toContainText("Slide of the day:");
+  await expect(game.page.locator("#day-slide")).toHaveCount(0);
+  await game.page.locator("#play-again").click();
+  await finish(game);
+  await expect(game.page.locator("#finale")).toContainText("Your best:");
+});
+
+for (const seed of ["22", "11"]) test.describe("slide showcase, new slides", () => {
+  test.use({ ripples: true, viewport: { width: 1280, height: 720 }, query: `level=slide&slide=${seed}` });
+  test(`a new slide, number ${seed}`, async ({ game }) => {
+    test.skip(!game.recording, "only for the clips");
+    await slide(game, "place", (await length(game)) * 0.13);
+    await ride(game, 19.5, undefined, true);
+  });
+});
