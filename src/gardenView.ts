@@ -13,7 +13,8 @@ import { GardenWater, waterZ } from "./gardenWater";
 import { showHint } from "./notes";
 import { Passage } from "./passage";
 import { HULL_CALM } from "./ripples";
-import { celMaterial, makeSun, PALETTE, sunDirection, type PaletteKey } from "./style";
+import { celMaterial, makeSun, PALETTE, sunDirection } from "./style";
+import { duckling, tinted } from "./tinted";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -41,13 +42,6 @@ const SEEN = 60;
 
 export interface GardenHooks { level: GardenLevel; whiteout: () => number }
 
-/** A duck of another colour. */
-export function tinted(scale: number, key: PaletteKey) {
-  const duck = new Duck(scale), mat = celMaterial(key);
-  duck.object.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.material as THREE.Material).name === "cel-duck") m.material = mat; });
-  return duck;
-}
-
 export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchParams, fov: number): { camera: THREE.PerspectiveCamera; update: (dt: number) => void; hooks: GardenHooks } {
   const zoom = Number(params.get("zoom")) || 1;
   const level = new GardenLevel(new THREE.Vector2(1, 0)), s = level.sim, c = level.course;
@@ -59,7 +53,7 @@ export function setupGarden(scene: THREE.Scene, b: ToThree, params: URLSearchPar
   // In from the kitchen's light, and out into the slide's
   const passage = new Passage(scene, params, { here: "garden", from: "kitchen", to: "slide", fadeIn: 0.6 }), { light } = passage;
 
-  const duck = new Duck(0.5), mum = tinted(MUM, "hen"), little = level.ducklings.map(() => tinted(DUCKLING, "duckling"));
+  const duck = new Duck(0.5), mum = tinted(MUM, "hen"), little = level.ducklings.map(() => duckling(DUCKLING));
   scene.add(duck.object, mum.object, ...little.map((k) => k.object));
   const appleMesh = level.apples.map(() => {
     const g = new THREE.Group(), body = new THREE.Mesh(new THREE.SphereGeometry(0.45, 24, 16).scale(1, 0.9, 1), celMaterial("collarRed")), stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.3, 8).translate(0.04, 0.5, 0), celMaterial("bark"));

@@ -145,6 +145,7 @@ A level is something Peter sees, hears and plays, so it goes to him as a Lane B 
 | A count at the top ("Ducklings 3 / 10") | `Count` in `src/notes.ts`, or `pill` for one you place yourself |
 | A big word that pops up ("QUACK!") | `Shout` in `src/shout.ts` |
 | Goals that stay done between visits | `GoalBook` in `src/goals.ts`; for now `main.ts` makes one for the pool only |
+| Ducklings, and ducks of any other colour | `duckling` and `tinted` in `src/tinted.ts` |
 | The duck bobbing and tilting on the water | `Float` in `src/float.ts` |
 | Turning the shortest way, and random scenery that's the same every time | `angleTo` and `sceneRandom` in `src/sums.ts` |
 | Colours and cartoon shading | `PALETTE`, `celMaterial` and `flatMaterial` in `src/style.ts` |

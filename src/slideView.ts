@@ -5,7 +5,6 @@
 import * as THREE from "three";
 import { addControls } from "./controls";
 import { Duck } from "./duck";
-import { tinted } from "./gardenView";
 import { Bits } from "./gardenWater";
 import { showHint } from "./notes";
 import { Passage } from "./passage";
@@ -17,6 +16,7 @@ import { SlideHud } from "./slideHud";
 import { buildSlide } from "./slideScene";
 import { celMaterial, flatMaterial, makeSun, sunDirection } from "./style";
 import { angleTo, sceneRandom } from "./sums";
+import { duckling, tinted } from "./tinted";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -76,7 +76,7 @@ export function setupSlide(scene: THREE.Scene, b: ToThree, params: URLSearchPara
   sun.shadow.normalBias = 0.14; // (the flume curves away from the sun, which speckles it otherwise)
   scene.add(sun, sun.target);
   const park = buildSlide(scene, b, level);
-  const duck = new Duck(0.5), little = level.brood.list.map(() => tinted(DUCKLING, "duckling"));
+  const duck = new Duck(0.5), little = level.brood.list.map(() => duckling(DUCKLING));
   scene.add(duck.object, ...little.map((k) => k.object));
   // In from the light at the top of the garden's wave, and down the plughole to the swimming pool
   const passage = new Passage(scene, params, { here: "slide", from: "garden", to: "pool", fadeIn: 0.5 }), { light } = passage;
