@@ -5,7 +5,6 @@
 import * as THREE from "three";
 import { addControls } from "./controls";
 import { Duck } from "./duck";
-import { tinted } from "./gardenView";
 import { Bits } from "./gardenWater";
 import type { GoalBook } from "./goals";
 import { showHint } from "./notes";
@@ -19,6 +18,7 @@ import { PLACES } from "./poolTrips";
 import { striped } from "./slideView";
 import { celMaterial, flatMaterial, makeSun, sunDirection } from "./style";
 import { angleTo, sceneRandom } from "./sums";
+import { duckling, tinted } from "./tinted";
 
 type ToThree = (x: number, y: number, z: number) => THREE.Vector3;
 
@@ -145,7 +145,7 @@ export function setupPool(scene: THREE.Scene, b: ToThree, params: URLSearchParam
   });
 
   // The ducklings round the green plug, and the hen asleep on her lilo
-  const little = level.round.list.map(() => { const d = tinted(0.3, "duckling"); scene.add(d.object); return { d }; });
+  const little = level.round.list.map(() => { const d = duckling(0.3); scene.add(d.object); return { d }; });
   const small = little[0].d.object.scale.clone();
   const lilo = new THREE.Group(), hen = tinted(0.62, "hen"), zed = sign("Zzz…");
   const slab = new THREE.Shape(), [lx, ly, lr] = [2.7, 1.55, 0.6];

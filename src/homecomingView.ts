@@ -1,13 +1,13 @@
 /** Drawing the arrival back in the bath (see src/homecoming.ts): the ducklings, the spray and the welcome. */
 import * as THREE from "three";
 import type { FlowAt } from "./floaters";
-import { tinted } from "./gardenView";
 import { Bits } from "./gardenWater";
 import { HOME, Homecoming } from "./homecoming";
 import { Shout } from "./shout";
 import type { Bounds } from "./sim";
 import { flatMaterial } from "./style";
 import { seededRandom } from "./sums";
+import { duckling } from "./tinted";
 import { Whiteout } from "./whiteout";
 
 export class HomecomingView {
@@ -24,7 +24,7 @@ export class HomecomingView {
     this.level = new Homecoming(bounds, hole, to);
     this.light = new Whiteout(scene, 1);
     this.drops = new Bits(scene, b, new THREE.IcosahedronGeometry(1, 1), flatMaterial("bubble"), 260, HOME.gravity, (k) => 1 - 0.7 * k);
-    this.little = this.level.ducklings.map(() => { const d = tinted(0.24, "duckling"); d.object.visible = false; scene.add(d.object); return d; });
+    this.little = this.level.ducklings.map(() => { const d = duckling(0.24); d.object.visible = false; scene.add(d.object); return d; });
   }
 
   private burst(x: number, y: number, count: number, wide: number, high: number, size: number) {

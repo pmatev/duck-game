@@ -1,6 +1,6 @@
 # Maintainability check (agreed with Peter, December 2026; new goal 26 December)
 
-A scheduled Claude run works on the game's code every night. Its main goal is that **new levels get quicker to build**: it moves what the levels repeat into a shared kit, following the plan in [level-kit.md](level-kit.md). Refactors that change nothing a player could notice merge without Peter, and so does matching the levels' on-screen notes and menus to each other (see "Notes and menus").
+A scheduled Claude run works on the game's code every night. Its main goal is that **new levels get quicker to build**: it moves what the levels repeat into a shared kit, listed in [level-kit.md](level-kit.md). (The plan that built the kit is finished; its steps are in that page's history.) Refactors that change nothing a player could notice merge without Peter, and so does matching the levels' on-screen notes and menus to each other (see "Notes and menus").
 
 Scope: production code (`src/`, `art/` scripts, `scripts/`). Test-suite speed belongs to the CI speed check (`docs/ci-speed.md`); don't change tests here except to follow code that moved (renamed imports, a unit test for logic you pulled out).
 

@@ -1,6 +1,6 @@
 /**
  * The game's levels, in playing order: the one list the level menu and main.ts share. A new level needs an entry here,
- * a setup branch in main.ts and a picture (node scripts/level-pictures.mjs).
+ * a line in startLevel.ts and a picture (node scripts/level-pictures.mjs); docs/new-level.md has the whole list.
  */
 export interface LevelInfo {
   /** Its name in the address (?level=pipes) and of its picture (public/levels/pipes.jpg). */
