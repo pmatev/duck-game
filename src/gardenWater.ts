@@ -4,6 +4,7 @@
  * thrown up by splashes, the hose's jets and the sprinkler.
  */
 import * as THREE from "three";
+import { Bits, Drops } from "./drops";
 import { GARDEN, type GardenLevel } from "./garden";
 import { POND, STREAM, type Course } from "./gardenCourse";
 import { noise, sheetUniforms, SwellTextures, waterVertex, gushMaterial } from "./kitchenWater";
@@ -143,42 +144,12 @@ const streamVertex = /* glsl */ `
   }
 `;
 
-/** Little pieces of water (drops in the air, or foam on the water), drawn as one instanced mesh. The oldest is used again first. */
-export class Bits {
-  readonly mesh: THREE.InstancedMesh;
-  private next = 0;
-  readonly list: { p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; size: number }[] = [];
-  private readonly m = new THREE.Matrix4();
-  constructor(scene: THREE.Scene, private readonly b: ToThree, geo: THREE.BufferGeometry, mat: THREE.Material, count: number, private readonly gravity: number, private readonly shape: (k: number) => number) {
-    this.mesh = new THREE.InstancedMesh(geo, mat, count);
-    this.mesh.frustumCulled = false;
-    for (let i = 0; i < count; i++) this.list.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), age: 1, life: 1, size: 0 });
-    scene.add(this.mesh);
-  }
-  add(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number) {
-    const k = this.list[this.next = (this.next + 1) % this.list.length];
-    k.p.set(x, y, z); k.v.set(vx, vy, vz);
-    Object.assign(k, { age: 0, life, size });
-  }
-  update(dt: number) {
-    this.list.forEach((k, i) => {
-      k.age += dt;
-      k.v.z -= this.gravity * dt;
-      k.p.addScaledVector(k.v, dt);
-      const r = k.age < k.life ? k.size * this.shape(k.age / k.life) : 0;
-      this.mesh.setMatrixAt(i, this.m.makeScale(r, r, r).setPosition(this.b(k.p.x, k.p.y, k.p.z)));
-    });
-    this.mesh.instanceMatrix.needsUpdate = true;
-  }
-  clear() { for (const k of this.list) k.age = k.life; }
-}
-
 export class GardenWater {
   private readonly stream: Record<string, THREE.IUniform>;
   private readonly pond: Record<string, THREE.IUniform>;
   private readonly swells = new SwellTextures();
   private readonly gush = gushMaterial();
-  private readonly drops: Bits;
+  private readonly drops: Drops;
   private readonly foam: Bits;
   private laid = 0;
   private spray = 0;
@@ -231,9 +202,8 @@ export class GardenWater {
     falls.frustumCulled = false;
     scene.add(falls);
 
-    const white = flatMaterial("bubble");
-    this.drops = new Bits(scene, b, new THREE.IcosahedronGeometry(1, 1), white, 260, GARDEN.gravity, (k) => 1 - 0.6 * k);
-    this.foam = new Bits(scene, b, new THREE.CylinderGeometry(1, 1, 0.02, 14), white, 90, 0, (k) => Math.sin(Math.PI * Math.min(1, 0.25 + 0.75 * k)));
+    this.drops = new Drops(scene, b, 260, GARDEN.gravity, this.rnd, 0.6);
+    this.foam = new Bits(scene, b, new THREE.CylinderGeometry(1, 1, 0.02, 14), flatMaterial("bubble"), 90, 0, (k) => Math.sin(Math.PI * Math.min(1, 0.25 + 0.75 * k)));
   }
 
   /** Drops flying up from a splash this hard (0..1). */
